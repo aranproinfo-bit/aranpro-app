@@ -5,6 +5,7 @@ import { printDocumentDirectly, downloadHtmlDocument } from '../../utils/printDo
 import { AranproConfirmModal } from '../common/AranproConfirmModal';
 import { AranproLogo, AranproPdfStyleSelector, AranproOfficialSeal, useAranproPdfStyle } from '../common/MauranLogo';
 import { CanonicalPdfHeader, CanonicalPdfFinalSignature, CanonicalPdfPageFooter, canonicalPdfHeaderStyles } from '../common/CanonicalPdfParts';
+import { getSignatureImgStyle, normalizeSignatureScale } from '../../utils/signatureStyle';
 import { AranproQrCode } from '../common/AranproQrCode';
 import { DocumentLibraryPanel } from './postulaciones/DocumentLibraryPanel';
 import { ReadinessPanel } from './postulaciones/ReadinessPanel';
@@ -90,7 +91,7 @@ const autoTrimSignatureDataUrl = (dataUrl) => {
             const a = data[idx + 3];
 
             // Si es casi blanco, volverlo transparente para eliminar fondos de papel escaneado
-            if (a > 0 && r > 238 && g > 238 && b > 238) {
+            if (a > 0 && r > 220 && g > 220 && b > 220) {
               data[idx + 3] = 0;
               continue;
             }
@@ -191,7 +192,7 @@ export const CompanySettingsAndBackupModule = ({
   const [penColor, setPenColor] = useState('#0F3D2E'); // Default Verde Bosque ARANPRO
   const [penWidth, setPenWidth] = useState(2.5);
   const [signatureImage, setSignatureImage] = useState(companySettings?.signatureDataUrl || '');
-  const [signatureScale, setSignatureScale] = useState(Number(companySettings?.signatureScale) || 1.35);
+  const [signatureScale, setSignatureScale] = useState(normalizeSignatureScale(companySettings?.signatureScale));
   const [hasCanvasDrawn, setHasCanvasDrawn] = useState(false);
 
   // Estado para acordeón de "Sobre la aplicación" (Estilo ECP)
@@ -3022,13 +3023,13 @@ export const CompanySettingsAndBackupModule = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-700">Tamaño en PDF:</span>
+                  <span className="text-xs font-bold text-slate-700">Proporción en Documentos:</span>
                   <div className="flex items-center gap-1">
                     {[
-                      { scale: 1.0, label: '100%' },
-                      { scale: 1.35, label: '135% (Ideal)' },
-                      { scale: 1.65, label: '165% (Grande)' },
-                      { scale: 1.95, label: '195% (Amplia)' }
+                      { scale: 0.9, label: '90% (Discreta)' },
+                      { scale: 1.0, label: '100% (Estándar Ideal)' },
+                      { scale: 1.12, label: '112% (Media)' },
+                      { scale: 1.22, label: '122% (Amplia)' }
                     ].map(s => (
                       <button
                         key={s.scale}
@@ -3037,8 +3038,8 @@ export const CompanySettingsAndBackupModule = ({
                           setSignatureScale(s.scale);
                           setCompanySettings(prev => ({ ...prev, signatureScale: s.scale }));
                         }}
-                        className={`px-2.5 py-1 text-xs font-bold rounded-lg border transition-all ${
-                          Math.abs(signatureScale - s.scale) < 0.05
+                        className={`px-2.5 py-1 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
+                          Math.abs(normalizeSignatureScale(signatureScale) - s.scale) < 0.04
                             ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
@@ -3097,19 +3098,19 @@ export const CompanySettingsAndBackupModule = ({
                 </div>
               </div>
 
-              {/* VISTA PREVIA EN PDF (ESTILO ECP) */}
+              {/* VISTA PREVIA EN PDF A TAMAÑO REAL PROPORCIONAL */}
               <div className="space-y-2 pt-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-                  Vista Previa en Documentos Oficiales (PDF Carta • Escala {Math.round(signatureScale * 100)}%)
+                  Vista Previa a Proporción Real de Firma en PDF Carta ({Math.round(normalizeSignatureScale(signatureScale) * 100)}%)
                 </span>
                 <div className="p-6 bg-slate-50 border border-slate-200 rounded-2xl max-w-md mx-auto text-center space-y-2">
-                  <div className="h-24 flex items-end justify-center pb-1 overflow-visible">
+                  <div className="h-14 flex items-end justify-center pb-1">
                     {signatureImage ? (
                       <img
                         src={signatureImage}
                         alt="Firma Manuscrita"
-                        className="h-16 max-h-20 w-auto max-w-[260px] object-contain mx-auto"
-                        style={{ transform: `scale(${signatureScale})`, transformOrigin: 'bottom center' }}
+                        className="mx-auto"
+                        style={getSignatureImgStyle(signatureScale, 'standard')}
                       />
                     ) : (
                       <span className="text-xs text-slate-400 italic">Sin firma configurada</span>

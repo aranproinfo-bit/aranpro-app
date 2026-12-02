@@ -52,9 +52,9 @@ export function buildAllocationSheetMarkup({ community, totals, rows, company, u
           .alloc-admin-box { display: flex; align-items: center; justify-content: flex-end; gap: 3.5mm; }
           .alloc-seal { display: flex; align-items: center; gap: 2mm; font-size: 7.4pt; color: #19382e; }
           .alloc-seal img { width: 10.5mm; height: 10.5mm; object-fit: contain; }
-          .alloc-sig { text-align: center; min-width: 45mm; }
-          .alloc-sig-space { height: 8.5mm; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid #19382e; margin-bottom: 0.8mm; }
-          .alloc-sig-space img { max-height: 8mm; max-width: 38mm; object-fit: contain; }
+          .alloc-sig { text-align: center; min-width: 46mm; }
+          .alloc-sig-space { height: 10.5mm; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid #19382e; margin-bottom: 0.8mm; padding-bottom: 0.4mm; }
+          .alloc-sig-space img { height: 9.6mm; max-height: 10.2mm; width: auto; max-width: 38mm; object-fit: contain; }
           .foot { margin-top: 1.8mm; padding-top: 1mm; border-top: 1px solid #d7dfd9; display: flex; justify-content: space-between; font-size: 7.3pt; color: #50675e; }
           thead { display: table-header-group; }
           tr { break-inside: avoid; }

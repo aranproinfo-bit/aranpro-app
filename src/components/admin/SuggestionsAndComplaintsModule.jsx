@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useCommunity } from '../../context/CommunityContext';
+import { getSignatureImgStyle } from '../../utils/signatureStyle';
 import { 
   MessageSquare, AlertCircle, CheckCircle2, Clock, Plus, 
   Send, MessageCircle, FileText, Printer, Filter, Sparkles, 
@@ -907,12 +908,13 @@ export const SuggestionsAndComplaintsModule = ({ currentCommunity }) => {
             {/* Firmas */}
             <div className="pt-8 border-t border-slate-300 grid grid-cols-2 gap-8 text-center text-xs font-sans items-end">
               <div className="space-y-1">
-                <div className="h-16 flex items-center justify-center">
+                <div className="h-14 flex items-end justify-center pb-0.5">
                   {companySettings?.signatureDataUrl ? (
                     <img 
                       src={companySettings.signatureDataUrl} 
                       alt="Firma Administrador" 
-                      className="max-h-16 object-contain mx-auto" 
+                      className="mx-auto"
+                      style={getSignatureImgStyle(companySettings?.signatureScale, 'standard')}
                     />
                   ) : (
                     <span className="text-xs text-slate-400 italic">Firma de la Administración</span>

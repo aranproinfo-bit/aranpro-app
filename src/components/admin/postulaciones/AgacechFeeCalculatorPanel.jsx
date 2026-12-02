@@ -136,7 +136,7 @@ export const AgacechFeeCalculatorPanel = ({
   const [pdfStyle, setPdfStyle] = useAranproPdfStyle('alt4');
   const [previewFeeModal, setPreviewFeeModal] = useState(false);
   const signatureImage = empresaForm?.signatureDataUrl || companySettings?.signatureDataUrl || '';
-  const signatureScale = Number(companySettings?.signatureScale) || 1.65;
+  const signatureScale = Number(companySettings?.signatureScale) || 1.0;
 
   // Estado del modelo de cálculo ARANPRO
   const communityName = (proposalConfig?.targetCondo || '').trim();

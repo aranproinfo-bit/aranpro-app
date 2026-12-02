@@ -1,5 +1,6 @@
 import React from 'react';
 import { AranproOfficialSeal } from './MauranLogo';
+import { getSignatureImgStyle } from '../../utils/signatureStyle';
 
 // Estilos de la cabecera aprobada. Se aplican únicamente a documentos que los incorporen.
 export const canonicalPdfHeaderStyles = `
@@ -63,8 +64,8 @@ export function CanonicalPdfFinalSignature({ companyRut, phone, email, website, 
       </div>
     </div>
     <div className="transition-footer-signature text-center min-w-[220px]">
-      <div className="h-12 flex items-end justify-center pb-0.5 overflow-visible">
-        {signature && <img src={signature} alt="Firma" className="h-11 max-h-12 w-auto max-w-[220px] object-contain mx-auto" style={{transform:`scale(${signatureScale})`,transformOrigin:'bottom center'}} />}
+      <div className="h-12 flex items-end justify-center pb-0.5">
+        {signature && <img src={signature} alt="Firma" className="mx-auto" style={getSignatureImgStyle(signatureScale, 'standard')} />}
       </div>
       <div className="border-t-[1.5px] border-slate-800 pt-0.5">
         <span className="text-[10.5px] font-black block leading-tight">{adminName}</span>

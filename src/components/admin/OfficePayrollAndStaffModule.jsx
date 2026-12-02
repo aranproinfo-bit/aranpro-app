@@ -21,6 +21,7 @@ import {
   calculateVacationBalance,
   generatePreviredTxtContent
 } from '../../utils/chileanPayrollCalculations';
+import { getSignatureImgStyle } from '../../utils/signatureStyle';
 import { formatCLP } from '../../utils/formatters';
 import { useLaborMinimumIndicator } from '../../hooks/useLaborMinimumIndicator';
 import { minimumForPayrollPeriod } from '../../utils/chileanPayrollCalculations';
@@ -517,10 +518,10 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
   // Helper para membrete de continuidad en páginas 2+
   const renderAdminSignatureBlock = (sublabel = 'POR EL EMPLEADOR', compact = false) => {
     const adminSignature = companySettings?.signatureDataUrl || companySettings?.signature || companySettings?.digitalSignature || '';
-    const adminScale = Number(companySettings?.signatureScale) || 1.35;
+    const sigStyle = getSignatureImgStyle(companySettings?.signatureScale, compact ? 'compact' : 'standard');
     return (
       <div className="space-y-1 relative text-center min-w-[260px]">
-        <div className={`${compact ? 'h-12' : 'h-16'} flex items-end justify-center gap-3 md:gap-4 mb-1`}>
+        <div className={`${compact ? 'h-12' : 'h-14'} flex items-end justify-center gap-3 md:gap-4 mb-1`}>
           {/* Sello Oficial Institucional al lado izquierdo */}
           <div className="shrink-0 flex items-center mb-0.5">
             <AranproOfficialSeal
@@ -532,16 +533,15 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
           </div>
 
           {/* Firma Manuscrita Digital al lado derecho */}
-          <div className="shrink-0 flex items-end justify-center">
+          <div className="shrink-0 flex items-end justify-center pb-0.5">
             {adminSignature ? (
               <img
                 src={adminSignature}
                 alt="Firma Empleador"
-                className={`${compact ? 'h-10 max-h-12' : 'h-13 max-h-15'} w-auto max-w-[150px] object-contain`}
-                style={{ transform: `scale(${adminScale})`, transformOrigin: 'bottom center' }}
+                style={sigStyle}
               />
             ) : (
-              <div className={`${compact ? 'h-9' : 'h-12'} flex items-center justify-center`}>
+              <div className={`${compact ? 'h-9' : 'h-11'} flex items-center justify-center`}>
               </div>
             )}
           </div>

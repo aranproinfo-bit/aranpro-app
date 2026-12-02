@@ -6,6 +6,7 @@ import { DOMAIN_CONFIG } from '../../config/domains';
 import { PortalCode, getCommunityInitials } from './IndividualExpenseBill';
 import { ResidentInstallHint } from './ResidentInstallHint';
 import { printDocumentDirectly } from '../../utils/printDocument';
+import { getSignatureImgStyle } from '../../utils/signatureStyle';
 
 export function FinanceHeader({ community, title, reference }) {
   const logo = community?.documentLogo || '';
@@ -100,7 +101,11 @@ export function FinanceResidentClosingBand({
         </div>
         <div className="finance-sig-block">
           {company?.signatureDataUrl ? (
-            <img src={company.signatureDataUrl} alt="Firma del administrador" />
+            <img
+              src={company.signatureDataUrl}
+              alt="Firma del administrador"
+              style={{ ...getSignatureImgStyle(company?.signatureScale, 'compact'), margin: '0 auto 0.5mm' }}
+            />
           ) : null}
           <div className="finance-sig-line">{adminName}</div>
           <div className="finance-sig-role">ARANPRO Gestión Integral · Administración</div>
@@ -148,6 +153,7 @@ export function FinanceSigningBlock({ company, contact = company, roles = [], la
                 className="finance-autograph"
                 src={company.signatureDataUrl}
                 alt="Firma del administrador"
+                style={getSignatureImgStyle(company?.signatureScale, 'compact')}
               />
             )}
           </div>

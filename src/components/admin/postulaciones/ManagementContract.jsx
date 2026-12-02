@@ -56,8 +56,8 @@ const contractStyles = `${scopedCanonicalStyles}
   .management-contract-page .contract-condition span { font-size:10pt!important; white-space:pre-wrap; overflow-wrap:anywhere; }
   .management-contract-page .contract-particulars { margin-top:3mm; font-size:9.5pt!important; line-height:1.4!important; }
   .management-contract-page .contract-signatures { display:grid; grid-template-columns:1fr 1fr; gap:10mm; text-align:center; font-size:9pt!important; }
-  .management-contract-page .contract-signature-space { height:17mm; display:flex; align-items:flex-end; justify-content:center; border-bottom:1px solid #0F3D2E; margin-bottom:2mm; }
-  .management-contract-page .contract-signature-space img { max-height:14mm; max-width:48mm; object-fit:contain; }
+  .management-contract-page .contract-signature-space { height:16mm; display:flex; align-items:flex-end; justify-content:center; border-bottom:1px solid #0F3D2E; margin-bottom:2mm; padding-bottom:0.8mm; }
+  .management-contract-page .contract-signature-space img { height:10.5mm; max-height:13mm; width:auto; max-width:42mm; object-fit:contain; }
   .management-contract-page .contract-seal { display:flex; align-items:center; gap:4mm; border-top:1px solid #cad5ce; margin-top:3mm; padding-top:2mm; font-size:8pt!important; }
 `;
 
@@ -111,7 +111,7 @@ export function ManagementContract({ proposalConfig = {}, empresaForm = {}, sign
           {last ? <>
             <div className="contract-signatures">
               <div><div className="contract-signature-space" /><strong>{representative}</strong><br />Por la Comunidad, según personería<br />RUT: {d('committeeRut')}</div>
-              <div><div className="contract-signature-space">{signature && <img src={signature} alt="Firma del administrador" style={{transform:`scale(${signatureScale})`,transformOrigin:'bottom center'}} />}</div><strong>{admin}</strong><br />Por el prestador, según calidad declarada<br />RUT: {rut}</div>
+              <div><div className="contract-signature-space">{signature && <img src={signature} alt="Firma del administrador" />}</div><strong>{admin}</strong><br />Por el prestador, según calidad declarada<br />RUT: {rut}</div>
             </div>
             <div className="contract-seal"><AranproOfficialSeal size="sm" companyRut={empresaForm.companyRut || ''} rnacNumber="" showCaption={true} /><span><strong>Contacto:</strong> {phone}<br />{email} • {website}</span></div>
           </> : <div className="contract-next"><span>{pages[index + 1].title}</span><b>Continúa en página {index + 2} →</b></div>}

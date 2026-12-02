@@ -3,6 +3,7 @@ import React from 'react';
 import { Printer, Download, X, Scale } from 'lucide-react';
 import governanceCssRaw from './governanceStationery.css?raw';
 import { PortalCode, getCommunityInitials } from './IndividualExpenseBill';
+import { normalizeSignatureScale } from '../../utils/signatureStyle';
 import { DOMAIN_CONFIG } from '../../config/domains';
 import { formatCLP, formatDate, formatRut } from '../../utils/formatters';
 import { printDocumentDirectly, downloadHtmlDocument } from '../../utils/printDocument';
@@ -191,8 +192,8 @@ export function GovernanceClosingBand({
                 src={admin.signatureDataUrl}
                 alt="Firma Administrador"
                 style={{
-                  transform: `scale(${Math.min(admin.signatureScale, 1.35)})`,
-                  transformOrigin: 'bottom center'
+                  height: `${(10 * normalizeSignatureScale(admin.signatureScale)).toFixed(1)}mm`,
+                  maxWidth: `${Math.round(35 * normalizeSignatureScale(admin.signatureScale))}mm`
                 }}
               />
             ) : null}

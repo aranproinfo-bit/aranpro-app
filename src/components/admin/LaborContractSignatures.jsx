@@ -1,5 +1,6 @@
 import React from 'react';
 import { AranproOfficialSeal } from '../common/MauranLogo';
+import { getSignatureImgStyle, normalizeSignatureScale } from '../../utils/signatureStyle';
 
 const normalizedRut = value => String(value || '').replace(/[.\s-]/g, '').toUpperCase();
 
@@ -24,9 +25,9 @@ export default function LaborContractSignatures({ form, settings, includeSignatu
         </div>
       </div>}
       <div style={{gridColumn:2}}>
-        <div style={{height:56, display:'flex', justifyContent:'center', alignItems:'flex-end', gap:8, marginBottom:4}}>
+        <div style={{height:52, display:'flex', justifyContent:'center', alignItems:'flex-end', gap:10, marginBottom:4}}>
           <AranproOfficialSeal size="sm" showText companyRut={settings.companyRut && !String(settings.companyRut).includes('76.999.888') ? settings.companyRut : ''} rnacNumber={employerKind === 'community' && !sameRepresentative ? '' : settings.rnacNumber || ''} />
-          {includeSignature && sameRepresentative && signature && <img src={signature} alt="Firma de administración" className="labor-signature-image" style={{'--sign-scale':Number(settings.signatureScale)||1.35,height:42, width:'auto', maxWidth:100, objectFit:'contain', transform:`scale(${Number(settings.signatureScale)||1.35})`, transformOrigin:'bottom center'}} />}
+          {includeSignature && sameRepresentative && signature && <img src={signature} alt="Firma de administración" className="labor-signature-image" style={{'--sign-scale':normalizeSignatureScale(settings.signatureScale), ...getSignatureImgStyle(settings.signatureScale, 'standard')}} />}
         </div>
         <div className="labor-signer-details" style={{borderTop:'1.5px solid #1e293b', paddingTop:5}}>
           <strong style={{display:'block', fontSize:11}}>{form.nombre_representante || '[PENDIENTE]'}</strong>

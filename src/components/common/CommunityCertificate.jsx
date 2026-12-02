@@ -2,6 +2,7 @@ import React from 'react';
 import { PortalCode } from './IndividualExpenseBill';
 import { formatCLP, formatRut } from '../../utils/formatters';
 import { verificationUrl } from '../../services/documentRegistry';
+import { getSignatureImgStyle } from '../../utils/signatureStyle';
 import { printDocumentDirectly } from '../../utils/printDocument';
 
 const MONTHS_LONG = [
@@ -1020,7 +1021,7 @@ export function CommunityCertificate({ id, cert = {}, community = {}, company = 
                     <img
                       src={signatureImg}
                       alt="Firma de la administración"
-                      style={{ maxHeight: 44, maxWidth: 115, width: 'auto', objectFit: 'contain' }}
+                      style={getSignatureImgStyle(company?.signatureScale, 'standard')}
                     />
                   )}
                 </div>

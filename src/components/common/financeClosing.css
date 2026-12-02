@@ -302,9 +302,10 @@
 }
 
 .finance-sig-block img {
-  height: 7.5mm;
+  height: 9.8mm;
+  max-height: 11.5mm;
   width: auto;
-  max-width: 30mm;
+  max-width: 40mm;
   object-fit: contain;
   display: block;
   margin: 0 auto 0.5mm;
@@ -388,15 +389,18 @@
 }
 
 .finance-sign-image .finance-seal {
-  width: 10.5mm !important;
-  height: 10.5mm !important;
+  width: 9.8mm !important;
+  height: 9.8mm !important;
   object-fit: contain;
+  flex-shrink: 0;
 }
 
 .finance-sign-image .finance-autograph {
-  width: 18mm !important;
-  height: 11mm !important;
-  object-fit: contain;
+  height: 10.5mm !important;
+  max-height: 12mm !important;
+  width: auto !important;
+  max-width: 38mm !important;
+  object-fit: contain !important;
 }
 
 .finance-tail {

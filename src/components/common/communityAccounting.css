@@ -460,9 +460,10 @@ table small {
 }
 
 .sig-block img {
-  height: 7.5mm;
+  height: 9.8mm;
+  max-height: 11.5mm;
   width: auto;
-  max-width: 30mm;
+  max-width: 40mm;
   object-fit: contain;
   display: block;
   margin: 0 auto 0.5mm;

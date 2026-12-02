@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Printer, X, Eye, LayoutTemplate } from 'lucide-react';
 import { formatCLP, formatRut } from '../../utils/formatters';
 import { printDocumentDirectly } from '../../utils/printDocument';
+import { getSignatureImgStyle } from '../../utils/signatureStyle';
 
 const MONTHS_LONG = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -180,10 +181,10 @@ function OfficialSealAndSignature({ companySettings, copyIndex, showReceiptLine 
       )}
 
       {/* Firma configurada de Administración */}
-      <div style={{ width: 148, textAlign: 'center', flexShrink: 0 }}>
+      <div style={{ width: 158, textAlign: 'center', flexShrink: 0 }}>
         <div
           style={{
-            height: 26,
+            height: 36,
             display: 'flex',
             alignItems: 'flex-end',
             justifyContent: 'center',
@@ -194,7 +195,7 @@ function OfficialSealAndSignature({ companySettings, copyIndex, showReceiptLine 
             <img
               src={signatureImg}
               alt="Firma de administración"
-              style={{ maxHeight: 25, maxWidth: 112, width: 'auto', objectFit: 'contain' }}
+              style={getSignatureImgStyle(companySettings?.signatureScale, 'slip')}
             />
           ) : null}
         </div>

@@ -744,7 +744,7 @@
 }
 
 .gov-sign-space {
-  height: 13mm;
+  height: 13.5mm;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -755,10 +755,10 @@
 }
 
 .gov-seal {
-  width: 9.5mm !important;
-  height: 9.5mm !important;
-  max-width: 9.5mm !important;
-  max-height: 9.5mm !important;
+  width: 9mm !important;
+  height: 9mm !important;
+  max-width: 9mm !important;
+  max-height: 9mm !important;
   object-fit: contain !important;
   flex-shrink: 0;
 }
@@ -766,26 +766,27 @@
 .gov-seal-copy {
   text-align: left;
   line-height: 1.1;
+  max-width: 22mm;
 }
 
 .gov-seal-copy strong {
   display: block;
-  font-size: 6.1pt;
+  font-size: 6pt;
   text-transform: uppercase;
   color: #2F3739;
 }
 
 .gov-seal-copy small {
   display: block;
-  font-size: 5.7pt;
+  font-size: 5.6pt;
   color: #5C6262;
 }
 
 .gov-autograph {
-  height: 10mm !important;
-  max-height: 10.5mm !important;
+  height: 10mm;
+  max-height: 11.5mm !important;
   width: auto !important;
-  max-width: 23mm !important;
+  max-width: 36mm;
   object-fit: contain !important;
 }
 

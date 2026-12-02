@@ -1,4 +1,5 @@
 import React from 'react';
+import { getSignatureImgStyle } from '../../utils/signatureStyle';
 
 export default function AccountingSignature({
   company,
@@ -9,6 +10,7 @@ export default function AccountingSignature({
     company?.adminName ||
     company?.administratorName ||
     'Administración ARANPRO';
+  const sigStyle = getSignatureImgStyle(company?.signatureScale, 'compact');
 
   if (compact) {
     return (
@@ -25,7 +27,11 @@ export default function AccountingSignature({
         </div>
         <div className="sig-block">
           {company?.signatureDataUrl ? (
-            <img src={company.signatureDataUrl} alt="Firma del administrador" />
+            <img
+              src={company.signatureDataUrl}
+              alt="Firma del administrador"
+              style={{ ...sigStyle, margin: '0 auto 0.5mm' }}
+            />
           ) : null}
           <div className="sig-line">{name}</div>
           <div className="sig-role">
@@ -75,7 +81,7 @@ export default function AccountingSignature({
           <img
             src={company.signatureDataUrl}
             alt="Firma del administrador"
-            style={{ width: '27mm', height: '8mm', objectFit: 'contain', margin: '0 auto' }}
+            style={{ ...sigStyle, margin: '0 auto 0.6mm' }}
           />
         )}
         <div
