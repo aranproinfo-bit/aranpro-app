@@ -256,7 +256,7 @@ export const printDocumentDirectly = (elementOrId, documentTitle = 'Documento_Of
               width: auto !important;
               object-fit: contain !important;
             }
-            img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark):not(.finance-seal):not(.finance-seal-img) {
+            img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark):not(.finance-seal):not(.finance-seal-img):not(.gov-seal) {
               height: 48px !important;
               width: 48px !important;
               max-height: 54px !important;
@@ -393,6 +393,9 @@ export const printDocumentDirectly = (elementOrId, documentTitle = 'Documento_Of
             #voting-brochure-printable-doc,
             #assembly-minute-printable-doc,
             #proxy-legal-template-doc,
+            #committee-minute-printable-doc,
+            #committee-circular-printable-doc,
+            #committee-powercut-printable-doc,
             #complaints-official-book-printable,
             #single-warning-letter-printable,
             #maintenance-official-log-printable,
@@ -550,7 +553,7 @@ export const downloadHtmlDocument = (elementOrId, fileName = 'documento.html') =
       width: auto !important;
       object-fit: contain !important;
     }
-    img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark):not(.finance-seal):not(.finance-seal-img) {
+    img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark):not(.finance-seal):not(.finance-seal-img):not(.gov-seal) {
       height: 48px !important;
       width: 48px !important;
       max-height: 54px !important;

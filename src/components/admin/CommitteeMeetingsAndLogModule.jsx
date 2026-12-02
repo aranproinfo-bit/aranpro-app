@@ -1,7 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { useCommunity } from '../../context/CommunityContext';
 import { formatDate, formatRut, formatCLP } from '../../utils/formatters';
-import { printDocumentDirectly } from '../../utils/printDocument';
+import {
+  CommitteeMeetingMinutesSheet,
+  CommitteeCircularSheet,
+  ElectricSuspensionOficioSheet,
+  GovernancePreviewModal
+} from '../common/GovernanceStationery';
 import { AranproConfirmModal } from '../common/AranproConfirmModal';
 import {
   ClipboardList, Users, Calendar, Clock, CheckCircle2, AlertCircle,
@@ -134,6 +139,7 @@ export const CommitteeMeetingsAndLogModule = ({
   });
   const [circularPublishedFeedback, setCircularPublishedFeedback] = useState(false);
   const [circularCopiedFeedback, setCircularCopiedFeedback] = useState(false);
+  const [govPreviewModal, setGovPreviewModal] = useState(null);
 
   // Modal de confirmación corporativo ARANPRO (reemplaza popups nativos del navegador)
   const [modalDialog, setModalDialog] = useState({
@@ -232,228 +238,10 @@ export const CommitteeMeetingsAndLogModule = ({
     });
   }, [tasks, taskFilterStatus]);
 
-  // --- Función de Impresión Oficial del Acta de Reunión de Comité ---
+  // --- Vista Previa Oficial del Acta de Reunión de Comité (Identidad A3) ---
   const handlePrintCommitteeMinute = (minute) => {
     if (!minute) return;
-
-    const brandName = companySettings?.brandName || 'ARANPRO';
-    const primaryColor = companySettings?.colors?.primary || '#0F3D2E';
-    const accentGold = companySettings?.colors?.accent || '#D4B895';
-    const subtitle = companySettings?.subtitle || 'Gestión Integral de Condominios y Comunidades';
-    const communityName = currentCommunity?.name || 'Condominio';
-    const currentYear = new Date().getFullYear();
-
-    const attendeesHtml = (minute.attendees || []).map(att => `
-      <tr style="border-bottom: 1px solid #E2E8F0;">
-        <td style="padding: 7px 10px; font-weight: bold; color: #1E293B;">${att.name}</td>
-        <td style="padding: 7px 10px; color: ${primaryColor}; font-weight: 600;">${att.role}</td>
-        <td style="padding: 7px 10px; color: #475569;">${att.unit || 'Casa'}</td>
-        <td style="padding: 7px 10px; font-family: monospace; color: #334155;">${att.rut ? formatRut(att.rut) : '—'}</td>
-        <td style="padding: 7px 10px; text-align: center;">
-          <span style="background: #ECFDF5; color: #065F46; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: bold; border: 1px solid #A7F3D0;">
-            ${att.status || 'PRESENTE'}
-          </span>
-        </td>
-      </tr>
-    `).join('');
-
-    const topicsHtml = (minute.agendaTopics || []).map((t, idx) => `
-      <div style="margin-bottom: 8px; padding-left: 12px; border-left: 3px solid ${accentGold}; font-size: 11.5px; color: #334155; line-height: 1.45;">
-        ${t}
-      </div>
-    `).join('');
-
-    const agreementsHtml = (minute.agreements || []).map((agr, idx) => `
-      <div style="margin-bottom: 10px; padding: 8px 12px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px;">
-        <div style="font-weight: bold; color: ${primaryColor}; font-size: 11px; margin-bottom: 3px;">
-          Acuerdo N° ${idx + 1}
-        </div>
-        <div style="font-size: 11.5px; color: #1E293B; line-height: 1.45;">
-          ${agr}
-        </div>
-      </div>
-    `).join('');
-
-    const tasksHtml = (minute.tasks || []).map(task => `
-      <tr style="border-bottom: 1px solid #E2E8F0;">
-        <td style="padding: 7px 10px; font-weight: 600; color: #1E293B;">${task.title}</td>
-        <td style="padding: 7px 10px; color: #475569;">${task.assignee}</td>
-        <td style="padding: 7px 10px; color: #1E293B; font-weight: bold;">${task.dueDate ? formatDate(task.dueDate) : '—'}</td>
-        <td style="padding: 7px 10px; text-align: center;">
-          <span style="background: ${task.status === 'CUMPLIDA' ? '#ECFDF5' : '#FEF3C7'}; color: ${task.status === 'CUMPLIDA' ? '#065F46' : '#92400E'}; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: bold;">
-            ${task.status}
-          </span>
-        </td>
-      </tr>
-    `).join('');
-
-    const logoUrl = `${window.location.origin}/brand/ARANPRO_logo_principal_transparente_trimmed.png`;
-    const sealUrl = `${window.location.origin}/brand/ARANPRO_sello_circular_integral_transparente.png`;
-    const sigHtml = companySettings?.signatureDataUrl
-      ? `<img src="${companySettings.signatureDataUrl}" alt="Firma" style="max-height: 48px; object-fit: contain; margin: 0 auto 4px auto; display: block;" />`
-      : ``;
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html lang="es">
-      <head>
-        <meta charset="utf-8">
-        <title>Acta_Sesion_Comite_${minute.folio || 'FOLIO'}_${communityName.replace(/\s+/g, '_')}_${minute.date}.pdf</title>
-        <style>
-          @page { size: letter; margin: 12mm 14mm 12mm 14mm; }
-          body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif; color: #0F172A; margin: 0; padding: 10px 10px 10px 22px; font-size: 11px; line-height: 1.4; border-left: 2.5px solid ${primaryColor}; box-shadow: inset 4px 0 0 0 #fff, inset 5.5px 0 0 0 ${accentGold}; }
-          .header-table { width: 100%; border-bottom: 2.5px solid ${primaryColor}; padding-bottom: 12px; margin-bottom: 14px; }
-          .brand-title { font-size: 16px; font-weight: 900; color: ${primaryColor}; letter-spacing: -0.3px; margin: 0; }
-          .brand-sub { font-size: 9.5px; color: #64748B; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
-          .doc-badge { background: #F8FAFC; border: 1.5px solid #CBD5E1; border-radius: 8px; padding: 8px 12px; text-align: right; }
-          .kpi-row { display: table; width: 100%; table-layout: fixed; margin-bottom: 16px; border-spacing: 6px; }
-          .kpi-cell { display: table-cell; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 10px; vertical-align: middle; }
-          .kpi-label { font-size: 9px; font-weight: bold; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; }
-          .kpi-value { font-size: 13px; font-weight: 900; color: ${primaryColor}; margin-top: 2px; }
-          .section-title { font-size: 11.5px; font-weight: 900; text-transform: uppercase; color: ${primaryColor}; border-bottom: 1px solid #E2E8F0; padding-bottom: 4px; margin-top: 14px; margin-bottom: 8px; letter-spacing: 0.3px; display: flex; align-items: center; }
-          table.data-table { width: 100%; border-collapse: collapse; font-size: 10.5px; margin-bottom: 12px; }
-          table.data-table th { background: #F1F5F9; color: #334155; font-size: 9.5px; font-weight: 800; text-transform: uppercase; padding: 6px 10px; border-bottom: 1.5px solid #CBD5E1; text-align: left; }
-          .signatures-table { width: 100%; margin-top: 28px; page-break-inside: avoid; }
-          .sig-box { width: 33%; text-align: center; vertical-align: bottom; padding: 0 10px; }
-          .sig-line { border-top: 1.5px solid #334155; margin-bottom: 5px; margin-top: 8px; }
-          .footer-note { margin-top: 20px; padding-top: 8px; border-top: 1px dashed #CBD5E1; font-size: 8.5px; color: #64748B; text-align: justify; line-height: 1.35; }
-        </style>
-      </head>
-      <body>
-        <table class="header-table">
-          <tr>
-            <td style="vertical-align: middle;">
-              <div style="display: flex; align-items: center; gap: 14px;">
-                <img src="${logoUrl}" alt="ARANPRO" style="height: 52px; width: auto; object-fit: contain;" />
-                <div style="border-left: 1px solid #CBD5E1; padding-left: 14px;">
-                  <h1 class="brand-title">${brandName} • GESTIÓN INTEGRAL INMOBILIARIA</h1>
-                  <div class="brand-sub">${companySettings?.companyRut && !String(companySettings.companyRut).includes('76.999.888') ? `RUT Empresa: ${companySettings.companyRut} • ` : ''}Ley N° 21.442 de Copropiedad Inmobiliaria</div>
-                  <div style="font-size: 11px; font-weight: bold; color: ${primaryColor}; margin-top: 3px;">
-                    Condominio: ${communityName}
-                  </div>
-                </div>
-              </div>
-            </td>
-            <td style="vertical-align: middle; text-align: right;">
-              <div class="doc-badge">
-                <div style="font-size: 9px; font-weight: 800; color: #64748B; text-transform: uppercase;">Libro Oficial de Reuniones</div>
-                <div style="font-size: 14px; font-weight: 900; color: ${primaryColor};">${minute.folio}</div>
-                <div style="font-size: 9.5px; color: #334155; font-weight: 600; margin-top: 2px;">
-                  Ley N° 21.442 • Arts. 17° y 20°
-                </div>
-              </div>
-            </td>
-          </tr>
-        </table>
-
-        <!-- 4 KPIS SUPERIORES -->
-        <div class="kpi-row">
-          <div class="kpi-cell">
-            <div class="kpi-label">Fecha y Hora</div>
-            <div class="kpi-value">${formatDate(minute.date)} • ${minute.time}</div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-label">Tipo de Sesión</div>
-            <div class="kpi-value" style="font-size: 11px;">${minute.type}</div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-label">Modalidad & Lugar</div>
-            <div class="kpi-value" style="font-size: 10.5px;">${minute.modality}</div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-label">Asistencia del Comité</div>
-            <div class="kpi-value">${(minute.attendees || []).length} Integrantes</div>
-          </div>
-        </div>
-
-        <!-- ASISTENTES -->
-        <div class="section-title">1. Asistentes a la Sesión (Comité & Administración)</div>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Nombre Completo</th>
-              <th>Cargo / Representación</th>
-              <th>Vivienda</th>
-              <th>RUT</th>
-              <th style="text-align: center;">Estado</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${attendeesHtml}
-          </tbody>
-        </table>
-
-        <!-- TABLA DE TEMAS TRATADOS -->
-        <div class="section-title">2. Tabla de Temas Tratados en la Sesión</div>
-        <div style="margin-bottom: 12px;">
-          ${topicsHtml}
-        </div>
-
-        <!-- ACUERDOS ADOPTADOS -->
-        <div class="section-title">3. Acuerdos y Resoluciones Aprobadas por el Comité (Art. 17°)</div>
-        <div style="margin-bottom: 12px;">
-          ${agreementsHtml}
-        </div>
-
-        <!-- COMPROMISOS Y TAREAS -->
-        ${(minute.tasks && minute.tasks.length > 0) ? `
-          <div class="section-title">4. Compromisos y Tareas Asignadas (Plan de Acción)</div>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Tarea / Compromiso</th>
-                <th>Responsable</th>
-                <th>Fecha Límite</th>
-                <th style="text-align: center;">Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${tasksHtml}
-            </tbody>
-          </table>
-        ` : ''}
-
-        <!-- CONSTANCIA Y FIRMAS -->
-        <div style="margin-top: 14px; font-size: 10px; color: #475569; font-style: italic;">
-          ${minute.notes || 'Habiéndose tratado todos los puntos de la tabla y no habiendo más materias que abordar, se levanta la sesión extendiéndose la presente acta debidamente foliada en el Libro Oficial de Actas del Comité de Administración.'}
-        </div>
-
-        <table class="signatures-table">
-          <tr>
-            <td class="sig-box">
-              <div class="sig-line"></div>
-              <div style="font-weight: bold; color: #0F172A; font-size: 10.5px;">${minute.presidentName || 'Carlos Morales Rojas'}</div>
-              <div style="color: #64748B; font-size: 9px; font-weight: 600;">Presidente del Comité</div>
-              <div style="font-family: monospace; font-size: 8.5px; color: #64748B;">RUT: ${minute.presidentRut ? formatRut(minute.presidentRut) : '—'}</div>
-            </td>
-            <td class="sig-box">
-              <div class="sig-line"></div>
-              <div style="font-weight: bold; color: #0F172A; font-size: 10.5px;">${minute.secretaryName || 'Marcela Castillo Gómez'}</div>
-              <div style="color: #64748B; font-size: 9px; font-weight: 600;">Secretaria / Tesorera</div>
-              <div style="font-family: monospace; font-size: 8.5px; color: #64748B;">RUT: ${minute.secretaryRut ? formatRut(minute.secretaryRut) : '—'}</div>
-            </td>
-            <td class="sig-box">
-              <div style="display: flex; align-items: center; justify-content: center; gap: 10px;">
-                <img src="${sealUrl}" alt="Sello ARANPRO" style="height: 44px; width: 44px; object-fit: contain;" />
-                <div>${sigHtml}</div>
-              </div>
-              <div class="sig-line"></div>
-              <div style="font-weight: bold; color: #0F172A; font-size: 10.5px;">${companySettings?.adminName || minute.adminName || 'John Andrés Arancibia Maureira'}</div>
-              <div style="color: #64748B; font-size: 9px; font-weight: 600;">Administrador Titular (RNAC N° ${companySettings?.rnacNumber || '48.912'})</div>
-              <div style="font-family: monospace; font-size: 8.5px; color: #64748B;">RUT: ${(companySettings?.adminRut && companySettings.adminRut !== '14.882.140-K') ? companySettings.adminRut : '16.012.871-2'}</div>
-            </td>
-          </tr>
-        </table>
-
-        <div class="footer-note">
-          <strong>FUNDAMENTO LEGAL LEY N° 21.442 SOBRE COPROPIEDAD INMOBILIARIA:</strong> De conformidad a los Artículos 17° y 20° de la Ley N° 21.442, los acuerdos adoptados por el Comité de Administración en el ejercicio de sus facultades legales y reglamentarias son obligatorios para todos los copropietarios y residentes. Este documento constituye copia fiel del Acta Oficial de Reunión de Comité, debidamente registrada y foliada en los sistemas de la Administración ${brandName}.
-        </div>
-      </body>
-      </html>
-    `;
-
-    const dynamicTitle = `Acta_Sesion_Comite_${minute.folio || 'FOLIO'}_${communityName.replace(/\s+/g, '_')}_${minute.date}.pdf`;
-    printDocumentDirectly(htmlContent, dynamicTitle);
+    setGovPreviewModal({ type: 'minute', minute });
   };
 
   // --- Función de Copiar Resumen para WhatsApp del Comité ---
@@ -544,107 +332,10 @@ export const CommitteeMeetingsAndLogModule = ({
     }
   };
 
-  // Imprimir Circular Oficial del Comité (PDF)
+  // Vista Previa Oficial Circular del Comité (Identidad A3)
   const handlePrintCircular = () => {
     if (!currentCommunity) return;
-    const brandName = companySettings?.brandName || 'ARANPRO';
-    const primaryColor = companySettings?.colors?.primary || '#0F3D2E';
-    const accentGold = companySettings?.colors?.accent || '#D4B895';
-    const communityName = currentCommunity?.name || 'Condominio';
-
-    const logoUrl = `${window.location.origin}/brand/ARANPRO_logo_principal_transparente_trimmed.png`;
-    const sealUrl = `${window.location.origin}/brand/ARANPRO_sello_circular_integral_transparente.png`;
-    const sigHtml = companySettings?.signatureDataUrl
-      ? `<img src="${companySettings.signatureDataUrl}" alt="Firma" style="max-height: 48px; object-fit: contain; margin: 0 auto 4px auto; display: block;" />`
-      : ``;
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html lang="es">
-      <head>
-        <meta charset="utf-8">
-        <title>Circular_Comite_${circularForm.folio}_${communityName.replace(/\s+/g, '_')}.pdf</title>
-        <style>
-          @page { size: letter; margin: 12mm 14mm 12mm 14mm; }
-          body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif; color: #0F172A; margin: 0; padding: 10px 10px 10px 22px; font-size: 11.5px; line-height: 1.5; border-left: 2.5px solid ${primaryColor}; box-shadow: inset 4px 0 0 0 #fff, inset 5.5px 0 0 0 ${accentGold}; }
-          .header-table { width: 100%; border-bottom: 2.5px solid ${primaryColor}; padding-bottom: 12px; margin-bottom: 16px; }
-          .brand-title { font-size: 16px; font-weight: 900; color: ${primaryColor}; margin: 0; }
-          .doc-badge { background: #F8FAFC; border: 1.5px solid #CBD5E1; border-radius: 8px; padding: 8px 12px; text-align: right; }
-          .title-box { background: #F8FAFC; border-left: 4px solid ${accentGold}; padding: 12px 14px; margin-bottom: 18px; border-radius: 4px; }
-          .body-text { white-space: pre-wrap; font-size: 12px; color: #1E293B; line-height: 1.6; margin-bottom: 30px; text-align: justify; }
-          .signatures-table { width: 100%; margin-top: 35px; page-break-inside: avoid; }
-          .sig-box { width: 50%; text-align: center; vertical-align: bottom; padding: 0 25px; }
-          .sig-line { border-top: 1.5px solid #334155; margin-bottom: 6px; margin-top: 8px; }
-          .legal-footer { margin-top: 30px; padding-top: 10px; border-top: 1px dashed #CBD5E1; font-size: 9px; color: #64748B; text-align: justify; }
-        </style>
-      </head>
-      <body>
-        <table class="header-table">
-          <tr>
-            <td style="vertical-align: middle;">
-              <div style="display: flex; align-items: center; gap: 14px;">
-                <img src="${logoUrl}" alt="ARANPRO" style="height: 52px; width: auto; object-fit: contain;" />
-                <div style="border-left: 1px solid #CBD5E1; padding-left: 14px;">
-                  <h1 class="brand-title">${brandName} • GESTIÓN INTEGRAL INMOBILIARIA</h1>
-                  <div style="font-size: 9.5px; color: #64748B; font-weight: 600; font-family: monospace;">${companySettings?.companyRut && !String(companySettings.companyRut).includes('76.999.888') ? `RUT Empresa: ${companySettings.companyRut} • ` : ''}Ley N° 21.442 de Copropiedad Inmobiliaria</div>
-                  <div style="font-size: 11px; font-weight: bold; color: ${primaryColor}; margin-top: 3px;">
-                    ${communityName}
-                  </div>
-                </div>
-              </div>
-            </td>
-            <td style="vertical-align: middle; text-align: right;">
-              <div class="doc-badge">
-                <div style="font-size: 9px; font-weight: 800; color: #64748B; text-transform: uppercase;">Circular Oficial del Comité</div>
-                <div style="font-size: 14px; font-weight: 900; color: ${primaryColor};">${circularForm.folio}</div>
-                <div style="font-size: 9.5px; color: #334155; font-weight: 600; margin-top: 2px;">
-                  Fecha: ${formatDate(circularForm.date)}
-                </div>
-              </div>
-            </td>
-          </tr>
-        </table>
-
-        <div class="title-box">
-          <div style="font-size: 10px; font-weight: 800; color: ${primaryColor}; text-transform: uppercase; letter-spacing: 0.5px;">
-            ${circularForm.category} • ${circularForm.legalCitation}
-          </div>
-          <h2 style="font-size: 15px; font-weight: 900; color: #0F172A; margin: 4px 0 0 0;">
-            ${circularForm.title}
-          </h2>
-        </div>
-
-        <div class="body-text">${circularForm.body}</div>
-
-        <table class="signatures-table">
-          <tr>
-            <td class="sig-box">
-              <div class="sig-line"></div>
-              <div style="font-weight: bold; color: #0F172A; font-size: 11px;">Comité de Administración</div>
-              <div style="color: #64748B; font-size: 9.5px;">${circularForm.committeeSigners}</div>
-              <div style="font-size: 8.5px; color: #64748B;">Ley N° 21.442 • Art. 17°</div>
-            </td>
-            <td class="sig-box">
-              <div style="display: flex; align-items: center; justify-content: center; gap: 12px;">
-                <img src="${sealUrl}" alt="Sello ARANPRO" style="height: 46px; width: 46px; object-fit: contain;" />
-                <div>${sigHtml}</div>
-              </div>
-              <div class="sig-line"></div>
-              <div style="font-weight: bold; color: #0F172A; font-size: 11px;">${companySettings?.adminName || companySettings?.administratorName || 'John Andrés Arancibia Maureira'}</div>
-              <div style="color: #64748B; font-size: 9.5px;">Administrador Titular (RNAC N° ${companySettings?.rnacNumber || '48.912'})</div>
-              <div style="font-size: 8.5px; color: #64748B;">Ejecución y Custodia Legal • ${brandName}</div>
-            </td>
-          </tr>
-        </table>
-
-        <div class="legal-footer">
-          <strong>Art. 17° N° 1 Ley N° 21.442:</strong> Las circulares e instrucciones dictadas por el Comité de Administración en el ejercicio de sus facultades de resguardo y convivencia forman parte integrante de la normativa del condominio y son de obligatorio cumplimiento para todos los copropietarios, arrendatarios y residentes.
-        </div>
-      </body>
-      </html>
-    `;
-
-    printDocumentDirectly(htmlContent, `Circular_Comite_${circularForm.folio}_${communityName.replace(/\s+/g, '_')}.pdf`);
+    setGovPreviewModal({ type: 'circular' });
   };
 
   // Publicar Circular al Mural de Avisos de la Comunidad
@@ -681,141 +372,12 @@ _Comité de Administración & Administración ARANPRO_`;
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
   };
 
-  // Imprimir Oficio de Suspensión Eléctrica a la Empresa Distribuidora (PDF)
+  // Vista Previa Oficial de Oficio de Suspensión Eléctrica a Distribuidora (Identidad A3)
   const handlePrintPowerCutOficio = () => {
     if (!currentCommunity) return;
     const selectedUnit = (currentCommunity.units || []).find(u => u.id === powerCutForm.unitId) || currentCommunity.units?.[0];
     if (!selectedUnit) return;
-    const fin = getUnitFinancials ? getUnitFinancials(selectedUnit) : { totalToPay: 0, pendingDebt: 0, currentCharge: 42500 };
-    const monthsDue = Math.max(1, Math.round((fin.totalToPay || fin.pendingDebt || 0) / (selectedUnit.currentCharge || 42500)));
-    const brandName = companySettings?.brandName || 'ARANPRO';
-    const primaryColor = companySettings?.colors?.primary || '#0F3D2E';
-    const communityName = currentCommunity?.name || 'Condominio';
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html lang="es">
-      <head>
-        <meta charset="utf-8">
-        <title>Oficio_Suspension_Electrica_Art27_Casa_${selectedUnit.number}_${communityName.replace(/\s+/g, '_')}.pdf</title>
-        <style>
-          @page { size: letter; margin: 15mm 15mm 15mm 15mm; }
-          body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif; color: #0F172A; margin: 0; padding: 0; font-size: 11px; line-height: 1.45; }
-          .header-table { width: 100%; border-bottom: 2.5px solid #991B1B; padding-bottom: 10px; margin-bottom: 14px; }
-          .brand-title { font-size: 18px; font-weight: 900; color: ${primaryColor}; margin: 0; }
-          .doc-badge { background: #FEF2F2; border: 1.5px solid #F87171; border-radius: 8px; padding: 6px 12px; text-align: right; }
-          .data-table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 10.5px; }
-          .data-table td { padding: 6px 10px; border: 1px solid #CBD5E1; }
-          .data-table td.header { background: #F8FAFC; font-weight: bold; width: 35%; color: #334155; }
-          .legal-box { background: #FEF2F2; border: 1px solid #FCA5A5; border-left: 4px solid #DC2626; padding: 10px 12px; margin: 14px 0; border-radius: 4px; }
-          .signatures-table { width: 100%; margin-top: 30px; page-break-inside: avoid; }
-          .sig-box { width: 33.33%; text-align: center; vertical-align: top; padding: 0 10px; font-size: 9.5px; }
-          .sig-line { border-top: 1.5px solid #334155; margin-bottom: 6px; margin-top: 35px; }
-        </style>
-      </head>
-      <body>
-        <table class="header-table">
-          <tr>
-            <td>
-              <h1 class="brand-title">${brandName}</h1>
-              <div style="font-size: 9.5px; color: #64748B; font-weight: 600; text-transform: uppercase;">Administración y Gestión Inmobiliaria Integral</div>
-              <div style="font-size: 11px; font-weight: bold; color: ${primaryColor}; margin-top: 2px;">
-                Condominio: ${communityName}
-              </div>
-            </td>
-            <td style="text-align: right;">
-              <div class="doc-badge">
-                <div style="font-size: 9px; font-weight: 800; color: #991B1B; text-transform: uppercase;">Procedimiento Especial Ley N° 21.442</div>
-                <div style="font-size: 13px; font-weight: 900; color: #991B1B;">${powerCutForm.resolutionFolio}</div>
-                <div style="font-size: 9px; color: #64748B; margin-top: 2px;">Fecha: ${formatDate(new Date().toISOString().slice(0, 10))}</div>
-              </div>
-            </td>
-          </tr>
-        </table>
-
-        <div style="font-size: 11px; line-height: 1.5; margin-bottom: 12px;">
-          <strong>SEÑORES:</strong><br/>
-          GERENCIA COMERCIAL & OPERACIONES DE DISTRIBUCIÓN<br/>
-          <strong>${powerCutForm.company.toUpperCase()}</strong><br/>
-          <u>PRESENTE</u>
-        </div>
-
-        <div style="background: #F1F5F9; padding: 8px 12px; border-left: 4px solid #991B1B; font-weight: 900; font-size: 11px; color: #0F172A; margin-bottom: 14px;">
-          MATERIA: SOLICITUD FORMAL DE SUSPENSIÓN DE SUMINISTRO ELÉCTRICO POR MOROSIDAD SUPERIOR A TRES CUOTAS (ARTÍCULOS 20° Y 27° LEY N° 21.442 DE COPROPIEDAD INMOBILIARIA).
-        </div>
-
-        <div style="text-align: justify; margin-bottom: 10px;">
-          De nuestra consideración:
-          <br/><br/>
-          Por medio de la presente, la Administración del Condominio <strong>${communityName}</strong>, con el acuerdo expreso y fundado del <strong>Comité de Administración</strong> adoptado en sesión de fecha reciente de conformidad a los Artículos 17°, 20° y 27° de la Ley N° 21.442 sobre Copropiedad Inmobiliaria, viene en solicitar a vuestra empresa concesionaria de distribución eléctrica proceder a la <strong>suspensión material del suministro eléctrico</strong> del inmueble que a continuación se individualiza:
-        </div>
-
-        <table class="data-table">
-          <tr>
-            <td class="header">Condominio / Comunidad:</td>
-            <td><strong>${communityName}</strong> (RUT: ${currentCommunity.rut || '76.888.999-K'})</td>
-          </tr>
-          <tr>
-            <td class="header">Dirección del Inmueble:</td>
-            <td>${currentCommunity.address || 'Camino San Ramón 4500'}, ${currentCommunity.city || 'La Serena'}</td>
-          </tr>
-          <tr>
-            <td class="header">Unidad Afectada:</td>
-            <td><strong>Casa N° ${selectedUnit.number}</strong></td>
-          </tr>
-          <tr>
-            <td class="header">Copropietario / Ocupante:</td>
-            <td>${selectedUnit.owner} (RUT: ${selectedUnit.rut ? formatRut(selectedUnit.rut) : '—'})</td>
-          </tr>
-          <tr>
-            <td class="header">N° Cliente / Suministro Distribuidora:</td>
-            <td><strong style="color: #991B1B;">${powerCutForm.clientNumber}</strong></td>
-          </tr>
-          <tr>
-            <td class="header">N° de Medidor Eléctrico:</td>
-            <td><strong style="font-family: monospace;">${powerCutForm.meterNumber}</strong></td>
-          </tr>
-          <tr>
-            <td class="header">Monto Total de Deuda Devengada:</td>
-            <td><strong style="color: #991B1B;">${formatCLP(fin.totalToPay)}</strong> (Correspondiente a ${monthsDue} meses impagos)</td>
-          </tr>
-        </table>
-
-        <div class="legal-box" style="font-size: 10px; text-align: justify;">
-          <strong>FUNDAMENTO LEGAL Y RESOLUCIÓN DEL COMITÉ:</strong><br/>
-          1. El <strong>Artículo 27° de la Ley N° 21.442</strong> prescribe: <em>"Si un copropietario incurriere en mora en el pago de tres o más cuotas, continuas o discontinuas, de los gastos comunes, el administrador, con la autorización del comité de administración, podrá solicitar a las empresas que proporcionan servicios de energía eléctrica, agua potable o telecomunicaciones, la suspensión de los servicios respectivos."</em><br/>
-          2. Consta en los registros de la administración que el copropietario fue debidamente notificado otorgándole plazo legal de ${powerCutForm.warningDays} días hábiles para regularizar o repactar su deuda, sin que se haya obtenido pago ni allanamiento.<br/>
-          3. <em>Resolución del Comité:</em> "${powerCutForm.notes}".
-        </div>
-
-        <div style="margin-top: 10px; font-size: 10.5px;">
-          En virtud de lo expuesto, solicitamos ejecutar la orden de corte a la brevedad conforme a los protocolos establecidos por la Superintendencia de Electricidad y Combustibles (SEC).
-        </div>
-
-        <table class="signatures-table">
-          <tr>
-            <td class="sig-box">
-              <div class="sig-line"></div>
-              <strong>Administración ${brandName}</strong><br/>
-              <span>Administrador Titular (RNAC N° 48.912)</span>
-            </td>
-            <td class="sig-box">
-              <div class="sig-line"></div>
-              <strong>Carlos Morales Rojas</strong><br/>
-              <span>Presidente Comité (Casa 1)</span>
-            </td>
-            <td class="sig-box">
-              <div class="sig-line"></div>
-              <strong>Marcela Castillo Gómez</strong><br/>
-              <span>Tesorera Comité (Casa 4)</span>
-            </td>
-          </tr>
-        </table>
-      </body>
-      </html>
-    `;
-
-    printDocumentDirectly(htmlContent, `Oficio_Suspension_Electrica_Art27_Casa_${selectedUnit.number}_${communityName.replace(/\s+/g, '_')}.pdf`);
+    setGovPreviewModal({ type: 'powercut' });
   };
 
   // Enviar advertencia previa de corte eléctrico por WhatsApp al vecino
@@ -1234,7 +796,7 @@ _Comité de Administración & Administración ARANPRO_`;
                       title="Imprimir Acta Oficial Foliada con membrete formal ARANPRO y firmas"
                     >
                       <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                      Imprimir Acta Oficial (PDF)
+                      Vista Previa / Acta Oficial (PDF)
                     </button>
 
                     <button
@@ -2569,7 +2131,7 @@ _Comité de Administración & Administración ARANPRO_`;
                   title="Descargar oficio legal para presentar a la concesionaria eléctrica"
                 >
                   <Printer className="w-3.5 h-3.5 mr-1.5 text-rose-300" />
-                  Emitir Oficio Distribuidora (PDF)
+                  Vista Previa / Emitir Oficio (PDF)
                 </button>
               </div>
             </div>
@@ -2792,13 +2354,90 @@ _Comité de Administración & Administración ARANPRO_`;
                   title="Generar e imprimir PDF oficial con membrete y firmas"
                 >
                   <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                  Descargar / Imprimir PDF
+                  Vista Previa / Imprimir PDF
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
+      {/* Vista Previa e Impresión Unificada A3 para Documentos del Comité (06, 07 y 08) */}
+      {govPreviewModal && (() => {
+        const commSafe = (currentCommunity?.name || 'Condominio').replace(/\s+/g, '_');
+        if (govPreviewModal.type === 'minute' && govPreviewModal.minute) {
+          const min = govPreviewModal.minute;
+          return (
+            <GovernancePreviewModal
+              isOpen={true}
+              onClose={() => setGovPreviewModal(null)}
+              title={`Vista Previa · Acta Oficial de Comité (${min.folio || 'FOLIO'})`}
+              subtitle={`${formatDate(min.date)} · ${min.type || 'Sesión de Comité'}`}
+              printableId="committee-minute-printable-doc"
+              fileName={`Acta_Sesion_Comite_${min.folio || 'FOLIO'}_${commSafe}_${min.date}`}
+            >
+              <CommitteeMeetingMinutesSheet
+                community={currentCommunity}
+                company={companySettings}
+                minute={min}
+              />
+            </GovernancePreviewModal>
+          );
+        }
+        if (govPreviewModal.type === 'circular') {
+          return (
+            <GovernancePreviewModal
+              isOpen={true}
+              onClose={() => setGovPreviewModal(null)}
+              title={`Vista Previa · Circular Oficial del Comité (${circularForm.folio})`}
+              subtitle={circularForm.title}
+              printableId="committee-circular-printable-doc"
+              fileName={`Circular_Comite_${circularForm.folio}_${commSafe}`}
+            >
+              <CommitteeCircularSheet
+                community={currentCommunity}
+                company={companySettings}
+                circular={circularForm}
+              />
+            </GovernancePreviewModal>
+          );
+        }
+        if (govPreviewModal.type === 'powercut') {
+          const selectedUnit =
+            (currentCommunity?.units || []).find((u) => u.id === powerCutForm.unitId) ||
+            currentCommunity?.units?.[0] ||
+            {};
+          const fin = getUnitFinancials
+            ? getUnitFinancials(selectedUnit)
+            : { totalToPay: 0, pendingDebt: 0 };
+          const totalDebt = fin.totalToPay || fin.pendingDebt || 0;
+          const monthsDue = Math.max(
+            1,
+            Math.round(totalDebt / (selectedUnit.currentCharge || 42500))
+          );
+          return (
+            <GovernancePreviewModal
+              isOpen={true}
+              onClose={() => setGovPreviewModal(null)}
+              title={`Vista Previa · Oficio Corte Eléctrico Art. 27° (${powerCutForm.resolutionFolio})`}
+              subtitle={`Casa/Unidad ${selectedUnit.number || '—'} · ${powerCutForm.company}`}
+              printableId="committee-powercut-printable-doc"
+              fileName={`Oficio_Suspension_Electrica_Art27_Casa_${selectedUnit.number || 'X'}_${commSafe}`}
+            >
+              <ElectricSuspensionOficioSheet
+                community={currentCommunity}
+                company={companySettings}
+                powerCutForm={powerCutForm}
+                selectedUnit={selectedUnit}
+                totalDebt={totalDebt}
+                monthsDue={monthsDue}
+                committeeMembers={committeeMembers}
+              />
+            </GovernancePreviewModal>
+          );
+        }
+        return null;
+      })()}
+
       {/* Modal de confirmación corporativo ARANPRO (elimina popups nativos) */}
       <AranproConfirmModal
         isOpen={modalDialog.isOpen}

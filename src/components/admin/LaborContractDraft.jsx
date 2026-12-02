@@ -307,7 +307,7 @@ export default function LaborContractDraft({worker,community,settings={},onClose
   </div>
     <button type="button" className="bg-[#0F3D2E] text-white rounded px-4 py-2 text-sm" onClick={printContract}>{ready ? 'Emitir contrato para firma' : 'Imprimir borrador'}</button>
 <details id="labor-field-preview" tabIndex={-1} className="rounded-lg border bg-white p-3"><summary className="cursor-pointer text-sm font-semibold">Vista previa del contrato</summary>
-    <div className="bg-slate-100 p-4 overflow-auto"><div id="labor-contract-draft"><div className="labor-contract-doc bg-white max-w-[800px] mx-auto p-8 text-sm leading-relaxed text-slate-800">
+    <div className="bg-slate-100 p-4 overflow-auto"><div id="labor-contract-draft"><div className="labor-contract-doc bg-white max-w-[800px] mx-auto p-8 pl-9 text-sm leading-relaxed text-slate-800">
     <CommunityLaborHeader community={community} employerKind={employerKind} settings={settings} badge="INSTRUMENTO LABORAL" title="Contrato individual de trabajo"/>
     {!ready && <p className="font-bold text-center text-amber-900">BORRADOR DE REVISIÓN · NO APTO PARA FIRMA</p>}<h2 className="font-bold my-3">Contrato individual de trabajo</h2>
     {blocks.slice(0, firstDuty).filter(b=>!b.mode||b.mode===form.contractType).map((b,i)=>b.type==='heading'?<h3 className="font-bold mt-4 mb-1" key={i}>{fill(b.text)}</h3>:<p className="my-2 text-justify" key={i}>{fill(b.text)}</p>)}
@@ -315,7 +315,7 @@ export default function LaborContractDraft({worker,community,settings={},onClose
     {blocks.slice(afterDuties).filter(b=>!b.mode||b.mode===form.contractType).map((b,i)=>b.type==='heading'?<h3 className="font-bold mt-4 mb-1" key={i}>{fill(b.text)}</h3>:<p className="my-2 text-justify" key={i}>{fill((b.mode==='plazo_fijo'?b.text.replace('{{fecha_ingreso}}','{{fecha_inicio_contrato}}'):b.text).replace('reglamento de la comunidad','reglamento aplicable del empleador'))}</p>)}
     {str(additionalTerms)&&<section><h3 className="font-bold mt-4 mb-1">Acuerdos particulares</h3><p className="my-2 text-justify" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{additionalTerms.trim()}</p></section>}
     <LaborContractSignatures form={form} settings={settings} includeSignature={includeSignature} employerKind={employerKind} />
-    <div hidden data-footer-template=""><CommunityLaborFooter settings={settings} title={ready ? 'Contrato individual de trabajo' : 'Borrador · Contrato individual de trabajo'}/></div>
+    <div data-footer-template="" className="pt-4"><CommunityLaborFooter settings={settings} title={ready ? 'Contrato individual de trabajo' : 'Borrador · Contrato individual de trabajo'}/></div>
     </div></div></div>
 </details></>}
   <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">

@@ -39,6 +39,7 @@ import {
 const payrollSlipPrintStyles = `
   .dossier-page .payroll-brand-logo { width: 22mm !important; height: auto !important; max-height: 13mm !important; object-fit: contain !important; }
   .dossier-page .payroll-worker-details { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .dossier-page .vacation-dates-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
   .dossier-page .payroll-net-summary { flex-direction: row !important; justify-content: space-between !important; align-items: center !important; }
   .dossier-page .payroll-net-summary > div:last-child { text-align: right !important; }
   .aranpro-print-watermark { display: none !important; }
@@ -2312,7 +2313,7 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
       {/* ==================== MODAL 5: VISOR E IMPRESIÓN DE NÓMINA OFICIAL DE PERSONAL ==================== */}
       {showRosterModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-5xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-[#0F3D2E]" />
@@ -2332,7 +2333,7 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
                     printCommunityLabor(
                       'printable-community-staff-roster',
                       `ARANPRO_Nomina_Personal_${currentCommunity.name.replace(/\s+/g, '_')}`,
-                      { pdfStyle, orientation: 'portrait' }
+                      { pdfStyle, orientation: 'landscape' }
                     )
                   }
                   className="py-2 px-4 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-[#D4B895] text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
@@ -2354,7 +2355,7 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
             <div className="bg-slate-100 p-3 md:p-5 rounded-2xl max-h-[75vh] overflow-y-auto">
               <div id="printable-community-staff-roster" className="print-area">
                 <div
-                  className="dossier-page bg-white p-7 md:p-8 pl-9 md:pl-11 min-h-[780px] md:min-h-[850px] flex flex-col justify-between text-slate-900 text-xs shadow-md mx-auto max-w-[880px]"
+                  className="dossier-page bg-white p-7 md:p-8 pl-9 md:pl-11 min-h-[780px] md:min-h-[850px] flex flex-col justify-between text-slate-900 text-xs shadow-md mx-auto max-w-[980px]"
                   data-staff-report="" data-pdf-style={pdfStyle}
                 >
                   <div className="space-y-4">
@@ -2375,15 +2376,15 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
                       <table data-report-block="" className="w-full text-[11px] text-left">
                         <thead className="bg-[#0F3D2E] text-white font-bold uppercase text-[9px]">
                           <tr>
-                            <th className="p-2">N°</th>
+                            <th className="p-2 whitespace-nowrap">N°</th>
                             <th className="p-2">Nombre Completo</th>
-                            <th className="p-2">RUT</th>
+                            <th className="p-2 whitespace-nowrap">RUT</th>
                             <th className="p-2">Cargo / Turno</th>
-                            <th className="p-2">Jornada</th>
+                            <th className="p-2 whitespace-nowrap">Jornada</th>
                             <th className="p-2">Contrato</th>
-                            <th className="p-2 text-right">Sueldo Base</th>
+                            <th className="p-2 text-right whitespace-nowrap">Sueldo Base</th>
                             <th className="p-2">Previsión</th>
-                            <th className="p-2">Contacto</th>
+                            <th className="p-2 whitespace-nowrap">Contacto</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200">
@@ -2391,19 +2392,19 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
                             <tr key={w.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
                               <td className="p-2 text-center font-bold">{idx + 1}</td>
                               <td className="p-2 font-bold text-slate-900">{w.name}</td>
-                              <td className="p-2 font-mono text-slate-700">{w.rut}</td>
+                              <td className="p-2 font-mono text-slate-700 whitespace-nowrap">{w.rut}</td>
                               <td className="p-2 text-slate-700">
                                 {w.role}
                                 <span className="block text-[9px] text-slate-400">{w.shift}</span>
                               </td>
-                              <td className="p-2 text-slate-700">{w.weeklyHours || 44} hrs</td>
+                              <td className="p-2 text-slate-700 whitespace-nowrap">{w.weeklyHours || 44} hrs</td>
                               <td className="p-2 text-slate-700">{w.contractType}</td>
-                              <td className="p-2 font-mono font-bold text-slate-900 text-right">{formatCLP(w.baseSalary)}</td>
+                              <td className="p-2 font-mono font-bold text-slate-900 text-right whitespace-nowrap">{formatCLP(w.baseSalary)}</td>
                               <td className="p-2 text-slate-600">
                                 {w.afpName}
                                 <span className="block text-[9px] text-slate-400">{w.healthName?.split('(')[0] || 'Fonasa'}</span>
                               </td>
-                              <td className="p-2 text-[10px] text-slate-600 font-mono">
+                              <td className="p-2 text-[10px] text-slate-600 font-mono whitespace-nowrap">
                                 {w.phone || '-'}
                               </td>
                             </tr>
@@ -2603,7 +2604,7 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
                       printDocumentDirectly(
                         'printable-community-vacation-slip',
                         `ARANPRO_Comprobante_Feriado_${selectedWorkerForVacation.name.replace(/\s+/g, '_')}`,
-                        { pdfStyle, fitPage: true, margin: '4mm 6mm 4mm 6mm' }
+                        { pdfStyle, fitPage: true, margin: '4mm 6mm 4mm 6mm', extraStyles: payrollSlipPrintStyles }
                       )
                     }
                     className="py-2 px-4 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-[#D4B895] text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
@@ -2661,7 +2662,7 @@ COSTO TOTAL OFICINA: ${formatCLP(payrollConsolidated.totalCommunityCost)}`;
                         <span className="text-[10px] font-black uppercase text-[#0F3D2E] tracking-wider block">
                           DETALLE DEL FERIADO LEGAL REMUNERADO CONCEDIDO
                         </span>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center text-[11px]">
+                        <div className="vacation-dates-grid grid grid-cols-2 md:grid-cols-4 gap-3 text-center text-[11px]">
                           <div className="bg-white p-2 rounded-xl border border-emerald-200">
                             <span className="text-slate-500 text-[10px] block">Fecha de Inicio:</span>
                             <strong className="text-slate-900 font-bold block font-mono">{vacationForm.startDate}</strong>

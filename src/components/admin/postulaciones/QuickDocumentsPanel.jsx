@@ -13,7 +13,7 @@ import { openDataUrlInNewTab, downloadDataUrl } from '../../../utils/fileVault';
 import { printDocumentDirectly } from '../../../utils/printDocument';
 import { transitionChecklistPrintStyles } from './TransitionChecklist';
 import { activeProposalConditions, changeProposalCommunity } from '../../../utils/proposalConditions';
-import { canonicalPortraitPrintStyles, canonicalLandscapePrintStyles } from '../../common/CanonicalPdfParts';
+import { terminationNoticePrintStyles } from './Step5TransitionDocuments';
 
 export const QuickDocumentsPanel = ({
   proposalConfig = {},
@@ -86,9 +86,9 @@ export const QuickDocumentsPanel = ({
     printDocumentDirectly('printable-termination-notice', `ARANPRO_Carta_Preaviso_Termino_${targetClean}`, {
       pageSize: 'letter portrait',
       fitPage: false,
-      margin: '12mm 15mm 12mm 15mm',
+      margin: '0',
       pdfStyle: 'neutral',
-      extraStyles: '.dossier-page{height:255mm !important;min-height:255mm !important;max-height:255mm !important;overflow:hidden !important;display:flex !important;padding:0 !important;page-break-after:avoid !important;break-after:avoid !important;} .dossier-page > div{padding:0 !important;} .dossier-page li, .dossier-page p{orphans:3;widows:3;} .sig-block{page-break-inside:avoid !important;break-inside:avoid !important;}'
+      extraStyles: terminationNoticePrintStyles
     });
   };
 
@@ -113,13 +113,7 @@ export const QuickDocumentsPanel = ({
   };
 
   const handlePrintLegalGuides = () => {
-    const targetClean = (proposalConfig.targetCondo || 'Comunidad').replace(/[^a-zA-Z0-9]/g, '_');
-    printDocumentDirectly('printable-legal-advisory-sheet', `ARANPRO_Guias_Legales_Asambleas_y_Quorums_${targetClean}`, {
-      pageSize: 'letter landscape',
-      fitPage: false,
-      margin: '0',
-      extraStyles: canonicalLandscapePrintStyles
-    });
+    printCommitteeGuide('comite', proposalConfig);
   };
 
     // 1. DOCUMENTOS GENERADOS OFICIALES POR LA PLATAFORMA
@@ -130,7 +124,7 @@ export const QuickDocumentsPanel = ({
       subtitle: 'Presentación formal sin precios. Destaca experiencia pericial, App 24/7 y ofrece diagnóstico inicial.',
       badge: 'Paso 1 • Embudo',
       badgeColor: 'emerald',
-      format: 'PDF Oficial A4 (1 Pág)',
+      format: 'PDF Oficial Carta (1 Pág)',
       type: 'generado',
       category: 'generados',
       ready: true,
@@ -167,7 +161,7 @@ export const QuickDocumentsPanel = ({
       subtitle: 'Documento vinculante de adjudicación: Carta formal, desglose de honorarios mensuales y condiciones técnicas.',
       badge: 'Paso 3 • Embudo',
       badgeColor: 'blue',
-      format: 'PDF Oficial A4 (3 Págs)',
+      format: 'PDF Oficial Carta (3 Págs)',
       type: 'generado',
       category: 'generados',
       ready: true,
@@ -185,7 +179,7 @@ export const QuickDocumentsPanel = ({
       subtitle: 'Pauta de inspección pericial de salas de bombas, tableros eléctricos, cubiertas y sellos de gas para la primera visita.',
       badge: 'Paso 3 • Anexo Técnico',
       badgeColor: 'slate',
-      format: 'PDF Oficial A4 (1 Pág)',
+      format: 'PDF Oficial Carta',
       type: 'generado',
       category: 'fichas',
       ready: true,
@@ -202,7 +196,7 @@ export const QuickDocumentsPanel = ({
       subtitle: 'Ficha comercial ejecutiva con código QR en vivo para que el Comité y vecinos escaneen y prueben la demo en su celular.',
       badge: 'Paso 4 • Embudo',
       badgeColor: 'amber',
-      format: 'PDF Oficial A4 (1 Pág)',
+      format: 'PDF Oficial Carta (1 Pág)',
       type: 'generado',
       category: 'generados',
       ready: true,
@@ -220,7 +214,7 @@ export const QuickDocumentsPanel = ({
       subtitle: 'Cuadro auditor de 10 puntos críticos: Administración Tradicional vs Gestión Pericial & Ley 21.442 con firma y timbre.',
       badge: 'Paso 4 • Diferenciador',
       badgeColor: 'slate',
-      format: 'PDF Oficial A4 (1 Pág)',
+      format: 'PDF Oficial Carta',
       type: 'generado',
       category: 'fichas',
       ready: true,
@@ -237,7 +231,7 @@ export const QuickDocumentsPanel = ({
       subtitle: 'Guion maestro estructurado con 10 respuestas a preguntas difíciles de comités y fundamentación de honorarios.',
       badge: 'Herramienta Comercial',
       badgeColor: 'purple',
-      format: 'PDF Oficial Carta (2 Págs)',
+      format: 'PDF Oficial Carta (4 Págs)',
       type: 'generado',
       category: 'fichas',
       ready: true,
@@ -266,9 +260,27 @@ export const QuickDocumentsPanel = ({
       icon: Calculator
     },
     {
+      id: 'kit-oficial-traspaso',
+      title: 'Kit Oficial Integral de Transición y Traspaso',
+      subtitle: 'Expediente consolidado de 7 páginas: Portada y hoja de ruta, Pauta Checklist A–G, Minuta Libro de Actas y Guía de Quórums.',
+      badge: 'Paso 5 • Kit Completo',
+      badgeColor: 'gold',
+      format: 'PDF Oficial Carta (7 Págs)',
+      type: 'generado',
+      category: 'generados',
+      ready: true,
+      onOpen: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'checklist', mode: 'open' }),
+      openHint: 'Ir al Paso 5 del Embudo',
+      onPreview: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'kit', mode: 'preview' }),
+      onPrint: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'kit', mode: 'print' }),
+      onWhatsApp: () => handleShareWhatsApp?.(5),
+      stepNumber: 5,
+      icon: FolderArchive
+    },
+    {
       id: 'carta-termino-saliente',
       title: 'Carta de Término de Funciones al Administrador Saliente',
-      subtitle: 'Notificación formal al Administrador Saliente con apercibimiento Art. 20 Ley 21.442, rendición documentada, balances y claves.',
+      subtitle: 'Notificación formal neutra del Comité al Administrador Saliente con preaviso de 30 días y requerimiento Arts. 20° y 21° Ley 21.442.',
       badge: 'Paso 5 • Traspaso',
       badgeColor: 'red',
       format: 'PDF Oficial Carta (1 Pág)',
@@ -278,7 +290,7 @@ export const QuickDocumentsPanel = ({
       onOpen: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'carta', mode: 'open' }),
       openHint: 'Ir al Paso 5: Carta de Término',
       onPreview: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'carta', mode: 'preview' }),
-      onPrint: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'carta', mode: 'print' }),
+      onPrint: handlePrintTerminationNotice,
       onWhatsApp: () => handleShareWhatsApp?.(5),
       stepNumber: 5,
       icon: Scale
@@ -296,7 +308,7 @@ export const QuickDocumentsPanel = ({
       onOpen: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'checklist', mode: 'open' }),
       openHint: 'Ir al Paso 5: Checklist de Traspaso',
       onPreview: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'checklist', mode: 'preview' }),
-      onPrint: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'checklist', mode: 'print' }),
+      onPrint: handlePrintTransitionChecklist,
       stepNumber: 5,
       icon: CheckSquare
     },
@@ -306,29 +318,29 @@ export const QuickDocumentsPanel = ({
       subtitle: 'Contrato de 24 cláusulas y anexo: mandato, gestión, obligaciones laborales, responsabilidad, rendición y traspaso. Completar y revisar antes de firmar.',
       badge: 'Paso 5 • Contrato',
       badgeColor: 'blue',
-      format: 'PDF Carta • Contrato completo',
+      format: 'PDF Oficial Carta (9 Págs)',
       type: 'generado',
       category: 'generados',
       ready: true,
       onOpen: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'contrato', mode: 'open' }),
       openHint: 'Ir al Paso 5: Contrato de Administración',
       onPreview: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'contrato', mode: 'preview' }),
-      onPrint: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'contrato', mode: 'print' }),
+      onPrint: handlePrintContract,
       stepNumber: 5,
       icon: PenTool
     },
     {
       id: 'clausulas-libro-actas',
-      title: 'Cláusulas Legales para el Libro de Actas (Nombramiento)',
-      subtitle: 'Redacción jurídica canónica de nombramiento, facultades bancarias plenas, representación laboral/tributaria y mandato de protocolización.',
+      title: 'Minuta de Cláusulas Legales para el Libro de Actas',
+      subtitle: 'Acuerdos canónicos de cese, nombramiento, facultades administrativas/bancarias y mandato de reducción a escritura pública (Art. 18°).',
       badge: 'Paso 5 • Jurídico',
       badgeColor: 'purple',
-      format: 'Texto Legal Canónico',
+      format: 'PDF Oficial Carta (1 Pág)',
       type: 'generado',
       category: 'fichas',
       ready: true,
       onOpen: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'clausulas', mode: 'open' }),
-      openHint: 'Ir al Paso 5: Cláusulas de Acta',
+      openHint: 'Ir al Paso 5: Minuta Libro de Actas',
       onPreview: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'clausulas', mode: 'preview' }),
       onPrint: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'clausulas', mode: 'print' }),
       stepNumber: 5,
@@ -336,18 +348,18 @@ export const QuickDocumentsPanel = ({
     },
     {
       id: 'guia-asambleas-comite',
-      title: 'Guía del comité, asambleas y quórums',
-      subtitle: 'Guía del comité, asambleas y quórums',
+      title: 'Guía del Comité, Asambleas y Quórums (Ley N° 21.442)',
+      subtitle: 'Resumen práctico de atribuciones del Comité (Art. 17°) y cuadro maestro de quórums en citación única (Art. 15° y D.S. N° 7 MINVU).',
       badge: 'Asesoría Comité',
       badgeColor: 'slate',
-      format: 'Ficha práctica (2 Págs)',
+      format: 'PDF Oficial Carta (2 Págs)',
       type: 'generado',
       category: 'fichas',
       ready: true,
       onOpen: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'guias', mode: 'open' }),
       openHint: 'Ir al Paso 5: Guías para Comité',
       onPreview: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'guias', mode: 'preview' }),
-      onPrint: () => onTriggerQuickAction?.({ section: 'flujo', step: 5, docKey: 'guias', mode: 'print' }),
+      onPrint: handlePrintLegalGuides,
       stepNumber: null,
       icon: ShieldCheck
     },

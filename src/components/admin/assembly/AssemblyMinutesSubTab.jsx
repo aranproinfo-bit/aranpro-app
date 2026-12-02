@@ -6,8 +6,11 @@ import {
   Scale, X, Check, Search, Filter, Shield, Sparkles
 } from 'lucide-react';
 import { formatDate } from '../../../utils/formatters';
-import { printDocumentDirectly, downloadHtmlDocument } from '../../../utils/printDocument';
-import { AranproLogo, AranproOfficialSeal } from '../../common/MauranLogo';
+import { downloadHtmlDocument } from '../../../utils/printDocument';
+import {
+  AssemblyFoliatedMinutesSheet,
+  printGovernanceDocument
+} from '../../common/GovernanceStationery';
 
 export const AssemblyMinutesSubTab = ({ currentCommunity }) => {
   const { addAssemblyMinute, deleteAssemblyMinute, companySettings } = useCommunity();
@@ -236,9 +239,9 @@ export const AssemblyMinutesSubTab = ({ currentCommunity }) => {
       {/* MODAL: VISUALIZADOR OFICIAL DE ACTA FOLIADA CON TIMBRES Y FIRMAS */}
       {showViewModal && selectedMinute && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto">
-          <div className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+          <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
             {/* Barra superior de herramientas del visualizador */}
-            <div className="bg-[#0F3D2E] text-white p-4 flex items-center justify-between">
+            <div className="bg-[#2F3739] text-white p-4 flex items-center justify-between border-b-2 border-[#C5A272]">
               <div className="flex items-center space-x-2">
                 <BookOpen className="w-5 h-5 text-[#D4B895]" />
                 <div>
@@ -257,9 +260,9 @@ export const AssemblyMinutesSubTab = ({ currentCommunity }) => {
                   onClick={() => {
                     const commName = (currentCommunity?.name || 'Condominio').replace(/\s+/g, '_');
                     const docName = `Acta_Asamblea_${selectedMinute.folio}_${commName}_${selectedMinute.date}`;
-                    printDocumentDirectly('assembly-minute-printable-doc', docName);
+                    printGovernanceDocument('assembly-minute-printable-doc', docName);
                   }}
-                  className="px-3.5 py-1.5 bg-[#D4B895] hover:bg-[#c4a275] text-[#0F3D2E] font-black text-xs rounded-xl flex items-center space-x-1.5 cursor-pointer shadow-xs transition-all"
+                  className="px-3.5 py-1.5 bg-[#C5A272] hover:bg-[#b59160] text-[#1E2528] font-black text-xs rounded-xl flex items-center space-x-1.5 cursor-pointer shadow-xs transition-all"
                   title="Imprimir acta oficial o guardar en PDF"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -286,135 +289,14 @@ export const AssemblyMinutesSubTab = ({ currentCommunity }) => {
               </div>
             </div>
 
-            {/* CUERPO DEL ACTA CON FORMATO NOTARIAL / LEGAL CHILENO (AISLADO EN IFRAME) */}
-            <div 
-              id="assembly-minute-printable-doc"
-              className="p-6 sm:p-9 space-y-6 text-slate-900 font-serif leading-relaxed text-xs sm:text-sm max-h-[75vh] overflow-y-auto bg-[#FDFBF7]"
-            >
-              {/* Membrete Oficial Maestro ARANPRO (Alternativa 4) */}
-              <div className="flex items-center justify-between border-b-2 border-[#0F3D2E] pb-3.5 font-sans">
-                <div className="flex items-center space-x-3.5">
-                  <AranproLogo variant="principal" className="h-12 w-auto shrink-0" />
-                  <div className="border-l border-slate-300 pl-3.5 space-y-0.5">
-                    <div className="text-[10.5px] font-black text-[#0F3D2E] uppercase tracking-wider">
-                      ARANPRO • Gestión Integral Inmobiliaria
-                    </div>
-                    <div className="text-[9px] text-slate-600 font-mono font-bold">
-                      Ley N° 21.442 de Copropiedad Inmobiliaria • Fono: +56 9 5811 8504
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right text-xs">
-                  <div className="font-black text-slate-900 text-sm leading-tight">{currentCommunity.name}</div>
-                  <div className="text-slate-600 text-[10px]">{currentCommunity.address || 'Camino San Ramón 4500, La Serena'}</div>
-                  <div className="text-[9.5px] font-mono text-[#0F3D2E] font-bold">
-                    Protocolización Ley N° 21.442 • Art. 20°
-                  </div>
-                </div>
-              </div>
-
-              {/* Encabezado formal */}
-              <div className="text-center border-b-2 border-slate-300 pb-4 space-y-1 font-sans">
-                <span className="text-[10px] tracking-widest uppercase font-mono text-slate-500 block">
-                  REPÚBLICA DE CHILE • CONDOMINIO {currentCommunity.name.toUpperCase()}
-                </span>
-                <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight uppercase">
-                  {selectedMinute.type}
-                </h2>
-                <span className="text-xs font-mono font-bold text-[#0F3D2E] block">
-                  FOLIO OFICIAL N°: {selectedMinute.folio}
-                </span>
-              </div>
-
-              {/* Párrafo de Apertura */}
-              <p className="text-justify">
-                En La Serena, a <strong>{formatDate(selectedMinute.date)}</strong>, siendo las <strong>{selectedMinute.time}</strong>, se celebró en {selectedMinute.place} la correspondiente {selectedMinute.type} del Condominio <strong>{currentCommunity.name}</strong>, conforme a lo preceptuado en los artículos 15°, 16°, 17° y 20° de la <strong>Ley N° 21.442 sobre Copropiedad Inmobiliaria</strong>.
-              </p>
-
-              {/* Certificación de Asistencia y Quórum */}
-              <div className="p-3 bg-white rounded-xl border border-slate-300 space-y-1">
-                <strong className="block text-slate-900 font-sans text-xs">
-                  CERTIFICACIÓN DE QUÓRUM DE ASISTENCIA (Art. 15°):
-                </strong>
-                <p className="text-justify text-[11px] sm:text-xs">
-                  Se certifica por el Comité de Administración y la Administración General la concurrencia de <strong>{selectedMinute.totalUnitsPresent} copropietarios hábiles</strong>, equivalentes a un <strong>{selectedMinute.quorumAchieved}%</strong> de los derechos totales sobre los bienes de dominio común del condominio, cumpliéndose válidamente con el quórum legal requerido para constituir la asamblea y adoptar acuerdos obligatorios.
-                </p>
-              </div>
-
-              {/* Tabla de Materias Tratadas */}
-              <div>
-                <strong className="block text-slate-900 font-sans text-xs mb-1.5 uppercase">
-                  TABLA DE MATERIAS TRATADAS:
-                </strong>
-                <ul className="list-decimal pl-5 space-y-1 text-slate-800 text-[11px] sm:text-xs">
-                  {(selectedMinute.agendaItems || []).map((item, idx) => (
-                    <li key={idx}><strong>{item}</strong></li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Acuerdos Adoptados */}
-              <div>
-                <strong className="block text-slate-900 font-sans text-xs mb-1.5 uppercase">
-                  ACUERDOS Y RESOLUCIONES ADOPTADAS:
-                </strong>
-                <div className="space-y-2 text-justify text-[11px] sm:text-xs text-slate-800">
-                  {(selectedMinute.resolutions || []).map((res, idx) => (
-                    <div key={idx} className="p-2.5 bg-white rounded-xl border border-slate-200">
-                      <strong>ACUERDO N° {idx + 1}:</strong> {res}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Cierre y Notas */}
-              {selectedMinute.notes && (
-                <p className="text-justify text-[11px] italic text-slate-600">
-                  {selectedMinute.notes}
-                </p>
-              )}
-
-              {/* Bloque de Firmas Certificadas */}
-              <div className="pt-8 border-t border-slate-300 grid grid-cols-1 sm:grid-cols-2 gap-8 text-center font-sans">
-                <div className="space-y-1">
-                  <div className="h-10 flex items-center justify-center">
-                    <span className="font-mono text-emerald-800 text-xs italic font-bold">
-                      [Firmado Electrónicamente]
-                    </span>
-                  </div>
-                  <div className="border-t border-slate-400 pt-1.5">
-                    <strong className="text-xs text-slate-900 block">{selectedMinute.presidentName}</strong>
-                    <span className="text-[10px] text-slate-600 block">Presidente Comité de Administración</span>
-                    <span className="text-[10px] text-slate-500 font-mono">RUT: {selectedMinute.presidentRut}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="h-16 flex items-center justify-center gap-3">
-                    <AranproOfficialSeal size="sm" showText={false} />
-                    {companySettings?.signatureDataUrl ? (
-                      <img 
-                        src={companySettings.signatureDataUrl} 
-                        alt="Firma Administrador" 
-                        className="max-h-14 object-contain"
-                        style={{ transform: `scale(${companySettings?.signatureScale || 1.25})` }}
-                      />
-                    ) : (
-                      <span className="font-mono text-emerald-800 text-xs italic font-bold">
-                        [Firmado Electrónicamente]
-                      </span>
-                    )}
-                  </div>
-                  <div className="border-t border-slate-400 pt-1.5">
-                    <strong className="text-xs text-slate-900 block">
-                      {companySettings?.adminName || companySettings?.administratorName || selectedMinute.adminName}
-                    </strong>
-                    <span className="text-[10px] text-slate-600 block">Administrador General ARANPRO</span>
-                    <span className="text-[10px] text-slate-500 font-mono">
-                      RUT: {companySettings?.adminRut || selectedMinute.adminRut} • RNAC N° {companySettings?.rnacNumber || '48.912'}
-                    </span>
-                  </div>
-                </div>
+            {/* CUERPO DEL ACTA CON FORMATO NOTARIAL / LEGAL CHILENO (IDENTIDAD A3) */}
+            <div className="p-4 sm:p-6 max-h-[75vh] overflow-auto bg-slate-200/80">
+              <div className="gov-preview-paper">
+                <AssemblyFoliatedMinutesSheet
+                  community={currentCommunity}
+                  company={companySettings}
+                  minute={selectedMinute}
+                />
               </div>
             </div>
           </div>

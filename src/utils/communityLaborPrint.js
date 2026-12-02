@@ -31,9 +31,10 @@ html, body {min-height:0!important; height:auto!important; display:block!importa
 .labor-sheet .labor-signer-details > div:first-of-type {font:9.5px/1.55 ui-monospace,Consolas,monospace!important}
 .labor-sheet .labor-signer-details > div:last-child {text-transform:uppercase}
 
-.labor-sheet [data-labor-footer] {flex:none;margin:8px 0 0!important;align-items:baseline;gap:8px;line-height:1.3}
-.labor-sheet [data-labor-footer] > div:nth-child(2) {text-align:center}
-.labor-sheet [data-labor-footer] > div:last-child {text-align:right}
+.labor-sheet [data-labor-footer] {flex:none;margin:8px 0 0!important;align-items:baseline;gap:10px;line-height:1.3}
+.labor-sheet [data-labor-footer] > div:first-child {flex:none;white-space:nowrap}
+.labor-sheet [data-labor-footer] > div:nth-child(2) {flex:1 1 auto;min-width:0;text-align:center}
+.labor-sheet [data-labor-footer] > div:last-child {flex:none;white-space:nowrap;text-align:right}
 `;
 
 // Divide texto conservando énfasis, saltos y espacios. Cada fragmento pertenece a una sola hoja.

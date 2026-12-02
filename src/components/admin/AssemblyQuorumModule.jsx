@@ -10,8 +10,12 @@ import {
   ExternalLink, Smartphone, Globe, Megaphone, Edit3, Eye, Link
 } from 'lucide-react';
 import { formatCLP, formatDate, formatRut } from '../../utils/formatters';
-import { printDocumentDirectly } from '../../utils/printDocument';
-import { AranproLogo, AranproOfficialSeal } from '../common/MauranLogo';
+import {
+  AssemblyCitationSheet,
+  AssemblyQuorumCertificateSheet,
+  AssemblyVotingGuideSheet,
+  printGovernanceDocument
+} from '../common/GovernanceStationery';
 import { WrittenConsultationsSubTab } from './assembly/WrittenConsultationsSubTab';
 import { AssemblyMinutesSubTab } from './assembly/AssemblyMinutesSubTab';
 import { RegisteredProxiesSubTab } from './assembly/RegisteredProxiesSubTab';
@@ -26,13 +30,13 @@ export const ASSEMBLY_TOPICS = [
     assemblyType: 'Asamblea Ordinaria',
     legalArticle: 'Art. 15° y Art. 6° Ley N° 21.442',
     description: 'Aprobación del presupuesto estimativo de gastos ordinarios, fondo de reserva (mínimo 5%) y cuota nivelada mensual para estabilizar el gasto común.',
-    constitutionQuorum1st: 50.0001, // Mayoría absoluta de derechos de copropietarios hábiles
-    constitutionQuorum2nd: 0, // Los copropietarios hábiles que concurran
+    constitutionQuorum1st: 33.0, // Citación única Art. 15° inc. 1 Ley 21.442 (33% derechos)
+    constitutionQuorum2nd: 33.0,
     approvalQuorumBasis: 'presentes_habiles', // Mayoría absoluta de derechos presentes o representados
     approvalPct: 50.0001,
     bindingNature: 'Obligatoria y ejecutiva para todas las unidades',
     badgeColor: 'emerald',
-    badgeLabel: 'Ordinaria (50%+1 Presentes)'
+    badgeLabel: 'Ordinaria (33% Const. • 50%+1 Pres.)'
   },
   {
     id: 'rendicion_cuentas_balance',
@@ -41,13 +45,13 @@ export const ASSEMBLY_TOPICS = [
     assemblyType: 'Asamblea Ordinaria',
     legalArticle: 'Art. 15° y Art. 20° Ley N° 21.442',
     description: 'Examen, fiscalización y aprobación de la gestión administrativa, estados bancarios y comprobantes de egresos del período anual anterior.',
-    constitutionQuorum1st: 50.0001,
-    constitutionQuorum2nd: 0,
+    constitutionQuorum1st: 33.0,
+    constitutionQuorum2nd: 33.0,
     approvalQuorumBasis: 'presentes_habiles',
     approvalPct: 50.0001,
     bindingNature: 'Descargo de gestión o requerimiento de auditoría',
     badgeColor: 'emerald',
-    badgeLabel: 'Ordinaria (50%+1 Presentes)'
+    badgeLabel: 'Ordinaria (33% Const. • 50%+1 Pres.)'
   },
   {
     id: 'eleccion_comite',
@@ -56,13 +60,13 @@ export const ASSEMBLY_TOPICS = [
     assemblyType: 'Asamblea Ordinaria',
     legalArticle: 'Art. 15° y Art. 17° Ley N° 21.442',
     description: 'Designación de los copropietarios que conformarán el Comité de Administración (titulares y suplentes) con mandato de hasta 3 años reelegibles.',
-    constitutionQuorum1st: 50.0001,
-    constitutionQuorum2nd: 0,
+    constitutionQuorum1st: 33.0,
+    constitutionQuorum2nd: 33.0,
     approvalQuorumBasis: 'presentes_habiles',
     approvalPct: 50.0001,
     bindingNature: 'Representación legal de la asamblea',
     badgeColor: 'emerald',
-    badgeLabel: 'Ordinaria (50%+1 Presentes)'
+    badgeLabel: 'Ordinaria (33% Const. • 50%+1 Pres.)'
   },
   {
     id: 'designacion_administrador',
@@ -71,13 +75,13 @@ export const ASSEMBLY_TOPICS = [
     assemblyType: 'Asamblea Ordinaria',
     legalArticle: 'Art. 15° y Art. 20° Ley N° 21.442',
     description: 'Nombramiento o revocación del mandato del administrador/a, debiendo contar con inscripción vigente en el Registro Nacional del MINVU.',
-    constitutionQuorum1st: 50.0001,
-    constitutionQuorum2nd: 0,
+    constitutionQuorum1st: 33.0,
+    constitutionQuorum2nd: 33.0,
     approvalQuorumBasis: 'presentes_habiles',
     approvalPct: 50.0001,
     bindingNature: 'Poder de administración y cobranza',
     badgeColor: 'emerald',
-    badgeLabel: 'Ordinaria (50%+1 Presentes)'
+    badgeLabel: 'Ordinaria (33% Const. • 50%+1 Pres.)'
   },
   {
     id: 'reglamento_interno_convivencia',
@@ -86,13 +90,13 @@ export const ASSEMBLY_TOPICS = [
     assemblyType: 'Asamblea Ordinaria',
     legalArticle: 'Art. 15° y Art. 21° Ley N° 21.442',
     description: 'Regulación de horarios de descanso, uso de áreas comunes/quinchos, estacionamientos de visitas, tenencia de mascotas y cobro de multas en la colilla.',
-    constitutionQuorum1st: 50.0001,
-    constitutionQuorum2nd: 0,
+    constitutionQuorum1st: 33.0,
+    constitutionQuorum2nd: 33.0,
     approvalQuorumBasis: 'presentes_habiles',
     approvalPct: 50.0001,
     bindingNature: 'Cobro ejecutivo incorporado en el gasto común',
     badgeColor: 'emerald',
-    badgeLabel: 'Ordinaria (50%+1 Presentes)'
+    badgeLabel: 'Ordinaria (33% Const. • 50%+1 Pres.)'
   },
 
   // 2. ASAMBLEAS EXTRAORDINARIAS DE MAYORÍA ABSOLUTA (Art. 15° inc. 2 / Art. 17°)
@@ -243,7 +247,6 @@ export const AssemblyQuorumModule = ({
 
   // Estado de la Asamblea
   const [selectedTopicId, setSelectedTopicId] = useState('presupuesto_cuota_fija');
-  const [citationNumber, setCitationNumber] = useState(1);
   const [assemblyFormat, setAssemblyFormat] = useState('mixta');
   const [assemblyDate, setAssemblyDate] = useState(() => {
     const d = new Date();
@@ -504,20 +507,12 @@ export const AssemblyQuorumModule = ({
     let constitutionMissingShare = 0;
 
     if (selectedTopic.category === 'ordinaria') {
-      if (citationNumber === 1) {
-        requiredConstitutionShare = 50.0001;
-        isConstituted = presentHabilesShare >= requiredConstitutionShare;
-        constitutionMissingShare = Math.max(0, requiredConstitutionShare - presentHabilesShare);
-        constitutionExplanation = isConstituted
-          ? `Cumple el quórum de 1ª Citación con ${presentHabilesShare.toFixed(2)}% de derechos hábiles (mínimo 50%+1).`
-          : `Faltan ${constitutionMissingShare.toFixed(2)}% de derechos para constituir la asamblea en 1ª Citación.`;
-      } else {
-        requiredConstitutionShare = 0;
-        isConstituted = presentHabilesCount >= 1;
-        constitutionExplanation = isConstituted
-          ? `Constituida válidamente en 2ª Citación conforme al Art. 15° inc. 1 con los ${presentHabilesCount} copropietarios hábiles asistentes.`
-          : 'Se requiere al menos 1 copropietario hábil presente en 2ª Citación.';
-      }
+      requiredConstitutionShare = 33.0;
+      isConstituted = presentHabilesShare >= requiredConstitutionShare;
+      constitutionMissingShare = Math.max(0, requiredConstitutionShare - presentHabilesShare);
+      constitutionExplanation = isConstituted
+        ? `Cumple el quórum en Citación Única (Art. 15° inc. 1) con ${presentHabilesShare.toFixed(2)}% de derechos hábiles (mínimo legal: 33,0%).`
+        : `Quórum insuficiente en Citación Única: exige al menos el 33,0% de los derechos del condominio (Art. 15° inc. 1). Faltan ${constitutionMissingShare.toFixed(2)}%.`;
     } else if (selectedTopic.category === 'extraordinaria_absoluta') {
       requiredConstitutionShare = 50.0001;
       isConstituted = presentHabilesShare >= requiredConstitutionShare;
@@ -588,7 +583,7 @@ export const AssemblyQuorumModule = ({
       approvalExplanation,
       approvalMissingShare
     };
-  }, [unitsLegalStatus, simulatedParticipation, selectedTopic, citationNumber]);
+  }, [unitsLegalStatus, simulatedParticipation, selectedTopic]);
 
   const displayedUnits = useMemo(() => {
     return unitsLegalStatus.filter(item => {
@@ -618,15 +613,20 @@ export const AssemblyQuorumModule = ({
       ? additionalTopics.map((t, idx) => `• *Punto ${idx + 2}:* ${t.title}\n  _${t.description}_`).join('\n')
       : '';
 
+    const constitutionRuleText = isOrdinaria
+      ? 'Citación Única con al menos el 33% de los derechos del condominio (Art. 15° inc. 1).'
+      : topic.category === 'extraordinaria_reforzada'
+        ? 'Citación Única con al menos el 66% de los derechos totales del condominio (Art. 15° inc. 3).'
+        : 'Citación Única con más del 50% de los derechos totales del condominio (Art. 15° inc. 2).';
+
     return `🏛️ *CITACIÓN OFICIAL A ${topic.assemblyType.toUpperCase()}*
-*${commName.toUpperCase()} • CONFORME A LA LEY N° 21.442*
+*${commName.toUpperCase()} • CITACIÓN ÚNICA LEY N° 21.442*
 
 Estimadas vecinas y copropietarios:
-La Administración ARANPRO y el Comité de Administración convocan formalmente a la *${topic.assemblyType}* con el siguiente orden del día:
+La Administración ARANPRO y el Comité de Administración convocan formalmente a la *${topic.assemblyType}* en citación única con el siguiente orden del día:
 
 📅 *Fecha:* ${dateFormatted}
-⏰ *1ª Citación:* ${assemblyTime1st} hrs
-⏰ *2ª Citación:* ${assemblyTime2nd} hrs
+⏰ *Acreditación:* ${assemblyTime1st} hrs • *Inicio Sesión (Citación Única):* ${assemblyTime2nd} hrs
 📍 *Modalidad:* ${assemblyFormat === 'mixta' ? 'Mixta (Presencial y Zoom)' : assemblyFormat === 'telematica' ? '100% Telemática (Virtual)' : 'Presencial'}
 📌 *Lugar:* ${assemblyLocation}
 ${assemblyFormat !== 'presencial' ? `🔗 *Enlace Virtual:* ${virtualMeetingUrl}\n🔑 *Acceso:* ${virtualMeetingId}\n` : ''}
@@ -637,14 +637,14 @@ ${additionalTopicsText}
 
 ⚖️ *QUÓRUM LEGAL Y REGLAS DE VOTACIÓN (Arts. 15°, 16° y 17°):*
 • *Base legal:* ${topic.legalArticle}
-• *Constitución:* 1ª Citación requiere 50%+1 de los derechos. ${isOrdinaria ? 'En 2ª Citación se sesiona con los copropietarios que asistan.' : 'En 2ª Citación se exige el mismo quórum calificado.'}
-• *Aprobación:* ${topic.approvalQuorumBasis === 'presentes_habiles' ? 'Mayoría absoluta de los presentes hábiles.' : `A lo menos el ${topic.approvalPct}% de todo el condominio.`}
+• *Constitución:* ${constitutionRuleText}
+• *Aprobación:* ${topic.approvalQuorumBasis === 'presentes_habiles' ? 'Mayoría absoluta (50%+1) de los presentes hábiles.' : `A lo menos el ${topic.approvalPct}% de todo el condominio.`}
 
 🚨 *IMPORTANTE - COPROPIETARIOS HÁBILES (Art. 5° Ley 21.442):*
 Solo tienen derecho a voto los copropietarios al día en gastos comunes o con convenio formal suscrito.
 👉 *Plazo para regularizar su cuenta:* hasta el ${formatDate(paymentDeadlineDate)} para ejercer su derecho a voto en la asamblea.
 
-📄 *PODER SIMPLE DE REPRESENTACIÓN:* Si no puede acudir, puede autorizar a un vecino o a su arrendatario mediante carta poder simple.
+📄 *REPRESENTACIÓN (Arts. 5° y 16° + D.S. N° 7 MINVU):* Si no puede acudir, puede otorgar carta poder simple; a falta de asistencia o poder del dueño, la ley presume la representación por el arrendatario u ocupante salvo oposición escrita previa (materias de 66% requieren poder expreso).
 
 Atentamente,
 *Administración ARANPRO & Comité de Administración*
@@ -669,9 +669,9 @@ _${companySettings?.brandName || 'ARANPRO Gestión Integral'} • www.aranpro.cl
 
     return `Estimado(a) *${owner}*,
 
-Le hacemos llegar la citación oficial a la *${selectedTopic.assemblyType}* de *${commName}*:
+Le hacemos llegar la citación oficial en *Citación Única (Art. 15° Ley N° 21.442)* a la *${selectedTopic.assemblyType}* de *${commName}*:
 
-📅 *Fecha:* ${dateFormatted} • *1ª Citación:* ${assemblyTime1st} hrs • *2ª Citación:* ${assemblyTime2nd} hrs
+📅 *Fecha:* ${dateFormatted} • *Acreditación:* ${assemblyTime1st} hrs • *Sesión:* ${assemblyTime2nd} hrs
 📍 *Lugar / Modalidad:* ${assemblyLocation} ${assemblyFormat !== 'presencial' ? `(Enlace: ${virtualMeetingUrl})` : ''}
 
 ${statusText}
@@ -680,7 +680,7 @@ ${statusText}
 • *${selectedTopic.name}*
 ${additionalTopics.length > 0 ? additionalTopics.map((t, idx) => `• ${t.title}`).join('\n') : ''}
 
-Si no puede asistir personalmente, recuerde que puede otorgar un *poder simple* a un vecino o a su arrendatario para representarlo.
+Si no puede asistir personalmente, recuerde que puede otorgar un *poder simple* (Art. 16°) o rige la representación supletoria del arrendatario conforme al Art. 5° y D.S. N° 7 MINVU.
 
 Atentamente,
 *Administración ARANPRO*`;
@@ -690,7 +690,7 @@ Atentamente,
   const handlePublishAppNotification = () => {
     if (!currentCommunity?.id) return;
     const announcementTitle = `🏛️ Convocatoria Oficial: ${selectedTopic.assemblyType} - ${formatDate(assemblyDate)}`;
-    const announcementContent = `Se cita a todos los copropietarios a la ${selectedTopic.assemblyType} el día ${formatDate(assemblyDate)} (1ª Citación: ${assemblyTime1st} hrs / 2ª Citación: ${assemblyTime2nd} hrs) en ${assemblyLocation}.\n\nTabla de temas:\n1. ${selectedTopic.name}\n${additionalTopics.map((t, i) => `${i + 2}. ${t.title}`).join('\n')}\n\nConforme al Art. 5° de la Ley 21.442, solo los copropietarios hábiles (al día o con convenio) tendrán derecho a voto. Regularice su cuenta antes del ${formatDate(paymentDeadlineDate)}. Si no asiste, puede delegar poder simple.`;
+    const announcementContent = `Se cita en Citación Única (Art. 15° Ley N° 21.442) a todos los copropietarios a la ${selectedTopic.assemblyType} el día ${formatDate(assemblyDate)} (Acreditación: ${assemblyTime1st} hrs • Inicio Sesión: ${assemblyTime2nd} hrs) en ${assemblyLocation}.\n\nTabla de temas:\n1. ${selectedTopic.name}\n${additionalTopics.map((t, i) => `${i + 2}. ${t.title}`).join('\n')}\n\nConforme al Art. 5° de la Ley 21.442, solo los copropietarios hábiles (al día o con convenio vigente al ${formatDate(paymentDeadlineDate)}) tendrán derecho a voto. Si no asiste, puede otorgar poder simple (Art. 16°).`;
 
     addAnnouncement(currentCommunity.id, {
       title: announcementTitle,
@@ -714,29 +714,35 @@ Atentamente,
 
   const emailSubject = `[CITACIÓN ASAMBLEA LEY 21.442] Convocatoria Oficial - ${currentCommunity?.name || 'Condominio'}`;
 
-  const emailBodyText = `CONVOCATORIA OFICIAL A ${selectedTopic.assemblyType.toUpperCase()}
+  const emailConstitutionText = selectedTopic.category === 'ordinaria'
+    ? 'Citación Única con al menos el 33% de los derechos del condominio (Art. 15° inc. 1)'
+    : selectedTopic.category === 'extraordinaria_reforzada'
+      ? 'Citación Única con al menos el 66% de los derechos totales del condominio (Art. 15° inc. 3)'
+      : 'Citación Única con más del 50% de los derechos totales del condominio (Art. 15° inc. 2)';
+
+  const emailBodyText = `CONVOCATORIA OFICIAL A ${selectedTopic.assemblyType.toUpperCase()} (CITACIÓN ÚNICA)
 COMUNIDAD: ${currentCommunity?.name || 'Condominio'}
 FECHA: ${formatDate(assemblyDate)}
-1ª CITACIÓN: ${assemblyTime1st} HRS • 2ª CITACIÓN: ${assemblyTime2nd} HRS
+ACREDITACIÓN: ${assemblyTime1st} HRS • INICIO DE SESIÓN: ${assemblyTime2nd} HRS
 MODALIDAD: ${assemblyFormat.toUpperCase()} - ${assemblyLocation}
 ${assemblyFormat !== 'presencial' ? `ENLACE VIRTUAL: ${virtualMeetingUrl} (${virtualMeetingId})` : ''}
 
 Estimadas vecinas y copropietarios:
-Por medio del presente correo, la Administración ARANPRO y el Comité de Administración citan a sesión formal de asamblea conforme a las normas de los Artículos 15°, 16° y 17° de la Ley N° 21.442 de Copropiedad Inmobiliaria.
+Por medio del presente correo, la Administración ARANPRO y el Comité de Administración citan formalmente a sesión en Citación Única conforme a los Artículos 9°, 15°, 16° y 17° de la Ley N° 21.442 de Copropiedad Inmobiliaria y D.S. N° 7 MINVU.
 
 ORDEN DEL DÍA / TABLA:
 1. ${selectedTopic.name} (${selectedTopic.legalArticle})
 ${additionalTopics.map((t, i) => `${i + 2}. ${t.title} (${t.description})`).join('\n')}
 
-QUÓRUMS LEGALES:
-• Constitución: Requiere mayoría de derechos en 1ª citación.
-• Aprobación: ${selectedTopic.approvalQuorumBasis === 'presentes_habiles' ? 'Mayoría absoluta de presentes hábiles' : `A lo menos el ${selectedTopic.approvalPct}% de todo el condominio`}.
+QUÓRUMS LEGALES (ART. 15° LEY N° 21.442):
+• Constitución: ${emailConstitutionText}.
+• Aprobación: ${selectedTopic.approvalQuorumBasis === 'presentes_habiles' ? 'Mayoría absoluta (50%+1) de presentes hábiles' : `A lo menos el ${selectedTopic.approvalPct}% de todo el condominio`}.
 
 ESTADO HÁBIL Y DERECHO A VOTO (ART. 5°):
 Le recordamos que solo pueden votar los copropietarios al día en gastos comunes o con convenio formal suscrito. Plazo de regularización: hasta el ${formatDate(paymentDeadlineDate)}.
 
-REPRESENTACIÓN:
-Si no puede asistir, puede conferir mandato o poder simple firmado a un vecino o arrendatario.
+REPRESENTACIÓN (ARTS. 5° Y 16° + D.S. N° 7 MINVU):
+Si no puede asistir, puede conferir poder simple por escrito. A falta de asistencia o poder del propietario, la ley presume su representación por el arrendatario u ocupante salvo oposición escrita previa (materias de 66% requieren poder expreso).
 
 Atentamente,
 Administración ARANPRO & Comité de Administración
@@ -754,7 +760,7 @@ ${companySettings?.email || 'contacto@aranpro.cl'}`;
     const commName = currentCommunity?.name || 'Condominio';
     const text = `ACTA DE ${selectedTopic.assemblyType.toUpperCase()}
 COMUNIDAD: ${commName}
-FECHA: ${formatDate(assemblyDate)} - HORA: ${citationNumber === 1 ? assemblyTime1st : assemblyTime2nd} HRS (${citationNumber}ª CITACIÓN)
+FECHA: ${formatDate(assemblyDate)} - HORA: ${assemblyTime2nd || assemblyTime1st} HRS (CITACIÓN ÚNICA · ART. 15° LEY N° 21.442)
 MATERIA PRINCIPAL: ${selectedTopic.name} (${selectedTopic.legalArticle})
 TEMAS COMPLEMENTARIOS:
 ${additionalTopics.map((t, i) => `${i + 2}. ${t.title}`).join('\n')}
@@ -1092,41 +1098,26 @@ RUT: ______________________                 RUT: ______________________`;
             </div>
           </div>
 
-          {/* Parámetros de la Convocatoria: Citación, Fechas, Modalidad y Enlaces */}
+          {/* Parámetros de la Convocatoria: Régimen Citación Única, Modalidad y Horarios */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-slate-100">
             <div>
               <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">
-                Número de Citación:
+                Régimen Legal & Sede (Art. 15°):
               </label>
-              <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setCitationNumber(1)}
-                  className={`py-1.5 font-bold rounded-lg transition-all cursor-pointer ${
-                    citationNumber === 1
-                      ? 'bg-[#0F3D2E] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  1ª Citación
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCitationNumber(2)}
-                  className={`py-1.5 font-bold rounded-lg transition-all cursor-pointer ${
-                    citationNumber === 2
-                      ? 'bg-[#0F3D2E] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  2ª Citación
-                </button>
+              <div className="px-2.5 py-1.5 bg-[#0F3D2E] text-white rounded-xl text-xs font-bold flex items-center justify-between shadow-2xs">
+                <span>Citación Única Ley 21.442</span>
+                <span className="text-[10px] font-black text-[#D4B895]">
+                  {selectedTopic.category === 'ordinaria' ? 'Min. 33%' : selectedTopic.category === 'extraordinaria_reforzada' ? 'Min. 66%' : '> 50%'}
+                </span>
               </div>
-              <span className="text-[9.5px] text-slate-500 block mt-1">
-                {selectedTopic.category === 'ordinaria' && citationNumber === 2
-                  ? '⚡ En 2ª citación ordinaria se sesiona con los que asistan.'
-                  : 'Requiere quórum de constitución.'}
-              </span>
+              <input
+                type="text"
+                placeholder="Sala Multiuso / Sede Social"
+                value={assemblyLocation}
+                onChange={(e) => setAssemblyLocation(e.target.value)}
+                className="w-full px-2 py-1 mt-1 rounded-lg border border-slate-200 text-[10px] text-slate-700 font-medium"
+                title="Lugar presencial de celebración y acreditación"
+              />
             </div>
 
             <div>
@@ -1154,7 +1145,7 @@ RUT: ______________________                 RUT: ______________________`;
 
             <div>
               <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">
-                Fecha & Horarios:
+                Fecha & Horarios (Acred. / Sesión):
               </label>
               <input
                 type="date"
@@ -1162,10 +1153,25 @@ RUT: ______________________                 RUT: ______________________`;
                 onChange={(e) => setAssemblyDate(e.target.value)}
                 className="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs font-semibold"
               />
-              <div className="flex items-center space-x-1 mt-1 text-[10px] text-slate-600">
-                <span>1ª: {assemblyTime1st}</span>
-                <span>•</span>
-                <span>2ª: {assemblyTime2nd} hrs</span>
+              <div className="grid grid-cols-2 gap-1 mt-1 text-[10px] text-slate-600">
+                <label className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-0.5" title="Hora apertura acreditación">
+                  <span className="font-bold text-slate-500">Acred:</span>
+                  <input
+                    type="time"
+                    value={assemblyTime1st}
+                    onChange={(e) => setAssemblyTime1st(e.target.value)}
+                    className="bg-transparent font-semibold text-slate-800 w-full focus:outline-none"
+                  />
+                </label>
+                <label className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-0.5" title="Hora inicio de sesión en citación única">
+                  <span className="font-bold text-slate-500">Sesión:</span>
+                  <input
+                    type="time"
+                    value={assemblyTime2nd}
+                    onChange={(e) => setAssemblyTime2nd(e.target.value)}
+                    className="bg-transparent font-semibold text-slate-800 w-full focus:outline-none"
+                  />
+                </label>
               </div>
             </div>
           </div>
@@ -1277,7 +1283,7 @@ RUT: ______________________                 RUT: ______________________`;
                 {quorumStats.isConstituted ? <Check className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
               </div>
               <h4 className="text-xs font-black uppercase tracking-wider text-slate-900">
-                1. Quórum de Constitución ({citationNumber}ª Citación)
+                1. Quórum de Constitución (Citación Única · Art. 15°)
               </h4>
             </div>
             <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
@@ -1660,10 +1666,10 @@ RUT: ______________________                 RUT: ______________________`;
 
           <div className="p-3 bg-[#F5F4EF]/60 rounded-xl border border-slate-200 space-y-1">
             <span className="text-xs font-black text-[#0F3D2E] block">
-              ⏱️ ¿Qué diferencia hay entre 1ª y 2ª Citación? (Art. 15°)
+              ⏱️ ¿Sigue existiendo la 1ª y 2ª Citación con la Ley N° 21.442? (Art. 15°)
             </span>
             <p className="text-[11.5px] text-slate-600 leading-relaxed">
-              En las <strong>Asambleas Ordinarias</strong>, si en 1ª citación no llega la mayoría absoluta de la comunidad, en 2ª citación la asamblea sesiona válidamente con los vecinos hábiles que asistan, evitando que el condominio quede paralizado sin presupuesto o sin comité.
+              <strong>No.</strong> La Ley N° 21.442 eliminó la antigua doble citación de la Ley 19.537: hoy las <strong>Asambleas Ordinarias</strong> se constituyen en <strong>citación única con al menos el 33% de los derechos</strong> del condominio y adoptan acuerdos por mayoría absoluta (50%+1) de los asistentes hábiles.
             </p>
           </div>
 
@@ -1843,7 +1849,7 @@ RUT: ______________________                 RUT: ______________________`;
                         🏛️ Convocatoria Oficial: {selectedTopic.assemblyType} - {formatDate(assemblyDate)}
                       </h4>
                       <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                        {`Se cita a todos los copropietarios a la ${selectedTopic.assemblyType} el día ${formatDate(assemblyDate)} en ${assemblyLocation}.\n\n• 1ª Citación: ${assemblyTime1st} hrs\n• 2ª Citación: ${assemblyTime2nd} hrs\n${assemblyFormat !== 'presencial' ? `• Enlace Zoom/Meet: ${virtualMeetingUrl}\n` : ''}\nTabla de la Asamblea:\n1. ${selectedTopic.name}\n${additionalTopics.map((t, i) => `${i + 2}. ${t.title}`).join('\n')}\n\nConforme al Art. 5° de la Ley N° 21.442, solo podrán votar los copropietarios hábiles (al día o con convenio vigente al ${formatDate(paymentDeadlineDate)}).`}
+                        {`Se cita en Citación Única (Art. 15° Ley N° 21.442) a todos los copropietarios a la ${selectedTopic.assemblyType} el día ${formatDate(assemblyDate)} en ${assemblyLocation}.\n\n• Acreditación: ${assemblyTime1st} hrs\n• Inicio de Sesión: ${assemblyTime2nd} hrs\n${assemblyFormat !== 'presencial' ? `• Enlace Zoom/Meet: ${virtualMeetingUrl}\n` : ''}\nTabla de la Asamblea:\n1. ${selectedTopic.name}\n${additionalTopics.map((t, i) => `${i + 2}. ${t.title}`).join('\n')}\n\nConforme al Art. 5° de la Ley N° 21.442, solo podrán votar los copropietarios hábiles (al día o con convenio vigente al ${formatDate(paymentDeadlineDate)}).`}
                       </p>
                     </div>
                   </div>
@@ -2009,122 +2015,31 @@ RUT: ______________________                 RUT: ______________________`;
                       onClick={() => {
                         const commName = (currentCommunity?.name || 'Condominio').replace(/\s+/g, '_');
                         const docName = `Citacion_Oficial_${selectedTopic.category}_${commName}_${assemblyDate}`;
-                        printDocumentDirectly('assembly-citation-printable-doc', docName);
+                        printGovernanceDocument('assembly-citation-printable-doc', docName);
                       }}
-                      className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center cursor-pointer shadow-xs"
+                      className="px-4 py-2 bg-[#2F3739] hover:bg-[#1e2426] text-white font-bold text-xs rounded-xl flex items-center cursor-pointer shadow-xs border border-[#C5A272]/60"
                     >
-                      <Printer className="w-4 h-4 mr-1.5 text-[#D4B895]" />
+                      <Printer className="w-4 h-4 mr-1.5 text-[#E8D5B8]" />
                       <span>Imprimir / Guardar en PDF</span>
                     </button>
                   </div>
 
-                  {/* Hoja Formal Imprimible */}
-                  <div 
-                    id="assembly-citation-printable-doc"
-                    className="p-6 sm:p-8 bg-white rounded-2xl border-2 border-slate-300 shadow-sm space-y-4 text-xs font-serif leading-relaxed text-slate-800"
-                  >
-                    {/* Membrete Oficial Maestro ARANPRO */}
-                    <div className="flex items-start justify-between border-b-2 border-[#0F3D2E] pb-4 font-sans">
-                      <div className="flex items-center space-x-3.5">
-                        <AranproLogo variant="principal" className="h-12 w-auto" />
-                        <div className="border-l border-slate-300 pl-3.5 space-y-0.5">
-                          <div className="text-xs font-black text-[#0F3D2E] uppercase">
-                            ARANPRO • GESTIÓN INTEGRAL INMOBILIARIA
-                          </div>
-                          <div className="text-[9px] text-slate-500 font-mono">
-                            {companySettings?.companyRut && !String(companySettings.companyRut).includes('76.999.888') ? `RUT Empresa: ${companySettings.companyRut} • ` : ''}Ley N° 21.442 • Fono: {companySettings?.phone || '+56 9 5811 8504'}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right text-xs">
-                        <div className="font-bold text-slate-900">{currentCommunity?.name?.toUpperCase()}</div>
-                        <div className="text-[10px] text-slate-500 font-mono">RUT: {currentCommunity?.bankInfo?.rut || '76.890.123-4'}</div>
-                      </div>
-                    </div>
-
-                    <div className="text-center py-1">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-[#D4B895] block font-sans">
-                        LEY N° 21.442 DE COPROPIEDAD INMOBILIARIA
-                      </span>
-                      <h2 className="text-lg font-black text-slate-900 mt-0.5 uppercase">
-                        CITACIÓN Y CONVOCATORIA OFICIAL A {selectedTopic.assemblyType.toUpperCase()}
-                      </h2>
-                    </div>
-
-                    <p className="text-justify text-xs">
-                      En cumplimiento de lo dispuesto en los <strong>Artículos 15°, 16° y 17° de la Ley N° 21.442 de Copropiedad Inmobiliaria</strong> y en el Reglamento de Copropiedad respectivo, se convoca formalmente a todos los copropietarios de la comunidad a sesionar en <strong>{selectedTopic.assemblyType}</strong>:
-                    </p>
-
-                    <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 border border-slate-300 rounded-xl font-sans text-xs">
-                      <div>
-                        <strong>Fecha de la Asamblea:</strong> {formatDate(assemblyDate)}<br />
-                        <strong>1ª Citación:</strong> {assemblyTime1st} horas<br />
-                        <strong>2ª Citación:</strong> {assemblyTime2nd} horas
-                      </div>
-                      <div>
-                        <strong>Lugar de Sesión:</strong> {assemblyLocation}<br />
-                        <strong>Modalidad:</strong> {assemblyFormat.toUpperCase()}<br />
-                        {assemblyFormat !== 'presencial' && <span><strong>Enlace Virtual:</strong> {virtualMeetingUrl}</span>}
-                      </div>
-                    </div>
-
-                    <div>
-                      <strong className="block text-xs uppercase text-slate-900 mb-1">
-                        ORDEN DEL DÍA / TABLA DE MATERIAS A TRATAR:
-                      </strong>
-                      <ol className="list-decimal pl-5 space-y-1 font-sans text-xs">
-                        <li>
-                          <strong>{selectedTopic.name}:</strong> {selectedTopic.description} <em>(Quórum legal: {selectedTopic.badgeLabel})</em>.
-                        </li>
-                        {additionalTopics.map((top, idx) => (
-                          <li key={top.id}>
-                            <strong>{top.title}:</strong> {top.description}
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-
-                    <div className="p-3 bg-slate-100/70 border border-slate-300 rounded-xl font-sans text-[11px] leading-relaxed">
-                      <strong>REGLAS LEGALES DE PARTICIPACIÓN Y VOTO (LEY N° 21.442):</strong><br />
-                      • <strong>Copropietarios Hábiles (Art. 5°):</strong> Solo tendrán derecho a voto los copropietarios que se encuentren al día en el pago de sus gastos comunes y multas, o que hubieren suscrito un convenio de repactación vigente antes del {formatDate(paymentDeadlineDate)}.<br />
-                      • <strong>Representación (Art. 16°):</strong> El copropietario que no pueda asistir podrá ser representado por su arrendatario o por un tercero mediante carta poder simple.<br />
-                      • <strong>Validez en 2ª Citación:</strong> {selectedTopic.category === 'ordinaria' ? 'En caso de no reunirse el quórum en 1ª citación, la asamblea sesionará válidamente en 2ª citación con los copropietarios que concurran, adoptándose los acuerdos por mayoría de los presentes hábiles.' : 'Requiere el quórum calificado de constitución en ambas citaciones.'}
-                    </div>
-
-                    <div className="pt-8 grid grid-cols-2 gap-8 text-center font-sans text-xs items-end">
-                      <div>
-                        <div className="h-16 flex items-center justify-center">
-                          <span className="text-xs text-slate-400 italic">Firma y Visto Bueno Comité</span>
-                        </div>
-                        <div className="border-t border-slate-400 pt-1">
-                          <strong>Presidente Comité de Administración</strong><br />
-                          {currentCommunity?.name}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="h-16 flex items-center justify-center gap-3">
-                          <AranproOfficialSeal size="sm" showText={false} />
-                          {companySettings?.signatureDataUrl ? (
-                            <img 
-                              src={companySettings.signatureDataUrl} 
-                              alt="Firma Administrador" 
-                              className="max-h-16 object-contain mx-auto"
-                              style={{
-                                transform: `scale(${companySettings?.signatureScale || 1.35})`,
-                                transformOrigin: 'bottom center'
-                              }}
-                            />
-                          ) : (
-                            <span className="text-xs text-slate-400 italic">Firma del Administrador</span>
-                          )}
-                        </div>
-                        <div className="border-t-2 border-[#0F3D2E] pt-1">
-                          <strong>{companySettings?.adminName || companySettings?.administratorName || 'John Andrés Arancibia Maureira'}</strong><br />
-                          <span className="text-[10px] text-slate-500">
-                            ARANPRO • RNAC MINVU N° {companySettings?.rnacNumber || '48.912'}
-                          </span>
-                        </div>
-                      </div>
+                  {/* Hoja Formal Imprimible (Identidad Gobierno A3) */}
+                  <div className="bg-slate-200/80 rounded-2xl border border-slate-300 p-3 sm:p-5 overflow-x-auto">
+                    <div className="gov-preview-paper">
+                      <AssemblyCitationSheet
+                        community={currentCommunity}
+                        company={companySettings}
+                        selectedTopic={selectedTopic}
+                        additionalTopics={additionalTopics}
+                        assemblyDate={assemblyDate}
+                        assemblyTime1st={assemblyTime1st}
+                        assemblyTime2nd={assemblyTime2nd}
+                        assemblyLocation={assemblyLocation}
+                        assemblyFormat={assemblyFormat}
+                        virtualMeetingUrl={virtualMeetingUrl}
+                        paymentDeadlineDate={paymentDeadlineDate}
+                      />
                     </div>
                   </div>
                 </div>
@@ -2149,16 +2064,16 @@ RUT: ______________________                 RUT: ______________________`;
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 1: BORRADOR OFICIAL DE ACTA DE ASAMBLEA */}
+      {/* MODAL 1: CERTIFICADO / BORRADOR OFICIAL DE QUÓRUM Y ACTA DE ASAMBLEA      */}
       {/* ========================================================================= */}
       {showMinutesModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-300 shadow-2xl p-5 space-y-4">
+          <div className="bg-white rounded-2xl max-w-4xl w-full border border-slate-300 shadow-2xl p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center space-x-2">
-                <FileText className="w-5 h-5 text-[#0F3D2E]" />
+                <FileText className="w-5 h-5 text-[#2F3739]" />
                 <h3 className="text-base font-black text-slate-900">
-                  Borrador Oficial del Acta de Asamblea (Ley N° 21.442)
+                  Certificado y Borrador Oficial de Quórum y Votación (Ley N° 21.442)
                 </h3>
               </div>
               <button
@@ -2170,42 +2085,21 @@ RUT: ______________________                 RUT: ______________________`;
               </button>
             </div>
 
-            <div 
-              id="assembly-minutes-draft-doc"
-              className="p-4 bg-slate-50 rounded-xl border border-slate-200 font-mono text-[11px] leading-relaxed text-slate-800 space-y-2 whitespace-pre-wrap max-h-[60vh] overflow-y-auto"
-            >
-{`ACTA DE ${selectedTopic.assemblyType.toUpperCase()}
-COMUNIDAD: ${currentCommunity?.name || 'Condominio'}
-FECHA: ${formatDate(assemblyDate)} • HORA: ${citationNumber === 1 ? assemblyTime1st : assemblyTime2nd} HRS (${citationNumber}ª CITACIÓN)
-MODALIDAD: ${assemblyFormat.toUpperCase()} • LUGAR: ${assemblyLocation}
-MATERIA PRINCIPAL: ${selectedTopic.name}
-TEMAS COMPLEMENTARIOS DE LA TABLA:
-${additionalTopics.map((t, i) => `${i + 2}. ${t.title}`).join('\n')}
-
-1. CONSTITUCIÓN Y ASISTENCIA LEGAL (Art. 5° y Art. 15°):
-Total Unidades del Condominio: ${quorumStats.totalUnitsCount} (100% alícuota)
-Asistentes Totales: ${quorumStats.presentCount} (${quorumStats.presentTotalShare.toFixed(2)}% alícuota)
-Copropietarios Hábiles con Derecho a Voto: ${quorumStats.presentHabilesCount} (${quorumStats.presentHabilesShare.toFixed(2)}% alícuota)
-Copropietarios Inhábiles (solo derecho a voz por mora): ${quorumStats.presentInhabilesCount} (${quorumStats.presentInhabilesShare.toFixed(2)}% alícuota)
-
-CERTIFICACIÓN DE QUÓRUM:
-${quorumStats.isConstituted ? '✓ LA ASAMBLEA SE DECLARA VÁLIDAMENTE CONSTITUIDA PARA SESIONAR Y ADOPTAR ACUERDOS.' : '✗ NO SE REÚNE EL QUÓRUM EXIGIDO POR LA LEY N° 21.442.'}
-
-2. VOTACIÓN DE LA MOCIÓN PRINCIPAL:
-• Votos a Favor: ${quorumStats.votesFavorCount} unidades (${quorumStats.votesFavorShare.toFixed(2)}% de derechos)
-• Votos en Contra: ${quorumStats.votesAgainstCount} unidades (${quorumStats.votesAgainstShare.toFixed(2)}% de derechos)
-• Abstenciones: ${quorumStats.votesAbstainCount} unidades (${quorumStats.votesAbstainShare.toFixed(2)}% de derechos)
-
-3. RESOLUCIÓN OFICIAL:
-${quorumStats.isApproved 
-  ? `✓ LA MOCIÓN RESULTA FORMALMENTE APROBADA con fuerza ejecutiva y obligatoria para todas las unidades conforme al ${selectedTopic.legalArticle}.`
-  : `✗ LA MOCIÓN RESULTA RECHAZADA o no adoptada por no alcanzar el quórum de ${selectedTopic.approvalPct}% requerido legalmente.`}
-
-4. CONSTANCIA DE FIRMAS:
-
-_____________________________                 _____________________________
-Presidente Comité de Administración             Administrador de la Comunidad
-RUT: ________________________                 RUT: ________________________`}
+            <div className="p-4 bg-slate-200/80 rounded-xl border border-slate-200 max-h-[68vh] overflow-auto">
+              <div className="gov-preview-paper">
+                <AssemblyQuorumCertificateSheet
+                  community={currentCommunity}
+                  company={companySettings}
+                  selectedTopic={selectedTopic}
+                  additionalTopics={additionalTopics}
+                  assemblyDate={assemblyDate}
+                  assemblyTime1st={assemblyTime1st}
+                  assemblyTime2nd={assemblyTime2nd}
+                  assemblyLocation={assemblyLocation}
+                  assemblyFormat={assemblyFormat}
+                  quorumStats={quorumStats}
+                />
+              </div>
             </div>
 
             <div className="flex items-center justify-between pt-2">
@@ -2225,12 +2119,12 @@ RUT: ________________________                 RUT: ________________________`}
                   type="button"
                   onClick={() => {
                     const commName = (currentCommunity?.name || 'Condominio').replace(/\s+/g, '_');
-                    printDocumentDirectly('assembly-minutes-draft-doc', `Acta_Quorum_Asistencia_${commName}_${assemblyDate}`);
+                    printGovernanceDocument('assembly-minutes-draft-doc', `Acta_Quorum_Asistencia_${commName}_${assemblyDate}`);
                   }}
-                  className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center cursor-pointer transition-colors shadow-xs"
+                  className="px-4 py-2 bg-[#2F3739] hover:bg-[#1e2426] text-white font-bold text-xs rounded-xl flex items-center cursor-pointer transition-colors shadow-xs border border-[#C5A272]/60"
                 >
-                  <Printer className="w-4 h-4 mr-1.5 text-[#D4B895]" />
-                  <span>Imprimir Acta</span>
+                  <Printer className="w-4 h-4 mr-1.5 text-[#E8D5B8]" />
+                  <span>Imprimir / Guardar PDF</span>
                 </button>
               </div>
             </div>
@@ -2239,16 +2133,16 @@ RUT: ________________________                 RUT: ________________________`}
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 2: FOLLETO DIDÁCTICO PARA VECINOS (1 PÁGINA) */}
+      {/* MODAL 2: GUÍA DIDÁCTICA OFICIAL DE VOTACIÓN Y QUÓRUMS (1 PÁGINA)          */}
       {/* ========================================================================= */}
       {showBrochureModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-xl w-full border border-slate-300 shadow-2xl p-5 space-y-4">
+          <div className="bg-white rounded-2xl max-w-4xl w-full border border-slate-300 shadow-2xl p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center space-x-2">
-                <BookOpen className="w-5 h-5 text-amber-700" />
+                <BookOpen className="w-5 h-5 text-[#7D633A]" />
                 <h3 className="text-base font-black text-slate-900">
-                  Folleto Didáctico para Residentes (1 Página)
+                  Guía Oficial de Participación y Voto para Residentes (1 Página)
                 </h3>
               </div>
               <button
@@ -2260,76 +2154,30 @@ RUT: ________________________                 RUT: ________________________`}
               </button>
             </div>
 
-            <div 
-              id="voting-brochure-printable-doc"
-              className="p-4 bg-gradient-to-br from-amber-50/50 to-orange-50/30 rounded-2xl border border-amber-200 space-y-3.5 text-xs text-slate-700"
-            >
-              <div className="text-center pb-2 border-b border-amber-200/60">
-                <span className="text-[10px] font-black uppercase text-amber-800 tracking-wider">
-                  Guía de Participación Ciudadana • Ley N° 21.442
-                </span>
-                <h4 className="text-base font-black text-slate-900 mt-0.5">
-                  ¿Cómo funciona tu voto en la Asamblea de {currentCommunity?.name}?
-                </h4>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="flex items-start space-x-2.5">
-                  <div className="w-6 h-6 rounded-lg bg-emerald-600 text-white font-black flex items-center justify-center shrink-0 text-xs">
-                    1
-                  </div>
-                  <div>
-                    <strong className="text-slate-900">Tu Alícuota es el peso de tu voto:</strong>
-                    <p className="text-[11px] text-slate-600">
-                      En los condominios los votos no son por persona sino por el porcentaje de dominio sobre los bienes comunes (alícuota). En nuestra comunidad cada casa tiene aproximadamente un <strong>{(100 / (units.length || 1)).toFixed(2)}%</strong> de derechos.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start space-x-2.5">
-                  <div className="w-6 h-6 rounded-lg bg-[#0F3D2E] text-[#D4B895] font-black flex items-center justify-center shrink-0 text-xs">
-                    2
-                  </div>
-                  <div>
-                    <strong className="text-slate-900">Mantente al Día para ejercer tu voto (Art. 5°):</strong>
-                    <p className="text-[11px] text-slate-600">
-                      Si tienes saldo pendiente sin convenio, la ley prohíbe que tu voto sea contabilizado. Solo los copropietarios al día pueden decidir sobre presupuestos, cuotas y reglamentos.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start space-x-2.5">
-                  <div className="w-6 h-6 rounded-lg bg-amber-600 text-white font-black flex items-center justify-center shrink-0 text-xs">
-                    3
-                  </div>
-                  <div>
-                    <strong className="text-slate-900">¿No puedes asistir? Da un poder simple:</strong>
-                    <p className="text-[11px] text-slate-600">
-                      Puedes autorizar a un vecino de confianza o a tu arrendatario mediante una carta o poder simple firmado para que vote en tu representación.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3 bg-white rounded-xl border border-amber-200 text-center font-bold text-[#0F3D2E]">
-                ✨ ¡Tu participación activa protege la plusvalía y la convivencia de todas nuestras familias!
+            <div className="p-4 bg-slate-200/80 rounded-xl border border-slate-200 max-h-[68vh] overflow-auto">
+              <div className="gov-preview-paper">
+                <AssemblyVotingGuideSheet
+                  community={currentCommunity}
+                  company={companySettings}
+                  unitsCount={units.length}
+                />
               </div>
             </div>
 
             <div className="flex items-center justify-between pt-2">
               <span className="text-[11px] text-slate-500">
-                Ideal para enviar por WhatsApp o adjuntar al aviso mural
+                Ideal para publicar en el portal, diario mural o enviar en PDF a la comunidad
               </span>
               <button
                 type="button"
                 onClick={() => {
                   const commName = (currentCommunity?.name || 'Condominio').replace(/\s+/g, '_');
-                  printDocumentDirectly('voting-brochure-printable-doc', `Folleto_Votacion_Vecinos_${commName}`, { fitPage: true });
+                  printGovernanceDocument('voting-brochure-printable-doc', `Folleto_Votacion_Vecinos_${commName}`);
                 }}
-                className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center cursor-pointer transition-colors shadow-xs"
+                className="px-4 py-2 bg-[#2F3739] hover:bg-[#1e2426] text-white font-bold text-xs rounded-xl flex items-center cursor-pointer transition-colors shadow-xs border border-[#C5A272]/60"
               >
-                <Printer className="w-4 h-4 mr-1.5 text-[#D4B895]" />
-                <span>Imprimir Folleto</span>
+                <Printer className="w-4 h-4 mr-1.5 text-[#E8D5B8]" />
+                <span>Imprimir / Guardar PDF</span>
               </button>
             </div>
           </div>

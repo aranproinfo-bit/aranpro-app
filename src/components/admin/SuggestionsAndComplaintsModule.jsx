@@ -7,8 +7,12 @@ import {
   Mail, Download, Copy, Share2, Volume2, ShieldAlert, Dog, Car, Droplets, Trash2, Home
 } from 'lucide-react';
 import { formatDate } from '../../utils/formatters';
-import { printDocumentDirectly, downloadHtmlDocument } from '../../utils/printDocument';
+import { downloadHtmlDocument } from '../../utils/printDocument';
 import { AranproLogo } from '../common/MauranLogo';
+import {
+  ComplaintsOfficialBookSheet,
+  printGovernanceDocument
+} from '../common/GovernanceStationery';
 import { CommunityNoticePreviewModal } from '../common/CommunityNoticeSheet';
 import { COMPLAINT_RESPONSE_TEMPLATES } from '../../data/complaintResponseTemplates';
 
@@ -224,7 +228,7 @@ export const SuggestionsAndComplaintsModule = ({ currentCommunity }) => {
     const commName = (currentCommunity?.name || 'Condominio').replace(/\s+/g, '_');
     const dateStr = new Date().toISOString().slice(0, 10);
     const docName = `Libro_Oficial_Reclamos_Sugerencias_${commName}_${dateStr}`;
-    printDocumentDirectly('complaints-official-book-printable', docName);
+    printGovernanceDocument('complaints-official-book-printable', docName);
   };
 
   // Vista Previa e Impresión de Notificación de Advertencia (Media Carta · 2 Copias por Hoja)
@@ -837,184 +841,14 @@ export const SuggestionsAndComplaintsModule = ({ currentCommunity }) => {
               </div>
             </div>
 
-            {/* CUERPO DEL DOCUMENTO IMPRIMIBLE (ESTILO RENDICIÓN DE GASTOS) */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100">
-              <div 
-                id="complaints-official-book-printable"
-                className="bg-white w-full max-w-3xl mx-auto rounded-2xl shadow-md border border-slate-200 text-slate-800 font-sans p-6 sm:p-8 space-y-4 h-auto min-h-fit mb-8 print:p-0 print:m-0 print:mb-0 print:border-none print:shadow-none print:max-w-none"
-              >
-                {/* 1. MEMBRETE OFICIAL MAESTRO ARANPRO */}
-                <div className="flex items-center justify-between border-b-2 border-[#0F3D2E] pb-3">
-                  <div className="flex items-center space-x-3.5">
-                    <AranproLogo className="h-10 w-auto" />
-                    <div className="border-l border-slate-300 pl-3 hidden sm:block space-y-0.5">
-                      <div className="text-[10px] font-black text-[#0F3D2E] uppercase tracking-wider">
-                        Gestión Inmobiliaria Integral
-                      </div>
-                      <div className="text-[9px] text-slate-500 font-mono">
-                        {companySettings?.companyRut && !String(companySettings.companyRut).includes('76.999.888') ? `RUT Empresa: ${companySettings.companyRut} • ` : ''}Ley N° 21.442 • Fono: {companySettings?.phone || '+56 9 5811 8504'}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right text-xs">
-                    <div className="font-black text-slate-900 text-sm leading-tight">{currentCommunity.name}</div>
-                    <div className="text-slate-600 text-[10px]">{currentCommunity.address || 'Camino San Ramón 4500, La Serena'}</div>
-                    <div className="text-[9.5px] font-mono text-[#0F3D2E] font-bold">
-                      Fecha Emisión: {formatDate(new Date().toISOString().split('T')[0])}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. TÍTULO Y MARCO LEGAL */}
-                <div className="text-center py-1 space-y-1">
-                  <h2 className="text-xs sm:text-sm font-black text-[#0F3D2E] uppercase tracking-wide">
-                    Libro Oficial de Sugerencias y Reclamos de Copropietarios
-                  </h2>
-                  <p className="text-[10px] text-slate-600 max-w-2xl mx-auto leading-tight">
-                    Conforme al <strong>Artículo 20° y 21° de la Ley N° 21.442</strong> sobre Copropiedad Inmobiliaria y Reglamento de Copropiedad. Detalle consolidado, trazable y foliado de requerimientos vecinales y resoluciones administrativas.
-                  </p>
-                </div>
-
-                {/* 3. RESUMEN EJECUTIVO (4 KPIS ESTILO RENDICIÓN) */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-[9px] text-slate-500 uppercase font-bold block">Total Registros</span>
-                    <span className="text-sm font-black text-slate-900 block font-mono">{printableTickets.length}</span>
-                    <span className="text-[8.5px] text-slate-600 font-semibold">Foliados correlativamente</span>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
-                    <span className="text-[9px] text-amber-800 uppercase font-bold block">Pendientes</span>
-                    <span className="text-sm font-black text-amber-900 block font-mono">
-                      {printableTickets.filter(t => t.status === 'PENDIENTE').length}
-                    </span>
-                    <span className="text-[8.5px] text-amber-700 font-semibold">Esperando respuesta</span>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200">
-                    <span className="text-[9px] text-sky-800 uppercase font-bold block">En Gestión</span>
-                    <span className="text-sm font-black text-sky-900 block font-mono">
-                      {printableTickets.filter(t => t.status === 'EN_GESTION').length}
-                    </span>
-                    <span className="text-[8.5px] text-sky-700 font-semibold">Con advertencia / acción</span>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                    <span className="text-[9px] text-emerald-800 uppercase font-bold block">Resueltos</span>
-                    <span className="text-sm font-black text-emerald-900 block font-mono">
-                      {printableTickets.filter(t => t.status === 'RESUELTO').length}
-                    </span>
-                    <span className="text-[8.5px] text-emerald-700 font-semibold">Conformidad registrada</span>
-                  </div>
-                </div>
-
-                {/* 4. NÓMINA DETALLADA ÍTEM POR ÍTEM */}
-                <div className="space-y-3 pt-2">
-                  <div className="border-b border-[#0F3D2E] pb-1 text-xs font-black text-[#0F3D2E] uppercase tracking-wide flex items-center justify-between">
-                    <span>1. Registro Detallado de Requerimientos y Respuestas</span>
-                    <span className="font-mono text-[10px] text-slate-500">
-                      {printableTickets.length} asientos registrados
-                    </span>
-                  </div>
-
-                  <div className="space-y-3">
-                    {printableTickets.map((t, idx) => (
-                      <div 
-                        key={t.id} 
-                        className="p-3.5 rounded-xl border border-slate-300 text-xs space-y-2 page-break-inside-avoid bg-white"
-                      >
-                        {/* Cabecera del Item */}
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                          <div className="flex items-center space-x-2">
-                            <span className="font-mono font-black text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded text-[11px]">
-                              {t.folio}
-                            </span>
-                            <span className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${
-                              t.type === 'Reclamo' ? 'bg-rose-100 text-rose-900' : 'bg-emerald-100 text-emerald-900'
-                            }`}>
-                              {t.type.toUpperCase()}
-                            </span>
-                            <span className="font-bold text-slate-900">
-                              {t.unitNumber} • {t.residentName}
-                            </span>
-                            {t.implicatedUnitNumber && (
-                              <span className="text-[10px] text-rose-800 bg-rose-50 border border-rose-200 px-1.5 rounded">
-                                Implicado: <strong>{t.implicatedUnitNumber}</strong>
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center space-x-2 font-mono text-[10px] text-slate-600">
-                            <span>Ingreso: {formatDate(t.date)}</span>
-                            <span className={`px-1.5 py-0.5 rounded font-bold ${
-                              t.status === 'RESUELTO' ? 'bg-emerald-100 text-emerald-800' :
-                              t.status === 'EN_GESTION' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'
-                            }`}>
-                              {t.status === 'RESUELTO' ? 'RESUELTO' : t.status === 'EN_GESTION' ? 'EN GESTIÓN' : 'PENDIENTE'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Descripción del Hecho */}
-                        <div>
-                          <div className="font-bold text-slate-900 text-[11px] mb-0.5">
-                            {t.title} <span className="text-[10px] font-normal text-slate-500">({t.category})</span>
-                          </div>
-                          <p className="text-slate-700 italic bg-slate-50 p-2 rounded-lg border border-slate-100 text-[10.5px] leading-relaxed">
-                            "{t.description}"
-                          </p>
-                        </div>
-
-                        {/* Respuesta Oficial */}
-                        {t.adminResponse && (
-                          <div className="bg-emerald-50/70 p-2 rounded-lg border border-emerald-200 text-[10.5px] space-y-1">
-                            <div className="flex items-center justify-between text-[#0F3D2E] font-bold">
-                              <span>✓ Respuesta Oficial Administración ARANPRO</span>
-                              <span className="font-mono text-[9.5px] text-slate-500">
-                                {t.adminResponseDate ? formatDate(t.adminResponseDate) : ''}
-                              </span>
-                            </div>
-                            <p className="text-emerald-950 font-medium">
-                              {t.adminResponse}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 5. NOTAS LEGALES AL PIE (ESTILO RENDICIÓN) */}
-                <div className="pt-3 border-t border-slate-200 text-[9.5px] text-slate-500 space-y-0.5 leading-tight">
-                  <p>
-                    • <strong>Art. 20° Ley N° 21.442:</strong> Es función del Administrador cuidar los bienes comunes, hacer cumplir el Reglamento de Copropiedad y dar respuesta formal a las solicitudes escritas de los copropietarios.
-                  </p>
-                  <p>
-                    • <strong>Art. 21° Ley N° 21.442:</strong> Las advertencias y sanciones cursadas forman parte de la bitácora legal del condominio y gozan de validez probatoria ante el Comité de Administración y Juzgados de Policía Local.
-                  </p>
-                </div>
-
-                {/* 6. FIRMAS DE AUDITORÍA */}
-                <div className="pt-6 border-t border-slate-300 grid grid-cols-2 gap-8 text-center text-xs page-break-inside-avoid">
-                  <div className="space-y-1">
-                    <div className="h-10 flex items-center justify-center font-mono text-emerald-800 text-[10px] italic">
-                      [Firmado Electrónicamente]
-                    </div>
-                    <div className="border-t border-slate-400 pt-1">
-                      <strong className="block text-slate-900">Administración General ARANPRO</strong>
-                      <span className="text-[10px] text-slate-500">{companySettings?.companyRut && !String(companySettings.companyRut).includes('76.999.888') ? `RUT Empresa: ${companySettings.companyRut} • ` : ''}Ley N° 21.442 de Copropiedad</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="h-10 flex items-center justify-center font-mono text-emerald-800 text-[10px] italic">
-                      [Firmado Electrónicamente]
-                    </div>
-                    <div className="border-t border-slate-400 pt-1">
-                      <strong className="block text-slate-900">Presidente Comité de Administración</strong>
-                      <span className="text-[10px] text-slate-500">{currentCommunity.name}</span>
-                    </div>
-                  </div>
-                </div>
+            {/* CUERPO DEL DOCUMENTO IMPRIMIBLE (IDENTIDAD A3) */}
+            <div className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-200/80">
+              <div className="gov-preview-paper">
+                <ComplaintsOfficialBookSheet
+                  community={currentCommunity}
+                  company={companySettings}
+                  tickets={printableTickets}
+                />
               </div>
             </div>
           </div>

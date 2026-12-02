@@ -24,10 +24,10 @@ export function CommunityLaborHeader({settings={},community,badge,title,folio,pe
 }
 
 export function CommunityLaborFooter({settings={},title,page=1,total=1}) {
-  return <div data-labor-footer="" className="pt-2.5 border-t border-slate-200 flex items-center justify-between text-[9px] text-slate-500 font-mono mt-auto">
-    <div>ARANPRO Gestión Integral • {settings?.website || 'https://aranpro.cl'}</div>
-    <div className="font-bold text-[#0F3D2E]">Página <span data-page-number="">{page} de {total}</span> • {title}</div>
-    <div>Fono Directo: {settings?.phone || '+56 9 5811 8504'}</div>
+  return <div data-labor-footer="" className="pt-2.5 border-t border-slate-200 flex items-baseline justify-between gap-3 text-[9px] text-slate-500 font-mono mt-auto">
+    <div className="shrink-0 whitespace-nowrap">ARANPRO Gestión Integral • {settings?.website || 'https://aranpro.cl'}</div>
+    <div className="min-w-0 text-center font-bold text-[#0F3D2E]">Página <span data-page-number="">{page} de {total}</span> • {title}</div>
+    <div className="shrink-0 whitespace-nowrap text-right">Fono Directo: {settings?.phone || '+56 9 5811 8504'}</div>
   </div>;
 }
 

@@ -5,10 +5,14 @@ import {
   Copy, Check, AlertCircle, Clock, X, Users, Edit3, ShieldAlert
 } from 'lucide-react';
 import { formatDate } from '../../../utils/formatters';
-import { printDocumentDirectly } from '../../../utils/printDocument';
+import {
+  SimpleProxyFormSheet,
+  cleanCommunityLabel,
+  printGovernanceDocument
+} from '../../common/GovernanceStationery';
 
 export const RegisteredProxiesSubTab = ({ currentCommunity }) => {
-  const { saveProxyRecord, revokeProxyRecord } = useCommunity();
+  const { saveProxyRecord, revokeProxyRecord, companySettings } = useCommunity();
 
   const registeredProxies = currentCommunity?.registeredProxies || [];
   const units = currentCommunity?.units || [];
@@ -93,21 +97,26 @@ export const RegisteredProxiesSubTab = ({ currentCommunity }) => {
     }
   };
 
+  const currentYear = new Date().getFullYear();
+  const cleanName = cleanCommunityLabel(currentCommunity?.name);
+  const commCity = currentCommunity?.city || 'La Serena';
+  const commAddress = currentCommunity?.address || 'Domicilio Comunitario Registrado';
+
   const legalTemplateText = `CARTA PODER SIMPLE DE REPRESENTACIÓN EN ASAMBLEA
-(Conforme al Artículo 16° de la Ley N° 21.442 sobre Copropiedad Inmobiliaria)
+(Conforme a los Artículos 5° y 16° de la Ley N° 21.442 sobre Copropiedad Inmobiliaria y D.S. N° 7 MINVU)
 
-En La Serena, a _____ de _________________ de 2026.
+En ${commCity}, a _____ de _________________ de ${currentYear}.
 
-Yo, ____________________________________________________, Cédula Nacional de Identidad N° _____________________, en mi calidad de copropietario/a titular de la vivienda/departamento N° _______ del Condominio ${currentCommunity?.name || 'Los Cerezos'}, ubicado en Camino San Ramón 4500, La Serena;
+Yo, ____________________________________________________, Cédula Nacional de Identidad N° _____________________, en mi calidad de copropietario/a titular de la vivienda/departamento N° _______ del ${cleanName}, ubicado en ${commAddress}, ${commCity};
 
 Por medio del presente instrumento confiero PODER SIMPLE ESPECIAL a don/doña:
 Nombre: ____________________________________________________
 Cédula Nacional de Identidad N°: _____________________________
-Calidad: [ ] Arrendatario/a   [ ] Cónyuge/Familiar   [ ] Copropietario/a
+Calidad: [ ] Arrendatario/a   [ ] Cónyuge/Familiar   [ ] Copropietario/a   [ ] Tercero Mandatario
 
 Para que me represente con derecho a voz y voto en la Asamblea de Copropietarios (ordinaria, extraordinaria o consulta por escrito) a celebrarse para el Condominio, pudiendo pronunciarse válidamente sobre la totalidad de las materias contenidas en la tabla de citación, quórums de aprobación y designación de autoridades comunitarias.
 
-El presente mandato se otorga al amparo del artículo 16° de la Ley N° 21.442, obligándome a acatar los acuerdos válidamente adoptados.
+El presente mandato se otorga al amparo de los artículos 5° y 16° de la Ley N° 21.442, obligándome a acatar los acuerdos válidamente adoptados.
 
 Adjunto fotocopia de mi Cédula Nacional de Identidad por ambos lados.
 
@@ -431,15 +440,15 @@ RUT: __________________________________`;
       {/* MODAL: MODELO OFICIAL DE PODER SIMPLE (LEY 21.442 ART. 16°) */}
       {showTemplateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden space-y-4 p-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden space-y-4 p-5 max-h-[92vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
               <div className="flex items-center space-x-2">
-                <div className="p-2 bg-[#0F3D2E] text-white rounded-xl">
-                  <FileText className="w-5 h-5 text-[#D4B895]" />
+                <div className="p-2 bg-[#2F3739] text-white rounded-xl">
+                  <FileText className="w-5 h-5 text-[#E8D5B8]" />
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900">Formato Oficial de Poder Simple</h3>
-                  <p className="text-xs text-slate-500">Ley N° 21.442 Artículo 16°</p>
+                  <p className="text-xs text-slate-500">Ley N° 21.442 Artículos 5° y 16° · D.S. N° 7 MINVU</p>
                 </div>
               </div>
               <button
@@ -451,35 +460,16 @@ RUT: __________________________________`;
               </button>
             </div>
 
-            <div 
-              id="proxy-legal-template-doc"
-              className="p-5 bg-white rounded-xl border border-slate-300 font-sans text-xs text-slate-800 space-y-4"
-            >
-              {/* Membrete Oficial ARANPRO (Alternativa 4) */}
-              <div className="flex items-center justify-between border-b-2 border-[#0F3D2E] pb-3 font-sans">
-                <div className="flex items-center space-x-3.5">
-                  <img 
-                    src="/brand/ARANPRO_logo_principal_transparente_trimmed.png" 
-                    alt="ARANPRO" 
-                    className="h-11 w-auto object-contain shrink-0"
-                  />
-                  <div className="border-l border-slate-300 pl-3">
-                    <div className="text-[10px] font-black text-[#0F3D2E] uppercase tracking-wider">ARANPRO • Gestión Integral Inmobiliaria</div>
-                    <div className="text-[9px] text-slate-600 font-mono font-bold">Ley N° 21.442 de Copropiedad Inmobiliaria</div>
-                  </div>
-                </div>
-                <div className="text-right text-xs">
-                  <div className="font-bold text-slate-900">{currentCommunity.name}</div>
-                  <div className="text-[9.5px] text-[#0F3D2E] font-bold">Ley N° 21.442 • Art. 16°</div>
-                </div>
-              </div>
-
-              <div className="font-mono text-xs whitespace-pre-wrap leading-relaxed text-slate-800 p-2 bg-slate-50 rounded-lg border border-slate-200">
-                {legalTemplateText}
+            <div className="flex-1 overflow-auto bg-slate-200/80 rounded-xl border border-slate-200 p-4">
+              <div className="gov-preview-paper">
+                <SimpleProxyFormSheet
+                  community={currentCommunity}
+                  company={companySettings}
+                />
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 shrink-0">
               <button
                 type="button"
                 onClick={copyTemplate}
@@ -502,11 +492,11 @@ RUT: __________________________________`;
                 type="button"
                 onClick={() => {
                   const commName = (currentCommunity?.name || 'Condominio').replace(/\s+/g, '_');
-                  printDocumentDirectly('proxy-legal-template-doc', `Poder_Simple_Representacion_Art16_${commName}`, { fitPage: true });
+                  printGovernanceDocument('proxy-legal-template-doc', `Poder_Simple_Representacion_Art16_${commName}`);
                 }}
-                className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 cursor-pointer"
+                className="px-4 py-2 bg-[#2F3739] hover:bg-[#1e2426] text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 cursor-pointer border border-[#C5A272]/60"
               >
-                <Printer className="w-4 h-4 text-[#D4B895]" />
+                <Printer className="w-4 h-4 text-[#E8D5B8]" />
                 <span>Imprimir Formulario (PDF)</span>
               </button>
             </div>

@@ -1,0 +1,823 @@
+/* ============================================================================
+   PAPELERÍA INSTITUCIONAL FAMILIA 6: GOBIERNO, ASAMBLEAS Y ESCRITURAS PÚBLICAS
+   Identidad Visual Oficial A3:
+   - Cinta Gris Pizarra (#2F3739) + Champán Dorado (#C5A272)
+   - Logo central ARANPRO Pizarra + Champán sin círculo
+   - Doble filete lateral izquierdo notarial (#2F3739 + #C5A272)
+   - Cédulas y recuadros Marfil (#F5F4EF), tipografía solemne Georgia + Segoe UI
+   ============================================================================ */
+
+.gov-sheet {
+  width: 100%;
+  background: #ffffff;
+  color: #243038;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  border-left: 2.5px solid #2F3739;
+  background-image: linear-gradient(to bottom, #C5A272, #C5A272);
+  background-size: 1.4px 100%;
+  background-position: 4px 0;
+  background-repeat: no-repeat;
+  padding: 0 1.5mm 0 4.5mm;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+}
+
+.gov-sheet * {
+  box-sizing: border-box;
+}
+
+.gov-preview-paper {
+  width: 215.9mm;
+  max-width: 100%;
+  margin: 0 auto;
+  background: #ffffff;
+  padding: 7mm 10mm;
+  border-radius: 3px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 0 1px 1px rgba(15, 23, 42, 0.08);
+  box-sizing: border-box;
+}
+
+.gov-sheet-single {
+  min-height: 261mm;
+}
+
+.gov-sheet-flow {
+  min-height: 260mm;
+}
+
+@media print {
+  .gov-sheet-single {
+    height: 261mm;
+    max-height: 261mm;
+    overflow: hidden;
+  }
+}
+
+/* 1. CINTA SUPERIOR PIZARRA + CHAMPÁN */
+.gov-ribbon {
+  background: #2F3739;
+  color: #E8D5B8;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 3mm;
+  padding: 1.3mm 3mm;
+  font-size: 6.8pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-bottom: 2px solid #C5A272;
+}
+
+.gov-ribbon.is-urgent {
+  border-bottom-color: #991B1B;
+}
+
+/* 2. CABECERA SIMÉTRICA DE 3 CUERPOS CON LOGO A3 AL CENTRO */
+.gov-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 3mm;
+  padding: 2mm 0 1.8mm;
+}
+
+.gov-comm {
+  display: flex;
+  align-items: center;
+  gap: 2.4mm;
+  min-width: 0;
+}
+
+.gov-comm-logo {
+  width: 11.5mm;
+  height: 11.5mm;
+  object-fit: contain;
+  border-radius: 50%;
+  border: 1.3px solid #C5A272;
+  background: #FAF9F5;
+  padding: 0.6mm;
+  flex-shrink: 0;
+}
+
+.gov-mono {
+  width: 11mm;
+  height: 11mm;
+  border-radius: 50%;
+  background: #F5F4EF;
+  border: 1.5px solid #C5A272;
+  color: #2F3739;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  font-size: 10.5pt;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gov-kicker {
+  display: block;
+  font-size: 6.4pt;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7D633A;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.gov-comm-name {
+  display: block;
+  font-size: 10pt;
+  font-weight: 800;
+  color: #1E2528;
+  line-height: 1.15;
+}
+
+.gov-comm-sub {
+  display: block;
+  font-size: 7.5pt;
+  color: #4A4F4F;
+  line-height: 1.2;
+}
+
+.gov-center-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 15.5mm;
+}
+
+.gov-center-logo img {
+  height: 15mm !important;
+  max-height: 15.5mm !important;
+  width: auto !important;
+  object-fit: contain !important;
+  display: block;
+}
+
+.gov-folio-box {
+  justify-self: end;
+  background: #F5F4EF;
+  border: 1px solid #C5A272;
+  border-radius: 4px;
+  padding: 1.4mm 2.5mm;
+  text-align: right;
+  min-width: 52mm;
+}
+
+.gov-folio-box.is-urgent {
+  background: #FEF2F2;
+  border-color: #DC2626;
+}
+
+.gov-folio-top {
+  font-size: 7.3pt;
+  font-weight: 800;
+  color: #2F3739;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid #D4B895;
+  padding-bottom: 0.55mm;
+  margin-bottom: 0.65mm;
+  white-space: nowrap;
+}
+
+.gov-folio-box.is-urgent .gov-folio-top {
+  color: #991B1B;
+  border-bottom-color: #FCA5A5;
+}
+
+.gov-folio-row {
+  font-size: 7.1pt;
+  color: #4A4F4F;
+  line-height: 1.28;
+  white-space: nowrap;
+}
+
+.gov-folio-row b {
+  color: #1E2528;
+}
+
+/* 3. BANDA SOLEMNE DE TÍTULO SERIF */
+.gov-title-band {
+  text-align: center;
+  border-top: 1.4px solid #2F3739;
+  border-bottom: 1.4px solid #C5A272;
+  padding: 1.7mm 2.5mm;
+  background: #FAF9F5;
+}
+
+.gov-title-band.is-urgent {
+  border-top-color: #991B1B;
+  border-bottom-color: #B91C1C;
+  background: #FFF9F9;
+}
+
+.gov-title-band h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 14pt;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  color: #1E2528;
+  line-height: 1.15;
+}
+
+.gov-title-band.is-urgent h1 {
+  color: #7F1D1D;
+}
+
+.gov-title-band p {
+  margin: 0.55mm 0 0;
+  font-size: 7.8pt;
+  color: #5C6262;
+  font-weight: 600;
+}
+
+/* 4. CÉDULA NOTARIAL DE METADATOS EN MARFIL */
+.gov-ledger {
+  margin-top: 2.2mm;
+  border: 1px solid #D4B895;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.gov-ledger-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: #F5F4EF;
+}
+
+.gov-ledger-row.cols-3 {
+  grid-template-columns: 1.12fr 1.05fr 0.83fr;
+}
+
+.gov-ledger-row.cols-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.gov-ledger-row + .gov-ledger-row {
+  border-top: 1px solid #D4B895;
+  background: #ffffff;
+}
+
+.gov-cell {
+  padding: 1.4mm 2.2mm;
+  border-right: 1px solid #E2D9C8;
+}
+
+.gov-cell:last-child {
+  border-right: none;
+}
+
+.gov-cell span.lbl {
+  display: block;
+  font-size: 6.3pt;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+  color: #7D633A;
+  font-weight: 700;
+}
+
+.gov-cell strong {
+  display: block;
+  font-size: 9pt;
+  color: #1E2528;
+  margin-top: 0.25mm;
+}
+
+.gov-cell b {
+  display: block;
+  font-size: 8.2pt;
+  color: #1E2528;
+  margin-top: 0.25mm;
+}
+
+.gov-cell small {
+  display: block;
+  font-size: 7.1pt;
+  color: #5C6262;
+  line-height: 1.18;
+}
+
+.gov-cell.tone-rose {
+  background: #FFF1F2;
+}
+.gov-cell.tone-rose strong {
+  color: #9F1239;
+}
+
+.gov-cell.tone-amber {
+  background: #FFFBEB;
+}
+.gov-cell.tone-amber strong {
+  color: #92400E;
+}
+
+.gov-cell.tone-emerald {
+  background: #ECFDF5;
+}
+.gov-cell.tone-emerald strong {
+  color: #065F46;
+}
+
+/* 5. BLOQUES EDITORIALES Y SECCIONES */
+.gov-intro {
+  margin-top: 2.4mm;
+  font-size: 8.9pt;
+  line-height: 1.38;
+  text-align: justify;
+  color: #1e293b;
+  padding: 1.9mm 3mm;
+  background: #F8F7F3;
+  border: 1px solid #E5DFD2;
+  border-left: 3px solid #2F3739;
+}
+
+.gov-intro.is-urgent {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  border-left-color: #991B1B;
+}
+
+.gov-section-title {
+  margin: 2.6mm 0 1.4mm;
+  padding-left: 2.3mm;
+  border-left: 3px solid #C5A272;
+  color: #2F3739;
+  font-size: 9.2pt;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 3mm;
+}
+
+.gov-section-title span.sub {
+  font-size: 7.4pt;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #5C6262;
+  white-space: nowrap;
+}
+
+/* LISTAS NUMERADAS / PUNTOS */
+.gov-agenda-list {
+  border: 1px solid #CFD4D4;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.gov-agenda-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 2.4mm;
+  align-items: start;
+  padding: 1.9mm 2.7mm;
+  border-bottom: 1px solid #E5E8E8;
+  break-inside: avoid;
+}
+
+.gov-agenda-item:last-child {
+  border-bottom: none;
+}
+
+.gov-agenda-num {
+  width: 5.8mm;
+  height: 5.8mm;
+  border-radius: 50%;
+  background: #2F3739;
+  color: #E8D5B8;
+  border: 1px solid #C5A272;
+  font-size: 8.1pt;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.2mm;
+  flex-shrink: 0;
+}
+
+.gov-agenda-main b {
+  display: block;
+  font-size: 8.9pt;
+  color: #0f172a;
+  line-height: 1.24;
+}
+
+.gov-agenda-main p {
+  margin: 0.45mm 0 0;
+  font-size: 8.2pt;
+  line-height: 1.3;
+  color: #475569;
+  text-align: justify;
+}
+
+.gov-pill {
+  font-size: 7.2pt;
+  font-weight: 700;
+  color: #2F3739;
+  background: #F5F4EF;
+  border: 1px solid #D4B895;
+  padding: 0.5mm 2mm;
+  border-radius: 999px;
+  white-space: nowrap;
+  margin-top: 0.25mm;
+}
+
+.gov-pill.ok {
+  color: #065F46;
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+}
+
+.gov-pill.warn {
+  color: #92400E;
+  background: #FFFBEB;
+  border-color: #FDE68A;
+}
+
+.gov-pill.danger {
+  color: #9F1239;
+  background: #FFF1F2;
+  border-color: #FECDD3;
+}
+
+.gov-pill.info {
+  color: #075985;
+  background: #F0F9FF;
+  border-color: #BAE6FD;
+}
+
+/* TABLAS NOTARIALES */
+.gov-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #CFD4D4;
+  font-size: 8.2pt;
+  background: #ffffff;
+}
+
+.gov-table th {
+  background: #F5F4EF;
+  color: #2F3739;
+  font-size: 7.1pt;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1.5mm 2.2mm;
+  border-bottom: 1.4px solid #C5A272;
+  border-right: 1px solid #E5DFD2;
+  text-align: left;
+}
+
+.gov-table th:last-child,
+.gov-table td:last-child {
+  border-right: none;
+}
+
+.gov-table td {
+  padding: 1.45mm 2.2mm;
+  border-bottom: 1px solid #E5E8E8;
+  border-right: 1px solid #EEF0F0;
+  vertical-align: middle;
+  color: #1e293b;
+  line-height: 1.26;
+}
+
+.gov-table tr {
+  break-inside: avoid;
+}
+
+.gov-table tr.is-keyval td:first-child {
+  width: 34%;
+  background: #FAF9F5;
+  font-weight: 700;
+  color: #2F3739;
+}
+
+/* RECUADRO LEGAL EN MARFIL */
+.gov-legal-box {
+  margin-top: 2.4mm;
+  background: #F5F4EF;
+  border: 1px solid #D4B895;
+  border-top: 2px solid #2F3739;
+  border-radius: 5px;
+  padding: 2.1mm 3mm;
+  break-inside: avoid;
+}
+
+.gov-legal-box.is-urgent {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+  border-top-color: #991B1B;
+}
+
+.gov-legal-head {
+  font-size: 8.4pt;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #2F3739;
+  margin-bottom: 1.2mm;
+}
+
+.gov-legal-box.is-urgent .gov-legal-head {
+  color: #991B1B;
+}
+
+.gov-legal-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.6mm 3.6mm;
+}
+
+.gov-legal-rule {
+  font-size: 8.05pt;
+  line-height: 1.3;
+  color: #243038;
+  text-align: justify;
+}
+
+.gov-legal-rule strong {
+  color: #1E2528;
+}
+
+/* TARJETAS / RESOLUCIONES / ASIENTOS */
+.gov-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 2mm;
+}
+
+.gov-card {
+  border: 1px solid #CFD4D4;
+  border-left: 3px solid #2F3739;
+  border-radius: 4px;
+  padding: 1.8mm 2.6mm;
+  background: #ffffff;
+  break-inside: avoid;
+}
+
+.gov-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2mm;
+  border-bottom: 1px solid #EAECEE;
+  padding-bottom: 1mm;
+  margin-bottom: 1.2mm;
+  font-size: 8.2pt;
+}
+
+.gov-card-body {
+  font-size: 8.2pt;
+  line-height: 1.32;
+  color: #243038;
+  text-align: justify;
+}
+
+.gov-response-box {
+  margin-top: 1.4mm;
+  padding: 1.4mm 2.2mm;
+  background: #F5F4EF;
+  border: 1px solid #D4B895;
+  border-radius: 4px;
+  font-size: 8pt;
+  line-height: 1.28;
+}
+
+/* FORMULARIO RELLENABLE (PODER SIMPLE) */
+.gov-form-block {
+  margin-top: 2mm;
+  border: 1px solid #D4B895;
+  border-radius: 5px;
+  padding: 2mm 3mm;
+  background: #ffffff;
+  break-inside: avoid;
+}
+
+.gov-form-line {
+  display: flex;
+  align-items: baseline;
+  gap: 2mm;
+  font-size: 8.5pt;
+  line-height: 1.65;
+  color: #1e293b;
+}
+
+.gov-blank {
+  display: inline-block;
+  border-bottom: 1px solid #4A4F4F;
+  min-width: 34mm;
+  height: 3.6mm;
+  vertical-align: baseline;
+}
+
+.gov-blank.long {
+  flex: 1;
+  min-width: 55mm;
+}
+
+.gov-checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4mm;
+  margin-top: 1.2mm;
+  font-size: 8.3pt;
+  color: #1E2528;
+}
+
+.gov-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.4mm;
+}
+
+.gov-checkbox i {
+  display: inline-block;
+  width: 3.4mm;
+  height: 3.4mm;
+  border: 1.2px solid #2F3739;
+  border-radius: 1.5px;
+  background: #FAF9F5;
+}
+
+/* CUERPO DE PROSA CIRCULAR / OFICIO */
+.gov-prose-box {
+  margin-top: 2.2mm;
+  padding: 2.8mm 3.4mm;
+  border: 1px solid #D9DCDF;
+  border-radius: 5px;
+  background: #ffffff;
+  font-size: 8.8pt;
+  line-height: 1.44;
+  color: #1e293b;
+  text-align: justify;
+  white-space: pre-line;
+}
+
+/* 6. CIERRE DE FIRMAS + PIE FOLIADO */
+.gov-closing-wrap {
+  margin-top: auto;
+  padding-top: 2.4mm;
+  break-inside: avoid;
+}
+
+.gov-closing-band {
+  border-top: 1.3px solid #9DA3A3;
+  padding-top: 2.2mm;
+  display: grid;
+  grid-template-columns: 1.18fr 0.92fr 1.15fr;
+  gap: 3.5mm;
+  align-items: end;
+}
+
+.gov-closing-band.signers-3 {
+  grid-template-columns: 1fr 1fr 1.15fr;
+}
+
+.gov-closing-band.signers-2 {
+  grid-template-columns: 1fr 1.15fr;
+  gap: 8mm;
+}
+
+.gov-qr-box {
+  display: flex;
+  align-items: center;
+  gap: 2.2mm;
+  padding: 1.7mm 2.1mm;
+  background: #F5F4EF;
+  border: 1px solid #D4B895;
+  border-radius: 5px;
+  align-self: center;
+}
+
+.gov-qr-svg {
+  width: 15.5mm;
+  height: 15.5mm;
+  flex-shrink: 0;
+  background: #ffffff;
+  padding: 0.45mm;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gov-qr-svg a {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gov-qr-svg svg {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+.gov-qr-text b {
+  display: block;
+  font-size: 8pt;
+  line-height: 1.15;
+  color: #2F3739;
+}
+
+.gov-qr-text p {
+  margin: 0.45mm 0 0;
+  font-size: 7.1pt;
+  line-height: 1.24;
+  color: #4A4F4F;
+}
+
+.gov-signer-box {
+  text-align: center;
+}
+
+.gov-sign-space {
+  height: 13mm;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2mm;
+  border-bottom: 1px solid #2F3739;
+  margin-bottom: 0.85mm;
+  padding-bottom: 0.65mm;
+}
+
+.gov-seal {
+  width: 9.5mm !important;
+  height: 9.5mm !important;
+  max-width: 9.5mm !important;
+  max-height: 9.5mm !important;
+  object-fit: contain !important;
+  flex-shrink: 0;
+}
+
+.gov-seal-copy {
+  text-align: left;
+  line-height: 1.1;
+}
+
+.gov-seal-copy strong {
+  display: block;
+  font-size: 6.1pt;
+  text-transform: uppercase;
+  color: #2F3739;
+}
+
+.gov-seal-copy small {
+  display: block;
+  font-size: 5.7pt;
+  color: #5C6262;
+}
+
+.gov-autograph {
+  height: 10mm !important;
+  max-height: 10.5mm !important;
+  width: auto !important;
+  max-width: 23mm !important;
+  object-fit: contain !important;
+}
+
+.gov-signer-name {
+  display: block;
+  font-size: 8.2pt;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.16;
+}
+
+.gov-signer-role {
+  display: block;
+  font-size: 6.9pt;
+  color: #475569;
+  line-height: 1.2;
+}
+
+.gov-tail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2mm;
+  border-top: 1px solid #B8BCBC;
+  margin-top: 1.8mm;
+  padding-top: 1.1mm;
+  color: #4A4F4F;
+  font-size: 6.2pt;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.gov-tail span,
+.gov-tail b {
+  white-space: nowrap;
+}

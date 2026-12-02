@@ -6,9 +6,12 @@ import {
   RefreshCw, Printer, Download, Sparkles, Shield, Droplets, Zap, Flame, 
   Building2, Check, X, Edit3, ArrowRight
 } from 'lucide-react';
-import { formatCLP, formatDate, formatRut } from '../../utils/formatters';
-import { printDocumentDirectly, downloadHtmlDocument } from '../../utils/printDocument';
-import { AranproLogo, AranproOfficialSeal } from '../common/MauranLogo';
+import { formatCLP, formatDate } from '../../utils/formatters';
+import { downloadHtmlDocument } from '../../utils/printDocument';
+import {
+  MaintenanceOfficialLogSheet,
+  printGovernanceDocument
+} from '../common/GovernanceStationery';
 
 export const PreventiveMaintenanceModule = ({ currentCommunity }) => {
   const { updateMaintenanceRecord, addMaintenanceRecord, addExpense, companySettings } = useCommunity();
@@ -858,9 +861,9 @@ export const PreventiveMaintenanceModule = ({ currentCommunity }) => {
                   onClick={() => {
                     const commName = (currentCommunity?.name || 'Condominio').replace(/\s+/g, '_');
                     const dateStr = new Date().toISOString().slice(0, 10);
-                    printDocumentDirectly('maintenance-official-log-printable', `Bitacora_Mantenciones_Art40_${commName}_${dateStr}`);
+                    printGovernanceDocument('maintenance-official-log-printable', `Bitacora_Mantenciones_Art40_${commName}_${dateStr}`);
                   }}
-                  className="px-4 py-2 bg-[#D4B895] hover:bg-[#c4a275] text-[#0F3D2E] font-black text-xs rounded-xl flex items-center space-x-1.5 cursor-pointer shadow-xs transition-all"
+                  className="px-4 py-2 bg-[#C5A272] hover:bg-[#b59160] text-[#1E2528] font-black text-xs rounded-xl flex items-center space-x-1.5 cursor-pointer shadow-xs transition-all"
                   title="Imprimir documento oficial o guardar como PDF"
                 >
                   <Printer className="w-4 h-4" />
@@ -889,180 +892,19 @@ export const PreventiveMaintenanceModule = ({ currentCommunity }) => {
               </div>
             </div>
 
-            {/* CUERPO DEL DOCUMENTO IMPRIMIBLE (ESTILO RENDICIÓN DE GASTOS) */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100 flex justify-center">
-              <div 
-                id="maintenance-official-log-printable"
-                className="bg-white w-full max-w-3xl rounded-2xl shadow-md border border-slate-200 text-slate-800 font-sans p-6 sm:p-8 space-y-4"
-              >
-                {/* 1. MEMBRETE OFICIAL ARANPRO */}
-                <div className="flex items-center justify-between border-b-2 border-[#0F3D2E] pb-3">
-                  <div className="flex items-center space-x-3.5">
-                    <AranproLogo variant="principal" className="h-12 w-auto" />
-                    <div className="border-l border-slate-300 pl-3.5">
-                      <div className="text-[11px] font-black text-[#0F3D2E] uppercase tracking-wider">
-                        {companySettings?.brandName || 'ARANPRO'} • Gestión Inmobiliaria Integral
-                      </div>
-                      <div className="text-[9.5px] text-slate-500 font-mono">
-                        {companySettings?.companyRut && !String(companySettings.companyRut).includes('76.999.888') ? `RUT Empresa: ${companySettings.companyRut} • ` : ''}Ley N° 21.442 de Copropiedad Inmobiliaria
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right text-xs">
-                    <div className="font-black text-slate-900 text-sm leading-tight">{currentCommunity.name}</div>
-                    <div className="text-slate-600 text-[10px]">{currentCommunity.address || 'Camino San Ramón 4500, La Serena'}</div>
-                    <div className="text-[9.5px] font-mono text-[#0F3D2E] font-bold">
-                      Fecha Emisión: {formatDate(new Date().toISOString().split('T')[0])}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. TÍTULO Y MARCO LEGAL */}
-                <div className="text-center py-1 space-y-1">
-                  <h2 className="text-xs sm:text-sm font-black text-[#0F3D2E] uppercase tracking-wide">
-                    Bitácora Oficial de Mantenciones Preventivas & Certificaciones Técnicas
-                  </h2>
-                  <p className="text-[10px] text-slate-600 max-w-2xl mx-auto leading-tight">
-                    Conforme al <strong>Artículo 40° de la Ley N° 21.442</strong> de Copropiedad Inmobiliaria, Decreto Supremo N° 44 (Sistemas contra Incendios) y D.S. N° 66 SEC. Control obligatorio de periodicidad, alertas técnicas de vencimiento y bitácora de inspecciones.
-                  </p>
-                </div>
-
-                {/* 3. RESUMEN EJECUTIVO (4 KPIS ESTILO RENDICIÓN) */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-[9px] text-slate-500 uppercase font-bold block">Sistemas Monitoreados</span>
-                    <span className="text-sm font-black text-slate-900 block font-mono">{maintenances.length}</span>
-                    <span className="text-[8.5px] text-slate-600 font-semibold">Equipamientos críticos</span>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-200">
-                    <span className="text-[9px] text-rose-800 uppercase font-bold block">Urgentes (≤ 10 días)</span>
-                    <span className="text-sm font-black text-rose-900 block font-mono">{urgentCount}</span>
-                    <span className="text-[8.5px] text-rose-700 font-semibold">Coordinación inmediata</span>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
-                    <span className="text-[9px] text-amber-800 uppercase font-bold block">Próximas (11-30 días)</span>
-                    <span className="text-sm font-black text-amber-900 block font-mono">{upcomingCount}</span>
-                    <span className="text-[8.5px] text-amber-700 font-semibold">Por agendar</span>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                    <span className="text-[9px] text-emerald-800 uppercase font-bold block">Al Día / Vigentes</span>
-                    <span className="text-sm font-black text-emerald-900 block font-mono">{okCount} de {maintenances.length}</span>
-                    <span className="text-[8.5px] text-emerald-700 font-semibold">Cumplimiento {((okCount / (maintenances.length || 1)) * 100).toFixed(0)}%</span>
-                  </div>
-                </div>
-
-                {/* 4. TABLA OFICIAL DE AUDITORÍA Y ESTADO TÉCNICO */}
-                <div className="space-y-2 pt-2">
-                  <div className="border-b border-[#0F3D2E] pb-1 text-xs font-black text-[#0F3D2E] uppercase tracking-wide flex items-center justify-between">
-                    <span>1. Nómina y Bitácora de Sistemas e Instalaciones Comunes</span>
-                    <span className="font-mono text-[10px] text-slate-500">
-                      Presupuesto Anual: {formatCLP(totalAnnualBudget)}
-                    </span>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-[10.5px]">
-                      <thead className="bg-slate-100 border-b border-slate-300 font-bold text-slate-700 uppercase tracking-wider text-[9px]">
-                        <tr>
-                          <th className="py-2 px-2.5">Sistema / Instalación</th>
-                          <th className="py-2 px-2">Normativa</th>
-                          <th className="py-2 px-2">Última Realizada</th>
-                          <th className="py-2 px-2">Próximo Vencimiento</th>
-                          <th className="py-2 px-2">Proveedor Asignado</th>
-                          <th className="py-2 px-2 text-right">Costo Est.</th>
-                          <th className="py-2 px-2.5 text-center">Estado</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {maintenances.map(m => {
-                          const status = calculateUrgency(m.nextDueDate);
-                          return (
-                            <tr key={m.id} className="hover:bg-slate-50/80">
-                              <td className="py-2.5 px-2.5">
-                                <strong className="block text-slate-900 font-bold">{m.name}</strong>
-                                <span className="text-[9.5px] text-slate-500">{m.frequency} • {m.category}</span>
-                              </td>
-                              <td className="py-2.5 px-2 text-slate-600 font-mono text-[9.5px]">
-                                {m.legalRequirement}
-                              </td>
-                              <td className="py-2.5 px-2 font-mono text-slate-700">
-                                {formatDate(m.lastServiceDate)}
-                              </td>
-                              <td className="py-2.5 px-2 font-mono font-bold text-slate-900">
-                                {formatDate(m.nextDueDate)}
-                              </td>
-                              <td className="py-2.5 px-2 text-slate-700">
-                                <div className="font-medium">{m.providerName}</div>
-                                <div className="text-[9px] text-slate-400 font-mono">{m.providerPhone}</div>
-                              </td>
-                              <td className="py-2.5 px-2 text-right font-mono font-bold text-slate-900">
-                                {formatCLP(m.estimatedCost)}
-                              </td>
-                              <td className="py-2.5 px-2.5 text-center">
-                                <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold inline-block ${
-                                  status.isUrgent ? 'bg-rose-100 text-rose-800 border border-rose-300 font-black' :
-                                  status.isUpcoming ? 'bg-amber-100 text-amber-800 border border-amber-300' :
-                                  'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                }`}>
-                                  {status.isUrgent ? '¡Urgente!' : status.isUpcoming ? 'Próximo' : 'Al Día'}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* 5. NOTAS LEGALES AL PIE */}
-                <div className="pt-3 border-t border-slate-200 text-[9.5px] text-slate-500 space-y-0.5 leading-tight">
-                  <p>
-                    • <strong>Art. 40° Ley N° 21.442:</strong> Es obligación legal del Administrador coordinar y mantener vigentes las mantenciones y certificaciones de los sistemas de seguridad, higiene y transporte vertical del condominio.
-                  </p>
-                  <p>
-                    • <strong>Custodia y Respaldo Digital:</strong> Las órdenes de trabajo, facturas, bitácoras de servicio y certificaciones de la SEC y Seremi de Salud se encuentran debidamente archivadas en el repositorio digital de la administración para inspección del Comité y copropietarios.
-                  </p>
-                </div>
-
-                {/* 6. FIRMAS DE AUDITORÍA */}
-                <div className="pt-6 border-t border-slate-300 grid grid-cols-2 gap-8 text-center text-xs page-break-inside-avoid items-end">
-                  <div className="space-y-1">
-                    <div className="h-16 flex items-center justify-center gap-3">
-                      <AranproOfficialSeal size="sm" showText={false} />
-                      {companySettings?.signatureDataUrl ? (
-                        <img
-                          src={companySettings.signatureDataUrl}
-                          alt="Firma"
-                          className="max-h-14 object-contain"
-                          style={{
-                            transform: `scale(${companySettings?.signatureScale || 1.35})`,
-                            transformOrigin: 'bottom center'
-                          }}
-                        />
-                      ) : (
-                        <span className="font-mono text-emerald-800 text-[10px] italic">[Firmado Electrónicamente]</span>
-                      )}
-                    </div>
-                    <div className="border-t-2 border-[#0F3D2E] pt-1">
-                      <strong className="block text-slate-900">{companySettings?.adminName || companySettings?.administratorName || 'John Andrés Arancibia Maureira'}</strong>
-                      <span className="text-[10px] text-slate-500">RUT: {companySettings?.adminRut || '16.012.871-2'} • Ley N° 21.442</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="h-16 flex items-center justify-center font-mono text-emerald-800 text-[10px] italic">
-                      [Recepción y Visación Comité]
-                    </div>
-                    <div className="border-t-2 border-slate-400 pt-1">
-                      <strong className="block text-slate-900">Presidente Comité de Administración</strong>
-                      <span className="text-[10px] text-slate-500">{currentCommunity.name}</span>
-                    </div>
-                  </div>
-                </div>
+            {/* CUERPO DEL DOCUMENTO IMPRIMIBLE (IDENTIDAD A3) */}
+            <div className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-200/80">
+              <div className="gov-preview-paper">
+                <MaintenanceOfficialLogSheet
+                  community={currentCommunity}
+                  company={companySettings}
+                  maintenances={maintenances}
+                  urgentCount={urgentCount}
+                  upcomingCount={upcomingCount}
+                  okCount={okCount}
+                  totalAnnualBudget={totalAnnualBudget}
+                  calculateUrgency={calculateUrgency}
+                />
               </div>
             </div>
           </div>

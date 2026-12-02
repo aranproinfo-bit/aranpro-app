@@ -55,20 +55,15 @@
    (Verde Bosque #0F3D2E + Champán Dorado #D4B895) tanto en vista previa como en PDF
    ========================================================================== */
 .dossier-page,
+.community-paper:not(.labor-pages),
+.labor-contract-doc,
 #printable-commercial-proposal,
 #printable-cold-value-letter,
 #printable-agacech-fee-sheet,
 #printable-app-brochure,
 #printable-technical-inspection,
 #printable-comparison-matrix,
-#assembly-citation-printable-doc,
-#assembly-minutes-draft-doc,
-#voting-brochure-printable-doc,
-#assembly-minute-printable-doc,
-#proxy-legal-template-doc,
-#complaints-official-book-printable,
 #single-warning-letter-printable,
-#maintenance-official-log-printable,
 #printable-community-payroll-slip,
 #printable-community-monthly-payroll-sheet,
 #printable-community-previred-sheet,
@@ -90,6 +85,8 @@
 /* Alternativa 1: Línea Verde Simple Izquierda */
 [data-pdf-style="alt1"].dossier-page,
 [data-pdf-style="alt1"] .dossier-page,
+[data-pdf-style="alt1"] .community-paper:not(.labor-pages),
+[data-pdf-style="alt1"] .labor-contract-doc,
 [data-pdf-style="alt1"]#printable-commercial-proposal,
 [data-pdf-style="alt1"]#printable-cold-value-letter,
 [data-pdf-style="alt1"]#printable-agacech-fee-sheet,
@@ -103,6 +100,8 @@
 /* Alternativa 2: Hoja Editorial Abierta Sin Líneas Laterales */
 [data-pdf-style="alt2"].dossier-page,
 [data-pdf-style="alt2"] .dossier-page,
+[data-pdf-style="alt2"] .community-paper:not(.labor-pages),
+[data-pdf-style="alt2"] .labor-contract-doc,
 [data-pdf-style="alt2"]#printable-commercial-proposal,
 [data-pdf-style="alt2"]#printable-cold-value-letter,
 [data-pdf-style="alt2"]#printable-agacech-fee-sheet,
@@ -122,6 +121,19 @@
   background-image: none !important;
   box-shadow: none !important;
   padding: 0 !important;
+}
+
+.labor-contract-doc h2 {
+  color: #0f3d2e;
+  font-size: 15pt;
+  line-height: 1.22;
+  font-weight: 700;
+}
+.labor-contract-doc h3,
+.labor-contract-doc h4 {
+  color: #0f3d2e;
+  font-size: 11pt;
+  font-weight: 700;
 }
 
 /* Reglas de Impresión y Exportación a PDF (Ley 21.442, Cartas, Colillas y Bitácoras) */
@@ -216,9 +228,9 @@
     width: auto !important;
     object-fit: contain !important;
   }
-  .dossier-page img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark),
-  .print-area img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark),
-  [id*="printable"] img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark) {
+  .dossier-page img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark):not(.gov-seal),
+  .print-area img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark):not(.gov-seal),
+  [id*="printable"] img[src*="ARANPRO_sello_circular"]:not(.aranpro-print-watermark):not(.gov-seal) {
     height: 48px !important;
     width: 48px !important;
     max-height: 54px !important;
