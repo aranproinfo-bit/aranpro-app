@@ -1632,3 +1632,187 @@ export function ComplaintsOfficialBookSheet({ community, company, tickets = [] }
     </div>
   );
 }
+
+/* ============================================================================
+   11 · ACTA Y CERTIFICADO DE ESCRUTINIO DE CONSULTA POR ESCRITO (ART. 15° LEY 21.442)
+   ============================================================================ */
+export function WrittenConsultationCertificateSheet({
+  community,
+  company,
+  consultation = {},
+  units = [],
+  scrutiny = {}
+}) {
+  const comm = resolveCommunityMeta(community);
+  const folioCode = consultation.folio || `CONS-${new Date().getFullYear()}-01`;
+  const votes = consultation.votes || {};
+  const quorumRequired = Number(consultation.requiredQuorumPct || 50.0001);
+  const inFavorPct = Number(scrutiny.totalInFavorAlicuota || 0);
+  const againstPct = Number(scrutiny.totalAgainstAlicuota || 0);
+  const abstainPct = Number(scrutiny.totalAbstainAlicuota || 0);
+  const participatedPct = inFavorPct + againstPct + abstainPct;
+  const inFavorCount = Number(scrutiny.inFavorCount || 0);
+  const againstCount = Number(scrutiny.againstCount || 0);
+  const abstainCount = Number(scrutiny.abstainCount || 0);
+  const pendingCount = Number(scrutiny.pendingCount || 0);
+  const isApproved = inFavorPct >= quorumRequired;
+
+  const votedRows = units
+    .filter((u) => Boolean(votes[u.number]))
+    .map((u) => {
+      const voteObj = votes[u.number];
+      const share = parseFloat(u.sharePercentage) || (100 / (units.length || 1));
+      return {
+        number: u.number,
+        owner: voteObj.voterName || u.owner || 'Copropietario',
+        share,
+        value: voteObj.value || 'Abstención',
+        timestamp: voteObj.timestamp || consultation.endDate
+      };
+    });
+
+  return (
+    <div id="written-consultation-printable-doc" data-pdf-style="neutral">
+      <div className="gov-sheet gov-sheet-flow">
+        <GovernanceHeader
+          community={community}
+          folio={`FOLIO N° ${folioCode}`}
+          instrument="Consulta Escrita"
+          norm="Art. 15° Ley 21.442 y D.S. N° 7"
+          ribbonRight="URNA DIGITAL Y LIBRO OFICIAL DE ACTAS"
+          title="Acta y Certificado de Escrutinio · Consulta por Escrito"
+          subtitle={consultation.title || 'Consulta Oficial por Escrito a la Comunidad'}
+        />
+
+        <div className="gov-ledger">
+          <div className="gov-ledger-row">
+            <div className="gov-cell">
+              <span className="lbl">Período Legal de Votación</span>
+              <strong>{formatDate(consultation.startDate)} al {formatDate(consultation.endDate)}</strong>
+            </div>
+            <div className="gov-cell">
+              <span className="lbl">Participación Acreditada</span>
+              <strong>{inFavorCount + againstCount + abstainCount} de {units.length} unid. ({participatedPct.toFixed(2)}%)</strong>
+            </div>
+            <div className="gov-cell">
+              <span className="lbl">Quórum Legal Exigido</span>
+              <strong>{quorumRequired.toFixed(1)}% derechos totales</strong>
+            </div>
+            <div className={`gov-cell ${isApproved ? 'tone-emerald' : 'tone-amber'}`}>
+              <span className="lbl">Dictamen Escrutinio</span>
+              <strong>{isApproved ? 'APROBADA' : consultation.status === 'ACTIVA' ? 'EN PROCESO' : 'NO APROBADA'} ({inFavorPct.toFixed(2)}%)</strong>
+            </div>
+          </div>
+        </div>
+
+        <div className="gov-intro">
+          <strong>Materia Sometida a Decisión Escrita:</strong> {consultation.title}. {consultation.description || ''}{' '}
+          <em>({consultation.legalBasis || 'Art. 15° Ley N° 21.442 y D.S. N° 7 MINVU'}).</em>
+        </div>
+
+        <div className="gov-section-title">
+          <span>1. Cuadro Oficial de Escrutinio por Derechos en el Condominio</span>
+          <span className="sub">Cómputo ponderado por alícuota sobre 100,00% del dominio común</span>
+        </div>
+
+        <table className="gov-table">
+          <thead>
+            <tr>
+              <th>Opción / Estado de Pronunciamiento</th>
+              <th style={{ width: '18%', textAlign: 'center' }}>Unidades</th>
+              <th style={{ width: '20%', textAlign: 'right' }}>% Alícuota</th>
+              <th style={{ width: '24%', textAlign: 'center' }}>Incidencia Legal</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Votos A Favor</strong> (Aprueban la moción consultada)</td>
+              <td style={{ textAlign: 'center', fontFamily: 'monospace', fontWeight: 700 }}>{inFavorCount}</td>
+              <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>{inFavorPct.toFixed(2)}%</td>
+              <td style={{ textAlign: 'center' }}>
+                <span className={`gov-pill ${isApproved ? 'ok' : 'warn'}`}>{isApproved ? 'Supera Quórum' : 'Bajo Umbral'}</span>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>Votos En Contra</strong> (Rechazan la moción consultada)</td>
+              <td style={{ textAlign: 'center', fontFamily: 'monospace', fontWeight: 700 }}>{againstCount}</td>
+              <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>{againstPct.toFixed(2)}%</td>
+              <td style={{ textAlign: 'center' }}><span className="gov-pill">Cómputo Negativo</span></td>
+            </tr>
+            <tr>
+              <td><strong>Abstenciones Expresas</strong></td>
+              <td style={{ textAlign: 'center', fontFamily: 'monospace' }}>{abstainCount}</td>
+              <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{abstainPct.toFixed(2)}%</td>
+              <td style={{ textAlign: 'center' }}><span className="gov-pill">Sin Preferencia</span></td>
+            </tr>
+            <tr>
+              <td><strong>Unidades sin Pronunciamiento al Corte</strong></td>
+              <td style={{ textAlign: 'center', fontFamily: 'monospace' }}>{pendingCount}</td>
+              <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{Math.max(0, 100 - participatedPct).toFixed(2)}%</td>
+              <td style={{ textAlign: 'center' }}><span className="gov-pill warn">No Emitido</span></td>
+            </tr>
+          </tbody>
+        </table>
+
+        {votedRows.length > 0 && (
+          <>
+            <div className="gov-section-title">
+              <span>2. Nómina Nominal Auditada de Votos Emitidos (Art. 5° y Art. 15°)</span>
+              <span className="sub">{votedRows.length} sufragios verificados de copropietarios hábiles</span>
+            </div>
+            <table className="gov-table">
+              <thead>
+                <tr>
+                  <th style={{ width: '14%' }}>Unidad</th>
+                  <th>Copropietario / Representante Hábil</th>
+                  <th style={{ width: '14%', textAlign: 'right' }}>Alícuota</th>
+                  <th style={{ width: '20%', textAlign: 'center' }}>Pronunciamiento</th>
+                  <th style={{ width: '18%', textAlign: 'center' }}>Registro</th>
+                </tr>
+              </thead>
+              <tbody>
+                {votedRows.slice(0, 14).map((r) => (
+                  <tr key={r.number}>
+                    <td style={{ fontWeight: 700, fontFamily: 'monospace' }}>Unid. {r.number}</td>
+                    <td>{r.owner}</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{r.share.toFixed(2)}%</td>
+                    <td style={{ textAlign: 'center' }}>
+                      <span className={`gov-pill ${r.value.includes('A Favor') ? 'ok' : r.value.includes('En Contra') ? 'danger' : ''}`}>
+                        {r.value}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: '7.2pt' }}>{formatDate(String(r.timestamp).slice(0, 10))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+
+        <div className="gov-legal-box">
+          <div className="gov-legal-head">3. Certificación de Formalidades Legales (Art. 15° Ley N° 21.442 y D.S. N° 7 MINVU)</div>
+          <div className="gov-legal-grid">
+            <div className="gov-legal-rule">
+              <strong>• Sesión Informativa Previa y Antecedentes:</strong> Se deja constancia del despacho previo de los antecedentes de la materia consultada y del cumplimiento de las formalidades del Art. 15° y D.S. N° 7 MINVU.
+            </div>
+            <div className="gov-legal-rule">
+              <strong>• Efecto Vinculante y Custodia:</strong> {isApproved ? 'Habiéndose reunido el quórum legal exigido, el acuerdo adoptado por escrito rige con plena fuerza obligatoria para toda la comunidad.' : 'El presente escrutinio certifica fielmente los respaldos electrónicos e individuales custodiados por la Administración.'}
+            </div>
+          </div>
+        </div>
+
+        <GovernanceClosingBand
+          community={community}
+          company={company}
+          showQr={false}
+          leftSigner={{
+            hint: 'Certificación Comité de Administración',
+            name: 'Presidente Comité de Administración',
+            role: `${comm.cleanName} · Art. 15° y 17°`
+          }}
+          tailDocLabel={`Acta Consulta Escrita ${folioCode}`}
+        />
+      </div>
+    </div>
+  );
+}

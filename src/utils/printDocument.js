@@ -396,6 +396,7 @@ export const printDocumentDirectly = (elementOrId, documentTitle = 'Documento_Of
             #committee-minute-printable-doc,
             #committee-circular-printable-doc,
             #committee-powercut-printable-doc,
+            #written-consultation-printable-doc,
             #complaints-official-book-printable,
             #single-warning-letter-printable,
             #maintenance-official-log-printable,

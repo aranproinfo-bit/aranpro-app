@@ -16387,25 +16387,6 @@ _Administración ARANPRO_`;
                     ]}
                   />
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                    <div className="p-2.5 bg-[#F5F4EF] rounded-2xl border border-[#D4B895]/60">
-                      <span className="text-slate-500 block">Saldo Inicial Banco</span>
-                      <span className="text-sm font-black text-[#0F3D2E]">{formatCLP(metrics.initialBankBalance)}</span>
-                    </div>
-                    <div className="p-2.5 bg-emerald-50 rounded-2xl border border-emerald-200">
-                      <span className="text-emerald-700 block">Ingresos Recaudados</span>
-                      <span className="text-sm font-black text-emerald-900">{formatCLP(metrics.totalCollected)}</span>
-                    </div>
-                    <div className="p-2.5 bg-rose-50 rounded-2xl border border-rose-200">
-                      <span className="text-rose-700 block">Pagos registrados a proveedores</span>
-                      <span className="text-sm font-black text-rose-900">{formatCLP(paidExpenses)}</span>
-                    </div>
-                    <div className="p-2.5 bg-[#0F3D2E] text-white rounded-2xl">
-                      <span className="text-[#D4B895] block">Saldo calculado del período</span>
-                      <span className="text-sm font-black">{formatCLP(metrics.initialBankBalance + metrics.totalCollected - paidExpenses)}</span>
-                    </div>
-                  </div>
-
                   <div className="space-y-1.5">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F3D2E] m-0">
                       Detalle de gastos registrados ({currentCommunity.expenses?.length || 0})
@@ -17031,51 +17012,26 @@ _Administración ARANPRO_`;
                     ]}
                   />
 
-                {/* Ficha Legal de la Comunidad */}
-                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                {/* Datos Complementarios del Condominio y Anexos (sin repetir KPIs de la franja superior) */}
+                <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                   <div>
-                    <span className="text-[10px] text-slate-400 block uppercase font-bold">Comunidad:</span>
-                    <strong className="text-slate-900">{currentCommunity.name}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 block uppercase font-bold">RUT Comunidad:</span>
-                    <span className="font-mono text-slate-800">{currentCommunity.bankInfo?.rut || 'En trámite / No informado'}</span>
+                    <span className="text-[9.5px] text-slate-500 block uppercase font-bold">Dirección y Comuna</span>
+                    <strong className="text-slate-900">{[currentCommunity.address, currentCommunity.city].filter(Boolean).join(' • ') || 'Sin informar'}</strong>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block uppercase font-bold">Dirección y Comuna:</span>
-                    <span className="text-slate-800">{currentCommunity.address || ''} • {currentCommunity.city}</span>
+                    <span className="text-[9.5px] text-slate-500 block uppercase font-bold">Estacionamientos</span>
+                    <strong className="text-[#0F3D2E] text-sm font-black">{totalParkings}</strong>
+                    <span className="text-[10px] text-slate-500 ml-1">asignados</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block uppercase font-bold">Tipo y Unidades:</span>
-                    <span className="text-slate-800">{currentCommunity.type} • <strong>{units.length} {getUnitLabel(currentCommunity.type, true)}</strong></span>
+                    <span className="text-[9.5px] text-slate-500 block uppercase font-bold">Vehículos / Patentes</span>
+                    <strong className="text-blue-900 text-sm font-black">{totalVehicles}</strong>
+                    <span className="text-[10px] text-slate-500 ml-1">registrados</span>
                   </div>
-                </div>
-
-                {/* Indicadores de Empadronamiento Legal (KPIs) */}
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-xs">
-                  <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-                    <span className="text-[9px] text-slate-500 block uppercase font-bold">Total Unidades</span>
-                    <span className="text-base font-black text-[#0F3D2E]">{units.length}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-                    <span className="text-[9px] text-slate-500 block uppercase font-bold">Dueños Registrados</span>
-                    <span className="text-base font-black text-slate-900">{totalOwners}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-                    <span className="text-[9px] text-slate-500 block uppercase font-bold">Arrendatarios / Pagadores</span>
-                    <span className="text-base font-black text-[#0F3D2E]">{totalTenants}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-                    <span className="text-[9px] text-slate-500 block uppercase font-bold">Estacionamientos</span>
-                    <span className="text-base font-black text-slate-900">{totalParkings}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-                    <span className="text-[9px] text-slate-500 block uppercase font-bold">Vehículos / Patentes</span>
-                    <span className="text-base font-black text-blue-900">{totalVehicles}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-                    <span className="text-[9px] text-slate-500 block uppercase font-bold">Mascotas (Ley 21.020)</span>
-                    <span className="text-base font-black text-amber-900">{totalPets}</span>
+                  <div>
+                    <span className="text-[9.5px] text-slate-500 block uppercase font-bold">Mascotas (Ley 21.020)</span>
+                    <strong className="text-amber-900 text-sm font-black">{totalPets}</strong>
+                    <span className="text-[10px] text-slate-500 ml-1">declaradas</span>
                   </div>
                 </div>
 

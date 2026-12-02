@@ -7,13 +7,18 @@ import {
   Calendar, Info, HelpCircle, UserCheck, UserX
 } from 'lucide-react';
 import { formatDate } from '../../../utils/formatters';
+import {
+  WrittenConsultationCertificateSheet,
+  GovernancePreviewModal
+} from '../../common/GovernanceStationery';
 
 export const WrittenConsultationsSubTab = ({ currentCommunity, getUnitFinancials }) => {
   const { 
     castConsultationVote, 
     closeWrittenConsultation, 
     addWrittenConsultation,
-    addAssemblyMinute 
+    addAssemblyMinute,
+    companySettings
   } = useCommunity();
 
   const consultations = currentCommunity?.writtenConsultations || [];
@@ -30,6 +35,7 @@ export const WrittenConsultationsSubTab = ({ currentCommunity, getUnitFinancials
   const [voteValue, setVoteValue] = useState('A Favor');
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
   const [showClosingSuccess, setShowClosingSuccess] = useState(false);
+  const [showCertificatePreview, setShowCertificatePreview] = useState(false);
 
   // Formulario nueva consulta
   const [newConsForm, setNewConsForm] = useState({
@@ -256,7 +262,16 @@ export const WrittenConsultationsSubTab = ({ currentCommunity, getUnitFinancials
               </div>
 
               {/* Botones de acción superior */}
-              <div className="flex items-center space-x-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowCertificatePreview(true)}
+                  className="px-3 py-2 bg-[#2F3739] hover:bg-[#1e2426] text-white border border-[#C5A272]/60 font-bold text-xs rounded-xl flex items-center space-x-1.5 cursor-pointer shadow-2xs"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#E8D5B8]" />
+                  <span>Acta / Escrutinio PDF</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={copyWhatsApp}
@@ -662,6 +677,32 @@ export const WrittenConsultationsSubTab = ({ currentCommunity, getUnitFinancials
             </button>
           </div>
         </div>
+      )}
+      {showCertificatePreview && activeConsultation && (
+        <GovernancePreviewModal
+          isOpen={showCertificatePreview}
+          onClose={() => setShowCertificatePreview(false)}
+          title={`Acta y Escrutinio de Consulta por Escrito · ${activeConsultation.folio || ''}`}
+          subtitle="Art. 15° Ley N° 21.442 y D.S. N° 7 MINVU · Identidad Gobierno y Asambleas"
+          printableId="written-consultation-printable-doc"
+          fileName={`Acta_Consulta_Escrita_${activeConsultation.folio || 'FOLIO'}_${(currentCommunity?.name || 'Condominio').replace(/\s+/g, '_')}`}
+        >
+          <WrittenConsultationCertificateSheet
+            community={currentCommunity}
+            company={companySettings}
+            consultation={activeConsultation}
+            units={units}
+            scrutiny={{
+              totalInFavorAlicuota,
+              totalAgainstAlicuota,
+              totalAbstainAlicuota,
+              inFavorCount,
+              againstCount,
+              abstainCount,
+              pendingCount
+            }}
+          />
+        </GovernancePreviewModal>
       )}
     </div>
   );
