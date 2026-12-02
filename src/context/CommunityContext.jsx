@@ -1,4 +1,5 @@
 import { periodCharges } from '../utils/expenseBilling';
+import { normalizeCommunityModules } from '../utils/communityModules';
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { initialCommunities, initialCompanySettings, initialCertificates, initialFaqs, initialChileanProviders, initialHistoricalExpenses } from '../data/initialData';
 import { 
@@ -523,7 +524,8 @@ export const CommunityProvider = ({ children }) => {
       documents: [],
       paymentReports: [],
       providers: initialChileanProviders || [],
-      historicalExpenses: []
+      historicalExpenses: [],
+      enabledModules: normalizeCommunityModules(newComm.enabledModules)
     };
 
     // Si se subió una planilla Excel/CSV en el asistente de alta, usar esas unidades; si no, generar unidades base según tipo
@@ -1286,6 +1288,211 @@ export const CommunityProvider = ({ children }) => {
     }));
   };
 
+  // Configurar mes cerrado por Administración Anterior que ARANPRO debe cobrar ahora
+  const setupInheritedActiveBilling = (communityId, payload = {}) => {
+    const {
+      month,
+      year,
+      dueDate,
+      reserveFundPercentage,
+      closedByAdminName = 'Administración Anterior',
+      handoverNote = '',
+      billingAction = 'prorated', // 'prorated' | 'equal' | 'keep_units'
+      replaceExisting = true,
+      expenses = []
+    } = payload;
+
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      const targetMonth = parseInt(month) || c.activePeriod?.month || 11;
+      const targetYear = parseInt(year) || c.activePeriod?.year || 2026;
+      const periodKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+      const nextReservePct = reserveFundPercentage !== undefined && !isNaN(parseFloat(reserveFundPercentage))
+        ? parseFloat(reserveFundPercentage)
+        : (c.reserveFundPercentage ?? 5);
+
+      const newExpenses = (expenses || []).map((exp, idx) => ({
+        id: `exp-prev-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        category: exp.category || 'Gastos Generales',
+        description: exp.description || 'Gasto cierre administración anterior',
+        provider: exp.provider || 'Según rendición traspaso',
+        providerRut: exp.providerRut || '',
+        documentType: exp.documentType || 'Respaldo Traspaso',
+        documentNumber: exp.documentNumber || 'S/N',
+        date: exp.date || `${periodKey}-25`,
+        amount: parseFloat(exp.amount) || 0,
+        fundSource: exp.fundSource || 'ordinario',
+        status: 'pagado',
+        paymentDate: `${periodKey}-25`,
+        paymentReference: 'CIERRE-ADMIN-ANTERIOR',
+        paymentMethod: 'transferencia',
+        approvedByCommittee: true,
+        approvedAt: `${periodKey}-28`,
+        approvedBy: `${closedByAdminName} (Cierre recibido en traspaso)`,
+        administrationType: 'previous',
+        administrationName: closedByAdminName,
+        receiptUrl: exp.receiptUrl || '',
+        receiptNotes: handoverNote || 'Gasto determinado y cerrado por administración saliente.'
+      }));
+
+      const mergedExpenses = replaceExisting ? newExpenses : [...newExpenses, ...(c.expenses || [])];
+
+      const draftComm = {
+        ...c,
+        reserveFundPercentage: nextReservePct,
+        expenses: mergedExpenses,
+        activePeriod: {
+          ...c.activePeriod,
+          month: targetMonth,
+          year: targetYear,
+          dueDate: dueDate || c.activePeriod?.dueDate,
+          status: billingAction === 'keep_units' ? 'EN PROCESO' : 'EMITIDO',
+          originType: 'previous_admin',
+          closedByAdminName,
+          handoverNote
+        }
+      };
+
+      if (billingAction === 'keep_units') {
+        return draftComm;
+      }
+
+      const { grandTotal, unitsCount } = calculateCommunityTotals(draftComm);
+      const updatedUnits = (draftComm.units || []).map(u => {
+        let charge = 0;
+        if (billingAction === 'equal' && unitsCount > 0) {
+          charge = Math.round(grandTotal / unitsCount);
+        } else if (u.sharePercentage && u.sharePercentage > 0) {
+          charge = Math.round(grandTotal * (u.sharePercentage / 100));
+        } else if (unitsCount > 0) {
+          charge = Math.round(grandTotal / unitsCount);
+        }
+        return {
+          ...u,
+          currentCharge: charge,
+          paidAmount: 0,
+          paid: false
+        };
+      });
+
+      const issuedComm = {
+        ...draftComm,
+        billingSplitMode: billingAction,
+        units: updatedUnits
+      };
+
+      void notificationService.notifyMonthlyBillingIssued({
+        community: issuedComm,
+        getUnitFinancials
+      });
+
+      return issuedComm;
+    }));
+  };
+
+  // Cargar múltiples meses históricos ya cerrados (traspaso 3+ meses o importación CSV) y dejarlos disponibles en Portal Residente
+  const saveHistoricalPeriodsTransfer = (communityId, periodsArray = []) => {
+    if (!Array.isArray(periodsArray) || periodsArray.length === 0) return;
+
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+
+      const incomingKeys = new Set(periodsArray.map(p => p.periodKey));
+      const preservedHistorical = (c.historicalExpenses || []).filter(e => !incomingKeys.has(e.period));
+      const preservedPeriodHistory = (c.periodHistory || []).filter(ph => {
+        const k = `${ph.year}-${String(ph.month).padStart(2, '0')}`;
+        return !incomingKeys.has(k);
+      });
+
+      const newHistoricalItems = [];
+      const newPeriodHistoryEntries = [];
+
+      periodsArray.forEach(p => {
+        const pMonth = parseInt(p.month) || 10;
+        const pYear = parseInt(p.year) || 2026;
+        const pKey = p.periodKey || `${pYear}-${String(pMonth).padStart(2, '0')}`;
+        const pLabel = p.periodLabel || pKey;
+        const isPrev = p.adminType !== 'current';
+        const adminName = p.adminName || (isPrev ? 'Administración Anterior' : (companySettings?.brandName || 'ARANPRO'));
+        const resPct = p.reserveFundPercentage !== undefined ? parseFloat(p.reserveFundPercentage) || 0 : (c.reserveFundPercentage ?? 5);
+
+        let ordinaryTotal = 0;
+        let reserveSpent = 0;
+
+        (p.expenses || []).forEach((exp, idx) => {
+          const amt = parseFloat(exp.amount) || 0;
+          const fSource = exp.fundSource || 'ordinario';
+          if (fSource === 'fondo_reserva') reserveSpent += amt;
+          else ordinaryTotal += amt;
+
+          newHistoricalItems.push({
+            id: `hexp-${pKey}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            period: pKey,
+            periodLabel: pLabel,
+            administrationType: isPrev ? 'previous' : 'current',
+            administrationName: adminName,
+            category: exp.category || 'Gastos Generales',
+            description: exp.description || 'Gasto histórico',
+            provider: exp.provider || 'Según rendición histórica',
+            providerRut: exp.providerRut || '',
+            documentType: exp.documentType || 'Respaldo Histórico',
+            documentNumber: exp.documentNumber || 'S/N',
+            date: exp.date || `${pKey}-20`,
+            amount: amt,
+            fundSource: fSource,
+            status: 'pagado',
+            paymentDate: `${pKey}-25`,
+            paymentReference: isPrev ? 'HIST-TRASPASO' : 'HIST-ARANPRO',
+            paymentMethod: 'transferencia',
+            approvedByCommittee: true,
+            approvedAt: `${pKey}-28`,
+            approvedBy: isPrev ? `${adminName} (Traspaso Histórico)` : 'Comité de Administración',
+            receiptUrl: exp.receiptUrl || '',
+            receiptNotes: p.notes || 'Período histórico consolidado.'
+          });
+        });
+
+        const reserveFundAmount = Math.round(ordinaryTotal * (resPct / 100));
+        const grandTotal = ordinaryTotal + reserveFundAmount;
+        const unitsCount = (c.units || []).length;
+
+        newPeriodHistoryEntries.push({
+          id: `hist-${pYear}-${pMonth}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          month: pMonth,
+          year: pYear,
+          closedAt: `${pKey}-28`,
+          originType: isPrev ? 'previous_admin' : 'current',
+          closedByAdminName: adminName,
+          handoverNote: p.notes || '',
+          reserveFundPercentage: resPct,
+          totalExpenses: ordinaryTotal,
+          reserveFundExpenses: reserveSpent,
+          reserveFundAmount,
+          grandTotal,
+          totalCollected: p.totalCollected !== null && p.totalCollected !== undefined ? p.totalCollected : grandTotal,
+          unitsPaidCount: unitsCount,
+          unitsCount,
+          expenseChecks: {
+            totalExpensesCount: (p.expenses || []).length,
+            backedCount: (p.expenses || []).filter(e => e.receiptUrl).length,
+            approvedCount: (p.expenses || []).length
+          }
+        });
+      });
+
+      const mergedPeriodHistory = [...newPeriodHistoryEntries, ...preservedPeriodHistory].sort((a, b) => {
+        if (b.year !== a.year) return b.year - a.year;
+        return b.month - a.month;
+      });
+
+      return {
+        ...c,
+        historicalExpenses: [...newHistoricalItems, ...preservedHistorical],
+        periodHistory: mergedPeriodHistory
+      };
+    }));
+  };
+
   // --- Cálculo y Emisión de Gasto Común ---
   const calculateCommunityTotals = (community) => {
     if (!community) return {
@@ -1427,6 +1634,9 @@ export const CommunityProvider = ({ children }) => {
       const currentMonth = c.activePeriod?.month || 11;
       const currentYear = c.activePeriod?.year || 2026;
 
+      const isPrevAdminActive = c.activePeriod?.originType === 'previous_admin';
+      const prevAdminLabel = c.activePeriod?.closedByAdminName || 'Administración Anterior';
+
       const expensesAtClose = c.expenses || [];
       const archiveEntry = {
         expenseChecks: {
@@ -1440,6 +1650,9 @@ export const CommunityProvider = ({ children }) => {
         month: currentMonth,
         year: currentYear,
         closedAt: new Date().toISOString().split('T')[0],
+        originType: isPrevAdminActive ? 'previous_admin' : 'current',
+        closedByAdminName: isPrevAdminActive ? prevAdminLabel : (companySettings?.brandName || 'ARANPRO'),
+        handoverNote: c.activePeriod?.handoverNote || '',
         billingSplitMode: c.billingSplitMode,
         allocationRows: (c.units || []).map(u => {
           const f = getUnitFinancials(u);
@@ -1500,8 +1713,10 @@ export const CommunityProvider = ({ children }) => {
         id: exp.id?.startsWith('hexp-') ? exp.id : `hexp-${exp.id || Date.now()}`,
         period: periodKey,
         periodLabel: periodName,
-        administrationType: 'current',
-        administrationName: `${companySettings?.brandName || 'ARANPRO'} (Administración Actual)`
+        administrationType: isPrevAdminActive || exp.administrationType === 'previous' ? 'previous' : 'current',
+        administrationName: isPrevAdminActive
+          ? `${prevAdminLabel} (Recaudado por ${companySettings?.brandName || 'ARANPRO'})`
+          : (exp.administrationName || `${companySettings?.brandName || 'ARANPRO'} (Administración Actual)`)
       }));
 
       const nextHistoricalExpenses = [...archivedExpenses, ...(c.historicalExpenses || [])];
@@ -2578,6 +2793,8 @@ export const CommunityProvider = ({ children }) => {
       addHistoricalExpense,
       addHistoricalBatch,
       deleteHistoricalExpense,
+      setupInheritedActiveBilling,
+      saveHistoricalPeriodsTransfer,
       calculateCommunityTotals,
       issueMonthlyBilling,
       closeAndArchivePeriod,

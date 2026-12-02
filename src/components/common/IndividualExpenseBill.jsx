@@ -108,6 +108,8 @@ export function IndividualExpenseBillSheet({ community, unit, fin, totals, compa
   const balanceLabel = fin.favorBalance > 0 ? 'Saldo a favor' : 'Saldo a pagar';
   const balance = fin.favorBalance || fin.pendingDebt;
   const bankEmail = bank.email || community.email || '';
+  const isPreviousAdminOrigin = period.originType === 'previous_admin';
+  const prevAdminName = period.closedByAdminName || 'la Administración Anterior';
 
   return (
     <main className="sheet">
@@ -127,7 +129,10 @@ export function IndividualExpenseBillSheet({ community, unit, fin, totals, compa
 
         <div className="header-title">
           <h1>Colilla de gasto común</h1>
-          <span className="period-pill">Período de cobro · {periodLabel || 'Sin informar'}</span>
+          <span className="period-pill">
+            Período de cobro · {periodLabel || 'Sin informar'}
+            {isPreviousAdminOrigin ? ' · Cierre Admin. Anterior' : ''}
+          </span>
         </div>
 
         <div className="ap-wrap">
@@ -176,6 +181,15 @@ export function IndividualExpenseBillSheet({ community, unit, fin, totals, compa
           </b>
         </div>
       </div>
+
+      {isPreviousAdminOrigin && (
+        <div className="handover-origin-notice">
+          <b>Constancia de Traspaso (Art. 21° Ley N° 21.442):</b> Los gastos comunes de{' '}
+          <b>{periodLabel}</b> fueron determinados y cerrados por <b>{prevAdminName}</b>. Su
+          recaudación en la cuenta bancaria de la comunidad es gestionada por{' '}
+          <b>ARANPRO Gestión Integral</b> conforme al Acta de Traspaso.
+        </div>
+      )}
 
       <section>
         <div className="row cap">

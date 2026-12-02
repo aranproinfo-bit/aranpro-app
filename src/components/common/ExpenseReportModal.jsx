@@ -65,6 +65,13 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
   const paid = total(expenses, (e) => paidToSupplier(e, cutoff));
   const url = DOMAIN_CONFIG.getResidentLoginUrl(demo ? '' : community.slug);
   const cleanUrlText = url.replace(/^https?:\/\//, '').split('?')[0];
+  const isPreviousAdminOrigin =
+    period.originType === 'previous_admin' ||
+    (expenses.length > 0 && expenses.every((e) => e.administrationType === 'previous'));
+  const prevAdminName =
+    period.closedByAdminName ||
+    expenses[0]?.administrationName ||
+    'la Administración Anterior';
 
   function state(e) {
     const payment = paidToSupplier(e, cutoff);
@@ -130,6 +137,16 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
           <strong>{money(base + contribution)}</strong>
         </div>
       </div>
+
+      {isPreviousAdminOrigin && (
+        <div className="handover-origin-notice">
+          <b>Constancia de Origen de los Gastos (Art. 21° Ley N° 21.442):</b> Los gastos del
+          período <b>{label}</b> detallados en esta rendición fueron determinados y cerrados por{' '}
+          <b>{prevAdminName}</b>.{' '}
+          {period.handoverNote ||
+            'Información transcrita desde la carpeta de traspaso; recaudación gestionada por ARANPRO.'}
+        </div>
+      )}
 
       <section>
         <div className="row cap">
@@ -359,6 +376,7 @@ export const ExpenseReportModal = ({ isOpen, onClose, community }) => {
       'Método',
       'Respaldo',
       'Origen',
+      'Administración responsable',
       'Visado comité',
       'Recurrente',
       'Cuota',
@@ -383,6 +401,7 @@ export const ExpenseReportModal = ({ isOpen, onClose, community }) => {
         e.paymentMethod,
         proof(e),
         e.fundSource,
+        e.administrationName || (period.originType === 'previous_admin' ? period.closedByAdminName : 'ARANPRO'),
         e.approvedByCommittee ? 'Sí' : 'No',
         e.isRecurring ? 'Sí' : 'No',
         charge ? charge.index + '/' + charge.count : '',

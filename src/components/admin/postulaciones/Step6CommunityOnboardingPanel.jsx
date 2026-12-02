@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useCommunity } from '../../../context/CommunityContext';
 import { formatCLP } from '../../../utils/formatters';
+import { CommunityModulesPicker, DEFAULT_COMMUNITY_MODULES } from '../../../utils/communityModules';
 
 const WIZARD_STAGES = [
   { id: 1, short: '1. Origen & CRM', title: 'Modalidad de Recepción & Vínculo CRM', icon: Layers },
@@ -175,7 +176,8 @@ export const Step6CommunityOnboardingPanel = ({
     committeeTreasurer: '',
     committeeSecretary: '',
     committeeEmail: proposalConfig?.targetEmail?.trim() || '',
-    committeePhone: ''
+    committeePhone: '',
+    enabledModules: { ...DEFAULT_COMMUNITY_MODULES }
   }));
 
   // Etapa 3: Cuadratura Financiera de Apertura (Corte Día 1)
@@ -524,6 +526,7 @@ export const Step6CommunityOnboardingPanel = ({
       reserveFundPercentage: Number(form.reserveFundPercentage) || 5,
       initialBankBalance: reconciliation.realAvailable,
       accumulatedReserveFund: Number(finance.reserveFundDeclared) || 0,
+      enabledModules: form.enabledModules,
       bankInfo: {
         bank: finance.bank || 'Banco Estado',
         accountType: finance.accountType || 'Cuenta Corriente',
@@ -956,6 +959,17 @@ export const Step6CommunityOnboardingPanel = ({
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-900">
                     Datos Legales, Operativos y Honorarios
                   </h4>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#0F3D2E] block">
+                    Módulos que utilizará esta Comunidad (Puedes cambiarlos después en Ajustes)
+                  </span>
+                  <CommunityModulesPicker
+                    compact
+                    value={form.enabledModules}
+                    onChange={(nextMods) => setForm({ ...form, enabledModules: nextMods })}
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">

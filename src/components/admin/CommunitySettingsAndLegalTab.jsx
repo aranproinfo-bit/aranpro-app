@@ -1,6 +1,7 @@
 import CommunityLogoField from './CommunityLogoField';
 import React, { useState, useEffect } from 'react';
 import { useCommunity } from '../../context/CommunityContext';
+import { CommunityModulesPicker, normalizeCommunityModules } from '../../utils/communityModules';
 import {
   Building2, ShieldCheck, Check, Plus, Trash2, Users, BookOpen,
   Landmark, Wrench, ChevronDown, ChevronUp, Scale, Lock, Sparkles,
@@ -62,7 +63,8 @@ export const CommunitySettingsAndLegalTab = ({
     internalRegulationFolio: '',
     insuranceCompany: 'BCI Seguros',
     insurancePolicyNumber: '',
-    insuranceExpiryDate: '2027-03-31'
+    insuranceExpiryDate: '2027-03-31',
+    enabledModules: normalizeCommunityModules(null)
   });
 
   // Integrantes del Comité de Administración (Art. 17° Ley 21.442)
@@ -131,7 +133,8 @@ export const CommunitySettingsAndLegalTab = ({
       internalRegulationFolio: currentCommunity.internalRegulationFolio || 'CBR-LS-2023-4410',
       insuranceCompany: currentCommunity.insuranceCompany || 'BCI Seguros Generales',
       insurancePolicyNumber: currentCommunity.insurancePolicyNumber || 'POL-INC-2026-8891',
-      insuranceExpiryDate: currentCommunity.insuranceExpiryDate || '2027-03-31'
+      insuranceExpiryDate: currentCommunity.insuranceExpiryDate || '2027-03-31',
+      enabledModules: normalizeCommunityModules(currentCommunity.enabledModules)
     });
 
     // Cargar integrantes del comité desde committeeMembers o desde las unidades marcadas con isCommittee
@@ -198,6 +201,7 @@ export const CommunitySettingsAndLegalTab = ({
         hasPerimeterCctv: Boolean(commForm.hasPerimeterCctv),
         directStaffCount: Number(commForm.directStaffCount) || 0
       },
+      enabledModules: normalizeCommunityModules(commForm.enabledModules),
       committeeMembers
     });
 
@@ -358,6 +362,33 @@ export const CommunitySettingsAndLegalTab = ({
       {/* ==================== PESTAÑA 1: FICHA, HABILITACIÓN Y COMITÉ DEL CONDOMINIO ==================== */}
       {currentTab === 'condominio' && (
         <form onSubmit={handleSaveCommunitySettings} className="space-y-6">
+          {/* BLOQUE 0: MÓDULOS HABILITADOS PARA ESTA COMUNIDAD (APLICACIÓN INMEDIATA) */}
+          <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 uppercase">
+                  Módulos Habilitados en {currentCommunity?.name || 'esta Comunidad'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Oculta los módulos que esta comunidad no utilice (por ejemplo, <strong>RR.HH. & Remuneraciones</strong> si no tiene personal contratado) y vuelve a habilitarlos cuando los necesiten sin perder ningún dato.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#F5F4EF] text-[#0F3D2E] border border-[#D4B895]">
+                Cambio instantáneo en menú lateral
+              </span>
+            </div>
+
+            <CommunityModulesPicker
+              value={commForm.enabledModules}
+              onChange={(nextModules) => {
+                setCommForm((prev) => ({ ...prev, enabledModules: nextModules }));
+                if (currentCommunity?.id) {
+                  updateCommunity(currentCommunity.id, { enabledModules: nextModules });
+                }
+              }}
+            />
+          </div>
+
           {/* BLOQUE A: IDENTIFICACIÓN LEGAL, ANTIGÜEDAD Y UBICACIÓN DEL CONDOMINIO */}
           <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">

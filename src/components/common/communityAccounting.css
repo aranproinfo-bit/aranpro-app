@@ -347,6 +347,21 @@ table small {
   margin: 0.5mm 0 0;
 }
 
+.handover-origin-notice {
+  margin-top: 1.8mm;
+  padding: 1.4mm 2.8mm;
+  border-left: 2.5px solid #b45309;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 8.1pt;
+  line-height: 1.28;
+  break-inside: avoid;
+}
+
+.handover-origin-notice b {
+  color: #92400e;
+}
+
 /* Cierre unificado en 2 columnas: QR/Portal a la izquierda | Sello Ley 21.442 + Firma a la derecha */
 .closing-band {
   margin-top: auto;

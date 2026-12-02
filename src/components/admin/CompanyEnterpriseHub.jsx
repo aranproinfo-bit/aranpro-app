@@ -12,6 +12,7 @@ import { HelpHeaderButtons, ContextualHelpAssistant } from '../common/Contextual
 import { PlatformOnboardingTour, ONBOARDING_STORAGE_KEY } from '../common/PlatformOnboardingTour';
 import { CloudSyncButton } from '../common/CloudSyncButton';
 import { NotificationCenterBell } from '../common/NotificationCenterBell';
+import { CommunityModulesPicker, DEFAULT_COMMUNITY_MODULES } from '../../utils/communityModules';
 import {
   Building2, Briefcase, Users, Award, ShieldCheck, ArrowRight, Plus,
   TrendingUp, Target, GraduationCap, Handshake, Wrench, FileText,
@@ -271,7 +272,8 @@ export const CompanyEnterpriseHub = ({
     address: '',
     city: 'La Serena / Coquimbo',
     totalUnits: 24,
-    reserveFundPercentage: 5
+    reserveFundPercentage: 5,
+    enabledModules: { ...DEFAULT_COMMUNITY_MODULES }
   });
 
   // Cálculos ejecutivos de cartera (descontando comunidades ya entregadas en archivo histórico)
@@ -356,6 +358,7 @@ export const CompanyEnterpriseHub = ({
       city: newCommData.city,
       totalUnits: Number(newCommData.totalUnits) || 16,
       reserveFundPercentage: Number(newCommData.reserveFundPercentage) || 5,
+      enabledModules: newCommData.enabledModules,
       bankInfo: {
         bank: 'Banco Estado',
         accountType: 'Cuenta Corriente',
@@ -1443,8 +1446,8 @@ export const CompanyEnterpriseHub = ({
 
       {/* MODAL PARA HABILITAR NUEVA COMUNIDAD */}
       {showNewCommunityModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-[10px] font-bold uppercase text-[#0F3D2E] block">
@@ -1528,6 +1531,15 @@ export const CompanyEnterpriseHub = ({
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold"
                   />
                 </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <label className="block font-bold text-slate-800">Módulos que llevará esta Comunidad</label>
+                <CommunityModulesPicker
+                  compact
+                  value={newCommData.enabledModules}
+                  onChange={(nextMods) => setNewCommData({ ...newCommData, enabledModules: nextMods })}
+                />
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">

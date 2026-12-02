@@ -28,6 +28,8 @@ import { PlatformOnboardingTour, ONBOARDING_STORAGE_KEY } from '../common/Platfo
 import { CloudSyncButton } from '../common/CloudSyncButton';
 import { NotificationCenterBell } from '../common/NotificationCenterBell';
 import { ExpenseReportModal } from '../common/ExpenseReportModal';
+import { HistoricalBillingTransferModal } from './HistoricalBillingTransferModal';
+import { CommunityModulesPicker, DEFAULT_COMMUNITY_MODULES, isCommunityModuleEnabled } from '../../utils/communityModules';
 import { UnitAccountStatementView } from './UnitAccountStatementView';
 import { EmailDispatchTrackingModule } from './EmailDispatchTrackingModule';
 import { PwaInstallButton } from '../layout/PwaPrompt';
@@ -140,6 +142,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     deleteExpense, duplicateRecurringExpenses,
     addProvider, updateProvider, deleteProvider,
     addHistoricalExpense, addHistoricalBatch, deleteHistoricalExpense,
+    setupInheritedActiveBilling, saveHistoricalPeriodsTransfer,
     calculateCommunityTotals, 
     issueMonthlyBilling, closeAndArchivePeriod, approvePayment,
     addAnnouncement, deleteAnnouncement, addDocument, deleteDocument,
@@ -370,7 +373,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     accountType: 'Cuenta Corriente',
     accountNumber: '',
     rut: '',
-    email: ''
+    email: '',
+    enabledModules: { ...DEFAULT_COMMUNITY_MODULES }
   });
 
   const [newUnitForm, setNewUnitForm] = useState({
@@ -559,6 +563,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [historicalPeriodFilter, setHistoricalPeriodFilter] = useState('ALL');
   const [historicalSearchQuery, setHistoricalSearchQuery] = useState('');
   const [showOnboardingHistoricalModal, setShowOnboardingHistoricalModal] = useState(false);
+  const [transferModalMode, setTransferModalMode] = useState(null); // null | 'cobro_traspaso' | 'historico_multimes'
   const [showSingleHistoricalModal, setShowSingleHistoricalModal] = useState(false);
   const [selectedHistoricalPeriod, setSelectedHistoricalPeriod] = useState(null);
 
@@ -803,8 +808,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     const timeDiff = targetDate.getTime() - today.getTime();
     const daysRemaining = Math.ceil(timeDiff / (1000 * 60 * 60 * 24));
     
-    // 1. Respaldos Digitales Tributarios (Facturas / Boletas)
-    const unbackedExpenses = expenses.filter(e => !e.receiptUrl);
+    // 1. Respaldos Digitales Tributarios (los gastos cerrados por administración anterior no bloquean la recaudación de traspaso)
+    const unbackedExpenses = expenses.filter(e => !e.receiptUrl && e.administrationType !== 'previous');
     const hasUnbacked = unbackedExpenses.length > 0;
     const backedCount = expenses.length - unbackedExpenses.length;
 
@@ -1365,6 +1370,30 @@ _Administración ARANPRO_`;
 
   const communityForRendition = useMemo(() => {
     if (!currentCommunity) return null;
+    if (activeTab === 'gastos' && expensesSubTab === 'historico' && selectedHistoricalPeriod) {
+      const [yStr, mStr] = selectedHistoricalPeriod.split('-');
+      const hYear = parseInt(yStr, 10);
+      const hMonth = parseInt(mStr, 10);
+      const periodExpenses = (currentCommunity.historicalExpenses || []).filter(e => e.period === selectedHistoricalPeriod);
+      const matchingHistory = (currentCommunity.periodHistory || []).find(p => p.year === hYear && p.month === hMonth);
+      const isPrev = matchingHistory?.originType === 'previous_admin' || (periodExpenses.length > 0 && periodExpenses.every(e => e.administrationType === 'previous'));
+      const prevAdminName = matchingHistory?.closedByAdminName || periodExpenses[0]?.administrationName || 'Administración Anterior';
+      return {
+        ...currentCommunity,
+        activePeriod: {
+          month: hMonth,
+          year: hYear,
+          dueDate: matchingHistory?.closedAt || `${selectedHistoricalPeriod}-28`,
+          status: 'CERRADO (HISTÓRICO)',
+          originType: isPrev ? 'previous_admin' : 'current',
+          closedByAdminName: prevAdminName,
+          handoverNote: matchingHistory?.handoverNote || periodExpenses[0]?.receiptNotes || ''
+        },
+        reserveFundPercentage: matchingHistory?.reserveFundPercentage ?? currentCommunity.reserveFundPercentage,
+        reportClosedAt: matchingHistory?.closedAt || `${selectedHistoricalPeriod}-28`,
+        expenses: periodExpenses
+      };
+    }
     if (!selectedHistoricalPeriodData) return currentCommunity;
     const histKey = `${selectedHistoricalPeriodData.year}-${String(selectedHistoricalPeriodData.month).padStart(2, '0')}`;
     const periodExpenses = (currentCommunity.historicalExpenses || []).filter(e => e.period === histKey);
@@ -1374,13 +1403,58 @@ _Administración ARANPRO_`;
         month: selectedHistoricalPeriodData.month,
         year: selectedHistoricalPeriodData.year,
         dueDate: selectedHistoricalPeriodData.closedAt,
-        status: 'CERRADO (HISTÓRICO)'
+        status: 'CERRADO (HISTÓRICO)',
+        originType: selectedHistoricalPeriodData.originType,
+        closedByAdminName: selectedHistoricalPeriodData.closedByAdminName,
+        handoverNote: selectedHistoricalPeriodData.handoverNote
       },
       reserveFundPercentage: selectedHistoricalPeriodData.reserveFundPercentage ?? (selectedHistoricalPeriodData.totalExpenses ? 100 * selectedHistoricalPeriodData.reserveFundAmount / selectedHistoricalPeriodData.totalExpenses : currentCommunity.reserveFundPercentage),
       reportClosedAt: selectedHistoricalPeriodData.closedAt,
       expenses: periodExpenses
     };
-  }, [currentCommunity, selectedHistoricalPeriodData]);
+  }, [currentCommunity, selectedHistoricalPeriodData, activeTab, expensesSubTab, selectedHistoricalPeriod]);
+
+  const handleExportHistoricalCsv = () => {
+    if (!currentCommunity) return;
+    const hist = currentCommunity.historicalExpenses || [];
+    const activePrev = currentCommunity.activePeriod?.originType === 'previous_admin'
+      ? (currentCommunity.expenses || []).map(e => ({
+          ...e,
+          period: `${currentCommunity.activePeriod.year}-${String(currentCommunity.activePeriod.month).padStart(2, '0')}`,
+          administrationType: 'previous',
+          administrationName: currentCommunity.activePeriod.closedByAdminName || 'Administración Anterior'
+        }))
+      : [];
+    const allRows = [...activePrev, ...hist];
+    if (allRows.length === 0) {
+      window.alert('Aún no hay gastos históricos registrados para exportar en esta comunidad.');
+      return;
+    }
+    const header = ['Periodo', 'Administracion', 'Nombre_Administracion', 'Categoria', 'Glosa', 'Proveedor', 'Folio', 'Monto_CLP', 'Fondo'];
+    const csvLines = [
+      header.join(';'),
+      ...allRows.map(r => [
+        r.period || '',
+        r.administrationType === 'previous' ? 'Anterior' : 'Actual',
+        `"${String(r.administrationName || '').replace(/"/g, '""')}"`,
+        `"${String(r.category || '').replace(/"/g, '""')}"`,
+        `"${String(r.description || '').replace(/"/g, '""')}"`,
+        `"${String(r.provider || '').replace(/"/g, '""')}"`,
+        `"${String(r.documentNumber || '').replace(/"/g, '""')}"`,
+        Math.round(Number(r.amount) || 0),
+        r.fundSource || 'ordinario'
+      ].join(';'))
+    ];
+    const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Historial_Gastos_${currentCommunity.slug || 'comunidad'}_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   // Generar e imprimir Planilla General de Emisión y Prorrateo de Gastos Comunes (Ley N° 21.442)
   const handlePrintEmissionSheet = () => {
@@ -1753,6 +1827,7 @@ _Administración ARANPRO_`;
       reserveFundPercentage: newCommForm.reserveFundPercentage,
       initialBankBalance: newCommForm.initialBankBalance,
       accumulatedReserveFund: newCommForm.accumulatedReserveFund,
+      enabledModules: newCommForm.enabledModules,
       customUnits: wizardParsedUnits.length > 0 ? wizardParsedUnits : null,
       bankInfo: {
         bank: newCommForm.bankName,
@@ -2614,7 +2689,20 @@ _Administración ARANPRO_`;
     { id: 'certificados', label: 'Certificados', shortLabel: 'Certificados', icon: ShieldCheck, badge: pendingCertificatesCount > 0 ? `${pendingCertificatesCount} pend.` : certificates.length, alertBadge: pendingCertificatesCount > 0 },
     { id: 'traspaso', label: 'Rendición & Traspaso', shortLabel: 'Traspaso', icon: Briefcase, badge: 'Ley 21.442' },
     { id: 'ajustes', label: 'Ajustes Comunidad & App', shortLabel: 'Ajustes', icon: Settings, badge: null }
-  ];
+  ].filter((tab) => isCommunityModuleEnabled(currentCommunity, tab.id));
+
+  useEffect(() => {
+    if (currentCommunity && !isCommunityModuleEnabled(currentCommunity, activeTab)) {
+      setActiveTab('resumen');
+    }
+    if (currentCommunity && activeTab === 'gastos') {
+      if (expensesSubTab === 'mantenciones' && !isCommunityModuleEnabled(currentCommunity, 'mantenciones')) {
+        setExpensesSubTab('gastos');
+      } else if (expensesSubTab === 'cuotas_recuperacion' && !isCommunityModuleEnabled(currentCommunity, 'obras_mayores')) {
+        setExpensesSubTab('gastos');
+      }
+    }
+  }, [currentCommunity, activeTab, expensesSubTab]);
 
   const openEditCommunityModal = () => {
     if (!currentCommunity) return;
@@ -3008,6 +3096,7 @@ _Administración ARANPRO_`;
                     </span>
                   </button>
 
+                  {isCommunityModuleEnabled(currentCommunity, 'mantenciones') && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -3034,7 +3123,9 @@ _Administración ARANPRO_`;
                       {currentCommunity?.preventiveMaintenances?.length || 5}
                     </span>
                   </button>
+                  )}
 
+                  {isCommunityModuleEnabled(currentCommunity, 'obras_mayores') && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -3061,6 +3152,7 @@ _Administración ARANPRO_`;
                       Cuotas
                     </span>
                   </button>
+                  )}
                 </div>
               )}
 
@@ -6290,8 +6382,16 @@ _Administración ARANPRO_`;
 
             const hasCurrent = matchingExpenses.some(e => e.administrationType === 'current');
             const hasPrevious = matchingExpenses.some(e => e.administrationType === 'previous');
-            const adminType = hasCurrent ? 'current' : hasPrevious ? 'previous' : (m >= 10 ? 'current' : 'previous');
-            const adminName = matchingExpenses[0]?.administrationName || (adminType === 'current' ? 'Aranpro SpA (Administración Actual)' : 'Administración Anterior (Traspaso)');
+            const adminType = matchingHistory?.originType === 'previous_admin'
+              ? 'previous'
+              : matchingHistory?.originType === 'current'
+                ? 'current'
+                : hasCurrent
+                  ? 'current'
+                  : hasPrevious
+                    ? 'previous'
+                    : (m >= 10 ? 'current' : 'previous');
+            const adminName = matchingHistory?.closedByAdminName || matchingExpenses[0]?.administrationName || (adminType === 'current' ? 'Aranpro SpA (Administración Actual)' : 'Administración Anterior (Traspaso)');
 
             const totalExpenses = matchingExpenses.length > 0
               ? matchingExpenses.reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0)
@@ -6552,14 +6652,25 @@ _Administración ARANPRO_`;
                 {/* Acciones contextuales de trabajo a la derecha */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
                   {expensesSubTab === 'gastos' ? (
-                    <button
-                      type="button"
-                      onClick={openNewExpenseModal}
-                      className="px-3.5 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4 mr-1.5 text-[#D4B895]" />
-                      Registrar Gasto con Respaldo
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setTransferModalMode('cobro_traspaso')}
+                        className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                        title="Cargar mes ya cerrado por la administración anterior que debes cobrar ahora dejando constancia legal"
+                      >
+                        <Archive className="w-3.5 h-3.5 mr-1.5 text-amber-700" />
+                        Mes de Traspaso (Admin. Anterior)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openNewExpenseModal}
+                        className="px-3.5 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4 mr-1.5 text-[#D4B895]" />
+                        Registrar Gasto con Respaldo
+                      </button>
+                    </>
                   ) : expensesSubTab === 'proveedores' ? (
                     <button
                       type="button"
@@ -6573,12 +6684,21 @@ _Administración ARANPRO_`;
                     <>
                       <button
                         type="button"
-                        onClick={() => setShowOnboardingHistoricalModal(true)}
+                        onClick={handleExportHistoricalCsv}
+                        className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#e8e3d6] text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                        title="Exportar todo el historial de gastos de la comunidad en formato CSV compatible con Excel"
+                      >
+                        <Download className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                        Exportar Historial CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTransferModalMode('historico_multimes')}
                         className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
-                        title="Asistente para cargar 3 meses de histórico de la administración anterior al recibir un condominio"
+                        title="Cargar 3 o más meses históricos (Octubre, Noviembre, Diciembre, etc.) o importar archivo CSV"
                       >
                         <Sparkles className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
-                        + Cargar Traspaso (3 Meses)
+                        + Cargar Traspaso (3+ Meses) / CSV
                       </button>
                       <button
                         type="button"
@@ -6650,6 +6770,38 @@ _Administración ARANPRO_`;
 
               {expensesSubTab === 'gastos' ? (
                 <>
+                  {/* BANNER DE PERÍODO HEREDADO DE ADMINISTRACIÓN ANTERIOR EN COBRO */}
+                  {currentCommunity.activePeriod?.originType === 'previous_admin' && (
+                    <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                      <div className="text-xs leading-relaxed">
+                        <div className="font-black uppercase tracking-wider text-amber-900">
+                          Constancia Activa: Período {currentCommunity.activePeriod.month}/{currentCommunity.activePeriod.year} Cerrado por {currentCommunity.activePeriod.closedByAdminName || 'Administración Anterior'}
+                        </div>
+                        <p className="text-amber-900/90 mt-0.5">
+                          {currentCommunity.activePeriod.handoverNote || 'Gastos determinados por la administración anterior y puestos en recaudación por ARANPRO.'} Esta glosa aparece impresa en todas las Colillas, Rendición PDF y Portal de Vecinos.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setTransferModalMode('cobro_traspaso')}
+                          className="px-3 py-1.5 rounded-xl bg-amber-900 hover:bg-amber-950 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Editar Traspaso
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateCommunity(currentCommunity.id, {
+                            activePeriod: { ...currentCommunity.activePeriod, originType: 'current', closedByAdminName: '', handoverNote: '' }
+                          })}
+                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold cursor-pointer"
+                        >
+                          Cambiar a Gestión ARANPRO
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* MINI-BANNER AUDITORÍA PRE-CIERRE & CUENTA REGRESIVA */}
                   {preClosingAudit && (
                     <div className={`p-4 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs ${
@@ -7620,22 +7772,30 @@ _Administración ARANPRO_`;
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => setShowOnboardingHistoricalModal(true)}
-                        className="px-4 py-2 bg-[#D4B895] hover:bg-[#c2a37e] text-[#0A291F] font-black text-xs rounded-xl shadow-md transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap"
+                        onClick={() => setTransferModalMode('cobro_traspaso')}
+                        className="px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold text-xs rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Asistente de Traspaso (3 Meses)</span>
+                        <Archive className="w-3.5 h-3.5 text-[#D4B895]" />
+                        <span>Mes a Cobrar (Admin. Anterior)</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => setShowSingleHistoricalModal(true)}
+                        onClick={() => setTransferModalMode('historico_multimes')}
+                        className="px-4 py-2 bg-[#D4B895] hover:bg-[#c2a37e] text-[#0A291F] font-black text-xs rounded-xl shadow-md transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Subir 3+ Meses Históricos / CSV</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportHistoricalCsv}
                         className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-xs rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <Plus className="w-3.5 h-3.5 text-[#D4B895]" />
-                        <span>+ Gasto Individual</span>
+                        <Download className="w-3.5 h-3.5 text-[#D4B895]" />
+                        <span>Exportar CSV</span>
                       </button>
                     </div>
                   </div>
@@ -7715,11 +7875,11 @@ _Administración ARANPRO_`;
                         <p className="font-semibold text-slate-600">No hay períodos que coincidan con la búsqueda</p>
                         <button
                           type="button"
-                          onClick={() => setShowOnboardingHistoricalModal(true)}
+                          onClick={() => setTransferModalMode('historico_multimes')}
                           className="mt-3 inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#0F3D2E] text-white rounded-xl text-xs font-bold shadow-xs hover:bg-[#0A291F] transition-colors cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5 text-[#D4B895]" />
-                          <span>Cargar 3 Meses de Traspaso</span>
+                          <span>Cargar 3+ Meses de Traspaso / CSV</span>
                         </button>
                       </div>
                     ) : (
@@ -10076,6 +10236,25 @@ _Administración ARANPRO_`;
         {/* TAB 4: CIERRE Y COBRO DEL MES */}
         {activeTab === 'emision' && currentCommunity && metrics && (
           <div className="w-full space-y-4 animate-fade-in">
+            {currentCommunity.activePeriod?.originType === 'previous_admin' && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div className="text-xs leading-relaxed">
+                  <span className="font-black uppercase tracking-wider text-amber-900 block">
+                    Período de Traspaso en Recaudación ({currentCommunity.activePeriod.month}/{currentCommunity.activePeriod.year}) — Cerrado por {currentCommunity.activePeriod.closedByAdminName || 'Administración Anterior'}
+                  </span>
+                  <span>
+                    Las colillas individuales y la rendición general dejan constancia expresa de que estos gastos fueron determinados por la administración anterior y que ARANPRO gestiona su recaudación. Al archivar el período para pasar al mes siguiente, la constancia queda preservada en el histórico y el nuevo mes inicia bajo gestión propia ARANPRO.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTransferModalMode('cobro_traspaso')}
+                  className="px-3.5 py-2 rounded-xl bg-amber-900 hover:bg-amber-950 text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  Revisar Gastos de Traspaso
+                </button>
+              </div>
+            )}
 
             {/* CABECERA CON RELOJ CALENDARIO (COUNTDOWN TIMER) & ESTADO DEL PERÍODO */}
             <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
@@ -11504,6 +11683,18 @@ _Administración ARANPRO_`;
                     </p>
                   </div>
 
+                  {/* Selección de Módulos Operativos de la Comunidad */}
+                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
+                    <span className="block text-xs font-black text-slate-900">
+                      Módulos que llevará esta Comunidad (puedes cambiarlos después en Ajustes)
+                    </span>
+                    <CommunityModulesPicker
+                      compact
+                      value={newCommForm.enabledModules}
+                      onChange={(nextMods) => setNewCommForm({ ...newCommForm, enabledModules: nextMods })}
+                    />
+                  </div>
+
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       RUT de la Comunidad (Persona Jurídica Condominio)
@@ -12876,194 +13067,26 @@ _Administración ARANPRO_`;
         </div>
       )}
 
-      {/* MODAL ASISTENTE DE TRASPASO DE ADMINISTRACIÓN (CARGA DE HISTÓRICO 3 MESES) */}
-      {showOnboardingHistoricalModal && currentCommunity && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full border border-slate-100 overflow-hidden my-6 flex flex-col max-h-[92vh]">
-            <div className="p-5 bg-gradient-to-r from-[#0F3D2E] to-[#14533C] text-white flex items-center justify-between shadow-md shrink-0">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-[#D4B895]">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                    Asistente de Traspaso: Histórico de 3 Meses
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#D4B895] text-[#0A291F]">
-                      Ley 21.442
-                    </span>
-                  </h3>
-                  <p className="text-xs text-white/70">
-                    Registra los 3 meses anteriores al recibir un condominio nuevo para diferenciar gestiones y comparar gastos
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowOnboardingHistoricalModal(false)}
-                className="text-white/70 hover:text-white p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveOnboarding} className="p-6 overflow-y-auto space-y-6 text-xs text-slate-600">
-              <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl space-y-2">
-                <label className="block font-bold text-amber-950 text-xs">
-                  Nombre de la Administración Anterior / Gestión Previa *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Administración Valdés & Asociados (Gestión Anterior)"
-                  value={onboardingForm.previousAdminName}
-                  onChange={(e) => setOnboardingForm({ ...onboardingForm, previousAdminName: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white font-bold text-xs text-slate-800"
-                />
-                <p className="text-[11px] text-amber-800">
-                  Todos los registros creados con este asistente quedarán etiquetados como <strong>Administración Anterior</strong> para contrastar la gestión previa vs tu administración.
-                </p>
-              </div>
-
-              <div className="space-y-4">
-                <h4 className="text-xs font-black uppercase tracking-wider text-[#0F3D2E] flex items-center gap-1.5 pb-2 border-b border-slate-200">
-                  <Calendar className="w-4 h-4 text-[#D4B895]" />
-                  Gastos Clave de los 3 Meses Previos al Traspaso
-                </h4>
-
-                {onboardingForm.months.map((m, idx) => (
-                  <div key={m.period} className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                      <div className="flex items-center space-x-2">
-                        <span className="w-6 h-6 rounded-full bg-[#0F3D2E] text-white flex items-center justify-center font-bold text-xs">
-                          {idx + 1}
-                        </span>
-                        <span className="font-bold text-slate-900 text-sm">
-                          Mes: {m.periodLabel}
-                        </span>
-                        <span className="text-[10px] text-slate-500 font-mono">({m.period})</span>
-                      </div>
-                      <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
-                        Gestión Anterior
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">Luz Común ($ CLP)</label>
-                        <input
-                          type="number"
-                          placeholder="Ej: 125000"
-                          value={m.luzAmount}
-                          onChange={(e) => {
-                            const copy = [...onboardingForm.months];
-                            copy[idx].luzAmount = e.target.value;
-                            setOnboardingForm({ ...onboardingForm, months: copy });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">Agua Común ($ CLP)</label>
-                        <input
-                          type="number"
-                          placeholder="Ej: 35000"
-                          value={m.aguaAmount}
-                          onChange={(e) => {
-                            const copy = [...onboardingForm.months];
-                            copy[idx].aguaAmount = e.target.value;
-                            setOnboardingForm({ ...onboardingForm, months: copy });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">Mantención Portón/Técnica ($)</label>
-                        <input
-                          type="number"
-                          placeholder="Ej: 80000"
-                          value={m.mantencionAmount}
-                          onChange={(e) => {
-                            const copy = [...onboardingForm.months];
-                            copy[idx].mantencionAmount = e.target.value;
-                            setOnboardingForm({ ...onboardingForm, months: copy });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">Aseo / Personal ($ CLP)</label>
-                        <input
-                          type="number"
-                          placeholder="Ej: 180000"
-                          value={m.aseoAmount}
-                          onChange={(e) => {
-                            const copy = [...onboardingForm.months];
-                            copy[idx].aseoAmount = e.target.value;
-                            setOnboardingForm({ ...onboardingForm, months: copy });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-bold"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">Reparaciones / Imprevistos ($ CLP)</label>
-                        <input
-                          type="number"
-                          placeholder="Ej: 45000"
-                          value={m.imprevistosAmount}
-                          onChange={(e) => {
-                            const copy = [...onboardingForm.months];
-                            copy[idx].imprevistosAmount = e.target.value;
-                            setOnboardingForm({ ...onboardingForm, months: copy });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">Notas de Traspaso / Respaldo Físico</label>
-                        <input
-                          type="text"
-                          placeholder="Ej: Carpeta de traspaso recibida conforme. Folios 1 al 20."
-                          value={m.receiptNotes}
-                          onChange={(e) => {
-                            const copy = [...onboardingForm.months];
-                            copy[idx].receiptNotes = e.target.value;
-                            setOnboardingForm({ ...onboardingForm, months: copy });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 flex items-center justify-end space-x-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowOnboardingHistoricalModal(false)}
-                  className="px-4 py-2.5 border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold rounded-xl transition-colors text-xs cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold rounded-xl shadow-md transition-colors text-xs flex items-center space-x-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-[#D4B895]" />
-                  <span>Guardar y Registrar Traspaso (3 Meses)</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* MODAL DE TRASPASO: MES A COBRAR DE ADMIN ANTERIOR + HISTÓRICO MULTI-MES & CSV */}
+      <HistoricalBillingTransferModal
+        key={transferModalMode || 'closed'}
+        isOpen={Boolean(transferModalMode || showOnboardingHistoricalModal)}
+        onClose={() => {
+          setTransferModalMode(null);
+          setShowOnboardingHistoricalModal(false);
+        }}
+        initialMode={transferModalMode || 'historico_multimes'}
+        currentCommunity={currentCommunity}
+        onSaveInheritedActiveBilling={(payload) => {
+          if (!currentCommunity) return;
+          setupInheritedActiveBilling(currentCommunity.id, payload);
+        }}
+        onSaveHistoricalPeriods={(periods) => {
+          if (!currentCommunity) return;
+          saveHistoricalPeriodsTransfer(currentCommunity.id, periods);
+        }}
+        onExportHistoricalCsv={handleExportHistoricalCsv}
+      />
 
       {/* MODAL GASTO HISTÓRICO INDIVIDUAL */}
       {showSingleHistoricalModal && currentCommunity && (

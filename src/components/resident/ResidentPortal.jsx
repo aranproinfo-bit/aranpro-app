@@ -8,6 +8,7 @@ import { useCommunity } from '../../context/CommunityContext';
 import { formatCLP, formatDate, getMonthName, cleanRut } from '../../utils/formatters';
 import { AranproLogo } from '../common/MauranLogo';
 import { ExpenseReportModal } from '../common/ExpenseReportModal';
+import { isCommunityModuleEnabled } from '../../utils/communityModules';
 import { 
   Building2, Home, User, CheckCircle2, AlertCircle, Eye, 
   Download, ArrowUpRight, DollarSign, FileText, Send, 
@@ -38,6 +39,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
   const [showPayModal, setShowPayModal] = useState(false);
   const [showBillModal, setShowBillModal] = useState(false);
   const [showExpenseReportModal, setShowExpenseReportModal] = useState(false);
+  const [selectedResidentPeriod, setSelectedResidentPeriod] = useState('active');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [passwordSaved, setPasswordSaved] = useState(false);
@@ -122,6 +124,80 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
     }
     return list;
   }, [certificates, unit, community, isDemoActive, displayCommunityName]);
+
+  const availableHistoricalPeriods = useMemo(() => {
+    if (!community) return [];
+    const histExpenses = community.historicalExpenses || [];
+    const pHistory = community.periodHistory || [];
+    const keys = Array.from(
+      new Set([
+        ...histExpenses.map((e) => e.period),
+        ...pHistory.map((h) => `${h.year}-${String(h.month).padStart(2, '0')}`)
+      ])
+    )
+      .filter(Boolean)
+      .sort()
+      .reverse();
+
+    return keys.map((key) => {
+      const [yStr, mStr] = key.split('-');
+      const year = parseInt(yStr, 10);
+      const month = parseInt(mStr, 10);
+      const items = histExpenses.filter((e) => e.period === key);
+      const histEntry = pHistory.find((h) => h.year === year && h.month === month);
+      const isPrev =
+        histEntry?.originType === 'previous_admin' ||
+        (items.length > 0 && items.every((e) => e.administrationType === 'previous'));
+      const adminName =
+        histEntry?.closedByAdminName ||
+        items[0]?.administrationName ||
+        (isPrev ? 'Administración Anterior' : 'ARANPRO Gestión Integral');
+      const ordinarySum = items
+        .filter((e) => e.fundSource !== 'fondo_reserva')
+        .reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+      const resPct = histEntry?.reserveFundPercentage ?? community.reserveFundPercentage ?? 5;
+      const grandTotalPeriod =
+        histEntry?.grandTotal || Math.round(ordinarySum * (1 + resPct / 100));
+
+      return {
+        key,
+        month,
+        year,
+        label: `${getMonthName(month)} ${year}`,
+        isPrev,
+        adminName,
+        handoverNote: histEntry?.handoverNote || items[0]?.receiptNotes || '',
+        reserveFundPercentage: resPct,
+        closedAt: histEntry?.closedAt || `${key}-28`,
+        grandTotal: grandTotalPeriod,
+        expenses: items
+      };
+    });
+  }, [community]);
+
+  const activeHistoricalObj = useMemo(() => {
+    if (selectedResidentPeriod === 'active') return null;
+    return availableHistoricalPeriods.find((p) => p.key === selectedResidentPeriod) || null;
+  }, [selectedResidentPeriod, availableHistoricalPeriods]);
+
+  const communityForResidentReport = useMemo(() => {
+    if (!community || !activeHistoricalObj) return community;
+    return {
+      ...community,
+      activePeriod: {
+        month: activeHistoricalObj.month,
+        year: activeHistoricalObj.year,
+        dueDate: activeHistoricalObj.closedAt,
+        status: 'CERRADO (HISTÓRICO)',
+        originType: activeHistoricalObj.isPrev ? 'previous_admin' : 'current',
+        closedByAdminName: activeHistoricalObj.adminName,
+        handoverNote: activeHistoricalObj.handoverNote
+      },
+      reserveFundPercentage: activeHistoricalObj.reserveFundPercentage,
+      reportClosedAt: activeHistoricalObj.closedAt,
+      expenses: activeHistoricalObj.expenses
+    };
+  }, [community, activeHistoricalObj]);
 
   if (!currentUser || currentUser.role !== 'resident') {
     return (
@@ -248,12 +324,16 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
 
   const residentTabs = [
     { id: 'resumen', label: 'Mi Vivienda & Resumen', shortLabel: 'Mi Casa', icon: Home, badge: null },
-    { id: 'gastos', label: 'Gastos y Boletas', shortLabel: 'Boletas', icon: FileText, badge: community.expenses?.length || 0 },
+    { id: 'gastos', label: 'Gastos e Histórico', shortLabel: 'Boletas', icon: FileText, badge: (community.expenses?.length || 0) + (availableHistoricalPeriods.length > 0 ? ` + ${availableHistoricalPeriods.length}m` : '') },
     { id: 'mis-pagos', label: 'Mis Pagos y Recibos', shortLabel: 'Mis Pagos', icon: CheckCircle2, badge: unitPayments.length },
     { id: 'certificados', label: 'Mis Certificados Oficiales', shortLabel: 'Certificados', icon: Award, badge: myCertificates.length },
     { id: 'comunicados', label: 'Mural & Documentos', shortLabel: 'Mural', icon: Megaphone, badge: totalDocsAndAnn },
     { id: 'cuenta-bancaria', label: 'Datos para Pagar', shortLabel: 'Banco', icon: CreditCard, badge: null }
-  ];
+  ].filter((tab) => {
+    if (tab.id === 'certificados') return isCommunityModuleEnabled(community, 'certificados');
+    if (tab.id === 'comunicados') return isCommunityModuleEnabled(community, 'comunicados');
+    return true;
+  });
 
   const activeResTabObj = residentTabs.find(t => t.id === activeTab) || residentTabs[0];
 
@@ -823,7 +903,10 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                   </button>
 
                   <button
-                    onClick={() => setShowExpenseReportModal(true)}
+                    onClick={() => {
+                      setSelectedResidentPeriod('active');
+                      setShowExpenseReportModal(true);
+                    }}
                     className="w-full sm:w-auto px-5 py-3 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-bold text-sm rounded-2xl shadow-xs transition-colors flex items-center justify-center cursor-pointer"
                     title="Ver Rendición Oficial de Gastos Comunes de la Comunidad (Ley N° 21.442)"
                   >
@@ -833,6 +916,15 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                 </div>
 
               </div>
+
+              {community.activePeriod?.originType === 'previous_admin' && (
+                <div className="mt-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs leading-relaxed">
+                  <strong>Constancia de Traspaso de Administración:</strong> Los gastos comunes del período{' '}
+                  <strong>{getMonthName(community.activePeriod.month)} {community.activePeriod.year}</strong> fueron determinados y cerrados por{' '}
+                  <strong>{community.activePeriod.closedByAdminName || 'la Administración Anterior'}</strong>. Su recaudación en la cuenta oficial del condominio es gestionada por{' '}
+                  <strong>ARANPRO Gestión Integral</strong> conforme al Acta de Traspaso.
+                </div>
+              )}
 
               {/* Desglose separado: Gasto del Mes | Saldo Anterior | Cuota Deuda Repactada | Pagado / Saldo */}
               <div className="mt-6 pt-5 border-t border-slate-200/80 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
@@ -1061,28 +1153,110 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
           </div>
         )}
 
-        {/* TAB 2: DETALLE DE GASTOS CON RESPALDOS 100% VISIBLES */}
-        {activeTab === 'gastos' && (
-          <div className="space-y-6">
+        {/* TAB 2: DETALLE DE GASTOS CON RESPALDOS E HISTORIAL DE MESES ANTERIORES */}
+        {activeTab === 'gastos' && (() => {
+          const displayedExpenses = activeHistoricalObj ? activeHistoricalObj.expenses : (community.expenses || []);
+          const displayedTotal = activeHistoricalObj ? activeHistoricalObj.grandTotal : grandTotal;
+          const isPrevAdminDisplayed = activeHistoricalObj
+            ? activeHistoricalObj.isPrev
+            : community.activePeriod?.originType === 'previous_admin';
+          const displayedAdminName = activeHistoricalObj
+            ? activeHistoricalObj.adminName
+            : (community.activePeriod?.originType === 'previous_admin'
+                ? (community.activePeriod.closedByAdminName || 'Administración Anterior')
+                : 'ARANPRO Gestión Integral');
+          const displayedPeriodTitle = activeHistoricalObj
+            ? activeHistoricalObj.label
+            : `${getMonthName(community.activePeriod?.month)} ${community.activePeriod?.year || ''}`;
+
+          return (
+          <div className="space-y-5">
+            {/* Selector de Período Actual vs Meses Históricos */}
+            {availableHistoricalPeriods.length > 0 && (
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-[#0F3D2E]">
+                    Selecciona el Mes a Consultar (Actual e Historial de Meses Anteriores)
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {availableHistoricalPeriods.length} mes(es) histórico(s) disponibles
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedResidentPeriod('active')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      selectedResidentPeriod === 'active'
+                        ? 'bg-[#0F3D2E] text-[#D4B895] border-[#0F3D2E] shadow-xs'
+                        : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    Período en Cobro ({getMonthName(community.activePeriod?.month)} {community.activePeriod?.year})
+                  </button>
+                  {availableHistoricalPeriods.map((hp) => (
+                    <button
+                      key={hp.key}
+                      type="button"
+                      onClick={() => setSelectedResidentPeriod(hp.key)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                        selectedResidentPeriod === hp.key
+                          ? 'bg-[#0F3D2E] text-[#D4B895] border-[#0F3D2E] shadow-xs'
+                          : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      <span>{hp.label}</span>
+                      <span
+                        className={`text-[9.5px] px-1.5 py-0.5 rounded-full font-bold ${
+                          selectedResidentPeriod === hp.key
+                            ? 'bg-white/15 text-white'
+                            : hp.isPrev
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {hp.isPrev ? 'Admin. Anterior' : 'ARANPRO'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Desglose de Gastos del Mes y Comprobantes
-                </h3>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-lg font-bold text-slate-900">
+                    Gastos de {displayedPeriodTitle}
+                  </h3>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                      isPrevAdminDisplayed
+                        ? 'bg-amber-50 text-amber-900 border-amber-300'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    }`}
+                  >
+                    {isPrevAdminDisplayed
+                      ? `Cerrado por: ${displayedAdminName}`
+                      : 'Gestión ARANPRO'}
+                  </span>
+                </div>
                 <p className="text-xs text-slate-500">
-                  Transparencia radical: haz clic en "Ver Respaldo" para inspeccionar la factura real emitida por cada proveedor.
+                  {isPrevAdminDisplayed
+                    ? `Gastos determinados y cerrados por ${displayedAdminName} según carpeta de traspaso.`
+                    : 'Transparencia total: revisa el detalle e informe oficial de gastos comunes del período.'}
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                 <div className="text-left sm:text-right">
-                  <span className="text-xs text-slate-400 block">Total Gasto Común Emitido</span>
-                  <span className="text-xl font-black text-[#0F3D2E]">{formatCLP(grandTotal)}</span>
+                  <span className="text-xs text-slate-400 block">Total Gasto Común del Período</span>
+                  <span className="text-xl font-black text-[#0F3D2E]">{formatCLP(displayedTotal)}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowExpenseReportModal(true)}
                   className="px-4 py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center cursor-pointer"
-                  title="Ver y descargar el Informe Oficial de Rendición de Gastos Comunes en PDF (1 Página Legal)"
+                  title="Ver y descargar el Informe Oficial de Rendición de Gastos Comunes en PDF"
                 >
                   <FileCheck className="w-4 h-4 mr-1.5 text-[#D4B895]" />
                   Rendición Oficial (PDF)
@@ -1104,7 +1278,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {community.expenses?.map((exp) => (
+                    {displayedExpenses.map((exp) => (
                       <tr key={exp.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="px-5 py-3.5">
                           <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#F5F4EF] text-[#0A291F]">
@@ -1125,13 +1299,19 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                           {formatCLP(exp.amount)}
                         </td>
                         <td className="px-5 py-3.5 text-center">
-                          <button
-                            onClick={() => setActiveReceipt(exp)}
-                            className="inline-flex items-center px-3 py-1.5 bg-[#F5F4EF] hover:bg-[#F5F4EF] text-[#0A291F] font-semibold text-xs rounded-xl border border-[#D4B895] transition-colors"
-                          >
-                            <Eye className="w-3.5 h-3.5 mr-1" />
-                            Ver Respaldo
-                          </button>
+                          {exp.receiptUrl ? (
+                            <button
+                              onClick={() => setActiveReceipt(exp)}
+                              className="inline-flex items-center px-3 py-1.5 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0A291F] font-semibold text-xs rounded-xl border border-[#D4B895] transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5 mr-1" />
+                              Ver Respaldo
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 font-medium">
+                              {isPrevAdminDisplayed ? 'Carpeta Traspaso' : 'Sin adjunto'}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -1140,7 +1320,8 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* NUEVA PESTAÑA: MIS PAGOS Y RECIBOS OFICIALES */}
         {activeTab === 'mis-pagos' && (
@@ -1983,7 +2164,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
       <ExpenseReportModal
         isOpen={showExpenseReportModal}
         onClose={() => setShowExpenseReportModal(false)}
-        community={community}
+        community={communityForResidentReport}
       />
       </div>
     </div>
