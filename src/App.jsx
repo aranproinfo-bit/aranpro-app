@@ -7,6 +7,7 @@ import { ResidentPortal } from './components/resident/ResidentPortal';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { CompanyEnterpriseHub } from './components/admin/CompanyEnterpriseHub';
 import { ReceiptViewerModal } from './components/common/ReceiptViewerModal';
+import { CorporateDialogHost } from './components/common/CorporateDialogHost';
 import { CertificateModal } from './components/public/CertificateModal';
 import { PublicCertificateVerificationView } from './components/public/PublicCertificateVerificationView';
 import { DOMAIN_CONFIG, getSubdomainMode } from './config/domains';
@@ -622,6 +623,7 @@ function MainApp() {
       />
 
       <ReceiptViewerModal />
+      <CorporateDialogHost />
 
       {/* PWA Prompt para instalar la aplicación en el dispositivo móvil */}
       <PwaPrompt />

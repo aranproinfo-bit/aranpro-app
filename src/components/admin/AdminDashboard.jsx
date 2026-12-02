@@ -13058,7 +13058,7 @@ _Administración ARANPRO_`;
 
                 <FinanceSigningBlock
                   company={companySettings}
-                  roles={['Presidente(a) Comité', 'Tesorero(a) / Revisor']}
+                  roles={['Presidente(a) Comité', 'Miembro del Comité']}
                   label="Comprobante de egreso · Art. 20° Ley N° 21.442 · Página 1 de 1"
                 />
               </div>
@@ -15524,12 +15524,28 @@ _Administración ARANPRO_`;
                 e.preventDefault();
                 if (editingUnit.repactacion?.active) {
                   const agreement = editingUnit.repactacion;
-                  const total = Number(agreement.totalHistoricalDebt);
-                  const installment = Number(agreement.installmentAmount);
-                  const count = Number(agreement.totalInstallments);
-                  const paid = Number(agreement.paidInstallments);
-                  if (!Number.isInteger(total) || total <= 0 || !Number.isInteger(installment) || installment <= 0 || !Number.isInteger(count) || count <= 0 || !Number.isInteger(paid) || paid < 0 || paid > count || (count - 1) * installment >= total || count * installment < total) {
-                    alert('Revise la deuda, el número de cuotas, su valor y las cuotas pagadas. La última cuota debe ser positiva y no superar la cuota mensual.');
+                  const total = Math.round(Number(agreement.totalHistoricalDebt) || 0);
+                  const count = Math.round(Number(agreement.totalInstallments) || 0);
+                  const installment = Math.round(Number(agreement.installmentAmount) || 0);
+                  const paid = Math.round(Number(agreement.paidInstallments) || 0);
+                  if (total <= 0) {
+                    alert('Ingresa el monto de la Deuda Histórica Total (mayor a $0) para activar el convenio.');
+                    return;
+                  }
+                  if (count < 1) {
+                    alert('Ingresa el N° Total de Cuotas del convenio (al menos 1 cuota).');
+                    return;
+                  }
+                  if (installment <= 0) {
+                    alert('Ingresa el Valor de la Cuota Mensual (mayor a $0).');
+                    return;
+                  }
+                  if (paid < 0 || paid > count) {
+                    alert('Las Cuotas Ya Pagadas deben estar entre 0 y el N° Total de Cuotas.');
+                    return;
+                  }
+                  if (count > 1 && (count - 1) * installment >= total) {
+                    alert(`Con ${count} cuotas de ${formatCLP(installment)}, las primeras ${count - 1} cuotas (${formatCLP((count - 1) * installment)}) ya alcanzan o superan la deuda total de ${formatCLP(total)}. Reduce el valor de la cuota o la cantidad de cuotas.`);
                     return;
                   }
                 }
@@ -15970,20 +15986,30 @@ _Administración ARANPRO_`;
                     <input
                       type="checkbox"
                       checked={Boolean(editingUnit.repactacion?.active)}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const prevDebtVal = Math.round(Number(editingUnit.previousDebt) || 0);
+                        const existingTotal = Math.round(Number(editingUnit.repactacion?.totalHistoricalDebt) || 0);
+                        const nextTotal = checked && existingTotal <= 0 && prevDebtVal > 0 ? prevDebtVal : existingTotal;
+                        const existingCount = Math.round(Number(editingUnit.repactacion?.totalInstallments) || 0);
+                        const nextCount = checked && existingCount < 1 ? 6 : existingCount;
+                        const existingQuota = Math.round(Number(editingUnit.repactacion?.installmentAmount) || 0);
+                        const nextQuota = checked && existingQuota <= 0 && nextTotal > 0 && nextCount >= 1
+                          ? Math.ceil(nextTotal / nextCount)
+                          : existingQuota;
                         setEditingUnit({
                           ...editingUnit,
                           repactacion: {
                             ...(editingUnit.repactacion || {}),
-                            active: e.target.checked,
-                            totalHistoricalDebt: editingUnit.repactacion?.totalHistoricalDebt || 0,
-                            installmentAmount: editingUnit.repactacion?.installmentAmount || 0,
-                            totalInstallments: editingUnit.repactacion?.totalInstallments || 0,
+                            active: checked,
+                            totalHistoricalDebt: nextTotal,
+                            totalInstallments: nextCount,
+                            installmentAmount: nextQuota,
                             paidInstallments: editingUnit.repactacion?.paidInstallments || 0,
                             notes: editingUnit.repactacion?.notes || ''
                           }
-                        })
-                      }
+                        });
+                      }}
                       className="rounded border-amber-400 text-[#0F3D2E] focus:ring-[#0F3D2E]"
                     />
                     <span className="text-xs font-black text-amber-950 uppercase tracking-wider">
@@ -15993,37 +16019,96 @@ _Administración ARANPRO_`;
                 </label>
 
                 {editingUnit.repactacion?.active && (() => {
-                  const totalHist = parseFloat(editingUnit.repactacion.totalHistoricalDebt) || 0;
-                  const cuotaMes = parseFloat(editingUnit.repactacion.installmentAmount) || 0;
-                  const totalCuotas = parseInt(editingUnit.repactacion.totalInstallments) || 1;
-                  const pagadas = parseInt(editingUnit.repactacion.paidInstallments) || 0;
-                  const rebajado = pagadas * cuotaMes;
+                  const totalHist = Math.round(Number(editingUnit.repactacion.totalHistoricalDebt) || 0);
+                  const totalCuotas = Math.round(Number(editingUnit.repactacion.totalInstallments) || 0);
+                  const cuotaMes = Math.round(Number(editingUnit.repactacion.installmentAmount) || 0);
+                  const pagadas = Math.round(Number(editingUnit.repactacion.paidInstallments) || 0);
+                  const rebajado = Math.min(totalHist, pagadas * cuotaMes);
                   const saldoRestante = Math.max(0, totalHist - rebajado);
+                  const ultimaCuota = totalCuotas >= 1 ? totalHist - (totalCuotas - 1) * cuotaMes : 0;
+                  const prevDebtNum = Math.round(Number(editingUnit.previousDebt) || 0);
 
                   return (
                     <div className="space-y-3 pt-1">
-                      <p className="text-[11px] text-amber-900">
-                        Ingrese los montos acordados y revise el saldo anterior de la unidad. El saldo anterior y la cuota del convenio se suman por separado en la colilla. Si una parte del saldo anterior quedó incluida en el convenio, actualice el saldo anterior para evitar cobrarla dos veces.
-                      </p>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div>
-                          <label className="block text-[10px] font-bold text-amber-950 mb-1">Deuda Histórica Total ($)</label>
-                          <input
-                            type="number"
-                            value={editingUnit.repactacion.totalHistoricalDebt}
-                            onChange={(e) =>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[11px] text-amber-900 flex-1">
+                          Al ingresar la <strong>Deuda Total</strong> y el <strong>N° de Cuotas</strong>, la cuota mensual se calcula automáticamente (puedes ajustarla si acordaron un monto redondo).
+                        </p>
+                        {prevDebtNum > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const c = totalCuotas >= 1 ? totalCuotas : 6;
                               setEditingUnit({
                                 ...editingUnit,
-                                repactacion: { ...editingUnit.repactacion, totalHistoricalDebt: e.target.value }
-                              })
-                            }
+                                previousDebt: 0,
+                                repactacion: {
+                                  ...editingUnit.repactacion,
+                                  totalHistoricalDebt: prevDebtNum,
+                                  totalInstallments: c,
+                                  installmentAmount: Math.ceil(prevDebtNum / c)
+                                }
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#0F3D2E] hover:bg-[#0A291F] text-[#D4B895] text-[10.5px] font-bold cursor-pointer shrink-0"
+                            title="Traspasa el Saldo Anterior al convenio y deja Saldo Anterior en $0 para no cobrarlo dos veces"
+                          >
+                            Traspasar Saldo Anterior ({formatCLP(prevDebtNum)}) y dejar en $0
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-950 mb-1">1. Deuda Histórica Total ($)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={editingUnit.repactacion.totalHistoricalDebt}
+                            onChange={(e) => {
+                              const rawVal = e.target.value;
+                              const nextTotal = Math.round(Number(rawVal) || 0);
+                              const nextQuota = nextTotal > 0 && totalCuotas >= 1 ? Math.ceil(nextTotal / totalCuotas) : editingUnit.repactacion.installmentAmount;
+                              setEditingUnit({
+                                ...editingUnit,
+                                repactacion: {
+                                  ...editingUnit.repactacion,
+                                  totalHistoricalDebt: rawVal,
+                                  installmentAmount: nextQuota
+                                }
+                              });
+                            }}
                             className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-black"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] font-bold text-amber-950 mb-1">Valor Cuota Mensual ($)</label>
+                          <label className="block text-[10px] font-bold text-amber-950 mb-1">2. N° Total de Cuotas</label>
                           <input
                             type="number"
+                            min="1"
+                            max="60"
+                            value={editingUnit.repactacion.totalInstallments}
+                            onChange={(e) => {
+                              const rawCount = e.target.value;
+                              const nextCount = Math.round(Number(rawCount) || 0);
+                              const nextQuota = totalHist > 0 && nextCount >= 1 ? Math.ceil(totalHist / nextCount) : editingUnit.repactacion.installmentAmount;
+                              setEditingUnit({
+                                ...editingUnit,
+                                repactacion: {
+                                  ...editingUnit.repactacion,
+                                  totalInstallments: rawCount,
+                                  installmentAmount: nextQuota
+                                }
+                              });
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-950 mb-1">3. Valor Cuota Mensual ($)</label>
+                          <input
+                            type="number"
+                            min="0"
                             value={editingUnit.repactacion.installmentAmount}
                             onChange={(e) =>
                               setEditingUnit({
@@ -16035,23 +16120,10 @@ _Administración ARANPRO_`;
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] font-bold text-amber-950 mb-1">N° Total de Cuotas</label>
+                          <label className="block text-[10px] font-bold text-amber-950 mb-1">4. Cuotas Ya Pagadas</label>
                           <input
                             type="number"
-                            value={editingUnit.repactacion.totalInstallments}
-                            onChange={(e) =>
-                              setEditingUnit({
-                                ...editingUnit,
-                                repactacion: { ...editingUnit.repactacion, totalInstallments: e.target.value }
-                              })
-                            }
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-amber-950 mb-1">Cuotas Ya Pagadas</label>
-                          <input
-                            type="number"
+                            min="0"
                             value={editingUnit.repactacion.paidInstallments}
                             onChange={(e) =>
                               setEditingUnit({
@@ -16068,8 +16140,17 @@ _Administración ARANPRO_`;
                         <span>
                           Deuda Inicial: <strong>{formatCLP(totalHist)}</strong>
                         </span>
+                        {totalCuotas >= 1 && cuotaMes > 0 && ultimaCuota > 0 && (
+                          <span className="text-slate-700">
+                            {totalCuotas === 1
+                              ? `1 cuota de ${formatCLP(totalHist)}`
+                              : ultimaCuota === cuotaMes
+                              ? `${totalCuotas} cuotas de ${formatCLP(cuotaMes)}`
+                              : `Cuotas 1 a ${totalCuotas - 1}: ${formatCLP(cuotaMes)} · Última (${totalCuotas}): ${formatCLP(ultimaCuota)}`}
+                          </span>
+                        )}
                         <span className="text-emerald-700">
-                          Ya Rebajado ({pagadas}/{totalCuotas} cuotas): <strong>- {formatCLP(rebajado)}</strong>
+                          Ya Rebajado ({pagadas}/{totalCuotas || 1} cuotas): <strong>- {formatCLP(rebajado)}</strong>
                         </span>
                         <span className="text-amber-900 font-black">
                           Saldo Convenio Restante: {formatCLP(saldoRestante)}
@@ -16078,8 +16159,8 @@ _Administración ARANPRO_`;
 
                       <p className="text-xs text-amber-950">La celebración del convenio requiere el acuerdo del comité. Revise los antecedentes y las condiciones antes de firmar.</p>
                       <button type="button" className="px-3.5 py-2 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-[#D4B895] border border-[#D4B895] text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs" onClick={() => {
-                        if (!Number.isInteger(totalHist) || totalHist <= 0 || !Number.isInteger(cuotaMes) || cuotaMes <= 0 || !Number.isInteger(totalCuotas) || totalCuotas < 1 || (totalCuotas - 1) * cuotaMes >= totalHist || totalCuotas * cuotaMes < totalHist) {
-                          alert('Revise el monto y las cuotas. La última cuota debe ser positiva y no superar el valor mensual.');
+                        if (totalHist <= 0 || totalCuotas < 1 || cuotaMes <= 0 || (totalCuotas > 1 && (totalCuotas - 1) * cuotaMes >= totalHist)) {
+                          alert('Verifica la Deuda Histórica Total, el N° de Cuotas y el Valor de la Cuota Mensual antes de generar el PDF del convenio.');
                           return;
                         }
                         const lastInstallment = totalHist - (totalCuotas - 1) * cuotaMes;
@@ -16101,7 +16182,7 @@ _Administración ARANPRO_`;
                         <label className="block text-[10px] font-bold text-amber-950 mb-1">Glosa / Detalle del Convenio</label>
                         <input
                           type="text"
-                          placeholder="Ej: Convenio firmado en 8 cuotas mensuales sin intereses"
+                          placeholder="Ej: Convenio firmado en 10 cuotas mensuales sin intereses"
                           value={editingUnit.repactacion.notes || ''}
                           onChange={(e) =>
                             setEditingUnit({
@@ -16117,29 +16198,54 @@ _Administración ARANPRO_`;
                 })()}
               </div>
 
-              {/* Habilitación de Integrante del Comité de Administración */}
+              {/* Habilitación de Integrante del Comité de Administración (Art. 17° Ley N° 21.442) */}
               <div className="p-3.5 bg-[#0F3D2E]/5 rounded-2xl border border-[#0F3D2E]/20 space-y-2.5">
                 <label className="flex items-center space-x-2 cursor-pointer text-xs font-bold text-[#0F3D2E]">
                   <input
                     type="checkbox"
                     checked={Boolean(editingUnit.isCommittee)}
-                    onChange={(e) => setEditingUnit({ ...editingUnit, isCommittee: e.target.checked })}
+                    onChange={(e) =>
+                      setEditingUnit({
+                        ...editingUnit,
+                        isCommittee: e.target.checked,
+                        committeeRole: e.target.checked
+                          ? (editingUnit.committeeRole || 'Presidente(a) del Comité')
+                          : editingUnit.committeeRole
+                      })
+                    }
                     className="rounded border-slate-300 text-[#0F3D2E] focus:ring-[#0F3D2E]"
                   />
                   <span>🛡️ Integrante del Comité de Administración (Habilitado para publicar avisos)</span>
                 </label>
-                {editingUnit.isCommittee && (
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">Cargo en el Comité</label>
-                    <input
-                      type="text"
-                      placeholder="Ej: Presidente Comité / Tesorero(a) Comité / Secretario(a) Comité"
-                      value={editingUnit.committeeRole || ''}
-                      onChange={(e) => setEditingUnit({ ...editingUnit, committeeRole: e.target.value })}
-                      className="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
-                    />
-                  </div>
-                )}
+                {editingUnit.isCommittee && (() => {
+                  const officialRoles = [
+                    'Presidente(a) del Comité',
+                    'Miembro Titular del Comité',
+                    'Miembro Suplente del Comité',
+                    'Secretario(a) de Actas del Comité'
+                  ];
+                  const currentRole = editingUnit.committeeRole || officialRoles[0];
+                  const hasLegacyCustom = currentRole && !officialRoles.includes(currentRole);
+                  return (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Cargo en el Comité (Art. 17° Ley N° 21.442)
+                      </label>
+                      <select
+                        value={currentRole}
+                        onChange={(e) => setEditingUnit({ ...editingUnit, committeeRole: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-bold text-slate-900"
+                      >
+                        {officialRoles.map((role) => (
+                          <option key={role} value={role}>{role}</option>
+                        ))}
+                        {hasLegacyCustom && (
+                          <option value={currentRole}>{currentRole} (Personalizado)</option>
+                        )}
+                      </select>
+                    </div>
+                  );
+                })()}
               </div>
 
               <button
@@ -16440,7 +16546,7 @@ _Administración ARANPRO_`;
 
                   <FinanceSigningBlock
                     company={companySettings}
-                    roles={['Presidente(a) Comité', 'Tesorero(a) / Revisor']}
+                    roles={['Presidente(a) Comité', 'Miembro del Comité']}
                     label="Balance mensual del comité · Ley N° 21.442 · Página 1 de 1"
                   />
                 </div>

@@ -1890,13 +1890,10 @@ _Comité de Administración & Administración ARANPRO_`;
                   onChange={(e) => setDesignateForm({ ...designateForm, role: e.target.value })}
                   className="w-full text-xs p-2.5 border border-slate-300 rounded-xl bg-white font-bold"
                 >
-                  <option value="Presidente del Comité">Presidente(a) del Comité</option>
-                  <option value="Tesorero(a) del Comité">Tesorero(a) del Comité</option>
-                  <option value="Secretario(a) del Comité">Secretario(a) del Comité</option>
-                  <option value="Primer Vocal">Primer Vocal</option>
-                  <option value="Segundo Vocal">Segundo Vocal</option>
-                  <option value="Revisor(a) de Cuentas">Revisor(a) de Cuentas</option>
-                  <option value="Miembro del Comité">Miembro del Comité</option>
+                  <option value="Presidente(a) del Comité">Presidente(a) del Comité</option>
+                  <option value="Miembro Titular del Comité">Miembro Titular del Comité</option>
+                  <option value="Miembro Suplente del Comité">Miembro Suplente del Comité</option>
+                  <option value="Secretario(a) de Actas del Comité">Secretario(a) de Actas del Comité</option>
                 </select>
               </div>
 

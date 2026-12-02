@@ -145,7 +145,7 @@ export const CommunitySettingsAndLegalTab = ({
         .filter((u) => u.isCommittee)
         .map((u, idx) => ({
           id: `cm-${u.id || idx}`,
-          role: u.committeeRole || (idx === 0 ? 'Presidente(a) del Comité' : idx === 1 ? 'Tesorero(a) del Comité' : 'Secretario(a) del Comité'),
+          role: u.committeeRole || (idx === 0 ? 'Presidente(a) del Comité' : idx === 1 ? 'Miembro Titular del Comité' : 'Secretario(a) de Actas del Comité'),
           name: u.owner || `Propietario Unidad ${u.number}`,
           rut: u.rut || '',
           unitNumber: u.number || '',
@@ -241,7 +241,7 @@ export const CommunitySettingsAndLegalTab = ({
     }
 
     setNewMember({
-      role: 'Tesorero(a) del Comité',
+      role: 'Miembro Titular del Comité',
       name: '',
       rut: '',
       unitNumber: '',
@@ -737,7 +737,7 @@ export const CommunitySettingsAndLegalTab = ({
                     Integrantes del Comité de Administración ({committeeMembers.length})
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Registra al Presidente(a), Tesorero(a) y Secretario(a) para actas oficiales, visado de egresos y firmas bancarias.
+                    Registra al Presidente(a) y Miembros Titulares / Suplentes del Comité (Art. 17° Ley N° 21.442) para actas oficiales, visado de egresos y firmas bancarias.
                   </p>
                 </div>
               </div>
@@ -805,9 +805,9 @@ export const CommunitySettingsAndLegalTab = ({
                   className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900"
                 >
                   <option value="Presidente(a) del Comité">Presidente(a) del Comité</option>
-                  <option value="Tesorero(a) del Comité">Tesorero(a) del Comité</option>
-                  <option value="Secretario(a) del Comité">Secretario(a) del Comité</option>
-                  <option value="Director(a) Suplente">Director(a) Suplente</option>
+                  <option value="Miembro Titular del Comité">Miembro Titular del Comité</option>
+                  <option value="Miembro Suplente del Comité">Miembro Suplente del Comité</option>
+                  <option value="Secretario(a) de Actas del Comité">Secretario(a) de Actas del Comité</option>
                 </select>
                 <input
                   type="text"
