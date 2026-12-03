@@ -249,6 +249,10 @@ export function ensureMiramarNovember2026Historical(communities) {
   const next = communities.map((c) => {
     if (!isMiramarCommunity(c)) return c;
 
+    if (c.miramarNov2026Seeded) {
+      return c;
+    }
+
     const existingHist = Array.isArray(c.historicalExpenses) ? c.historicalExpenses : [];
     const existingPeriods = Array.isArray(c.periodHistory) ? c.periodHistory : [];
 
@@ -256,7 +260,8 @@ export function ensureMiramarNovember2026Historical(communities) {
     const hasNovExpenses = existingHist.some((e) => e?.period === '2026-11');
 
     if (hasSeededHistory && hasNovExpenses) {
-      return c;
+      changed = true;
+      return { ...c, miramarNov2026Seeded: true };
     }
 
     changed = true;
@@ -296,6 +301,7 @@ export function ensureMiramarNovember2026Historical(communities) {
 
     return {
       ...c,
+      miramarNov2026Seeded: true,
       historicalExpenses: [...MIRAMAR_NOV_2026_EXPENSES, ...otherHistExpenses],
       periodHistory: mergedPeriods
     };

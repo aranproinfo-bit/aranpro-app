@@ -142,7 +142,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     addExpense, updateExpense, toggleExpenseStatus, toggleExpenseApproval,
     deleteExpense, duplicateRecurringExpenses,
     addProvider, updateProvider, deleteProvider,
-    addHistoricalExpense, addHistoricalBatch, deleteHistoricalExpense,
+    addHistoricalExpense, addHistoricalBatch, deleteHistoricalExpense, deleteHistoricalPeriod,
     setupInheritedActiveBilling, saveHistoricalPeriodsTransfer,
     calculateCommunityTotals, 
     issueMonthlyBilling, closeAndArchivePeriod, approvePayment,
@@ -567,6 +567,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [transferModalMode, setTransferModalMode] = useState(null); // null | 'cobro_traspaso' | 'historico_multimes'
   const [showSingleHistoricalModal, setShowSingleHistoricalModal] = useState(false);
   const [selectedHistoricalPeriod, setSelectedHistoricalPeriod] = useState(null);
+  const [periodToDelete, setPeriodToDelete] = useState(null);
 
   // Formulario Asistente de Traspaso (3 Meses anteriores)
   const [onboardingForm, setOnboardingForm] = useState({
@@ -3062,6 +3063,7 @@ _Administración ARANPRO_`;
                       e.stopPropagation();
                       setActiveTab('gastos');
                       setExpensesSubTab('historico');
+                      setSelectedHistoricalPeriod(null);
                       if (isMobile) setMobileSidebarOpen(false);
                     }}
                     className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
@@ -7688,8 +7690,8 @@ _Administración ARANPRO_`;
           ) : expensesSubTab === 'historico' ? (
             /* VISTA SUB-PESTAÑA 3: HISTÓRICO DE GASTOS Y TRASPASO DE ADMINISTRACIONES */
             <div className="space-y-4">
-              {/* Si NO hay período seleccionado: Mostrar Vista de Resumen de Períodos (Mes a Mes) */}
-              {!selectedHistoricalPeriod ? (
+              {/* Si NO hay período válido seleccionado: Mostrar Vista de Resumen de Períodos (Mes a Mes) */}
+              {!activeHistoricalPeriod ? (
                 <>
                   {/* KPIS HISTÓRICOS Y DE TRASPASO */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -7984,8 +7986,24 @@ _Administración ARANPRO_`;
                               </div>
                             </div>
 
-                            {/* Botón de Entrada */}
-                            <div className="shrink-0 flex items-center justify-end">
+                            {/* Botones de Acción del Mes */}
+                            <div className="shrink-0 flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPeriodToDelete({
+                                    periodKey: p.periodKey,
+                                    label: p.label,
+                                    expensesCount: p.expensesCount
+                                  });
+                                }}
+                                className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl transition-colors flex items-center gap-1 cursor-pointer"
+                                title={`Eliminar el mes completo de ${p.label}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Eliminar Mes</span>
+                              </button>
                               <span className="px-4 py-2 bg-[#0F3D2E] text-white text-xs font-bold rounded-xl shadow-xs group-hover:bg-[#0A291F] transition-colors flex items-center space-x-1.5">
                                 <span>Ver Resumen & Gastos</span>
                                 <ArrowRight className="w-3.5 h-3.5 text-[#D4B895] group-hover:translate-x-0.5 transition-transform" />
@@ -8038,7 +8056,21 @@ _Administración ARANPRO_`;
                         </div>
                       </div>
 
-                      <div className="flex items-center space-x-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPeriodToDelete({
+                              periodKey: activeHistoricalPeriod.periodKey,
+                              label: activeHistoricalPeriod.label,
+                              expensesCount: activeHistoricalPeriod.expensesCount
+                            })
+                          }
+                          className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs rounded-xl transition-colors flex items-center space-x-1.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Eliminar Mes Completo</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -13076,6 +13108,67 @@ _Administración ARANPRO_`;
                   label="Comprobante de egreso · Art. 20° Ley N° 21.442 · Página 1 de 1"
                 />
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CORPORATIVO DE CONFIRMACIÓN PARA ELIMINAR UN MES HISTÓRICO COMPLETO */}
+      {periodToDelete && currentCommunity && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPeriodToDelete(null);
+          }}
+        >
+          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-[#D4B895] overflow-hidden">
+            <div className="bg-[#0F3D2E] px-5 py-3.5 flex items-center justify-between border-b border-[#D4B895]/40">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#D4B895] block">
+                  Histórico de Gastos • {currentCommunity.name}
+                </span>
+                <h3 className="text-sm font-black text-white">
+                  Eliminar Mes Histórico: {periodToDelete.label}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPeriodToDelete(null)}
+                className="p-1.5 rounded-xl text-white/75 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 bg-[#FAF9F5] text-xs sm:text-sm text-slate-800 space-y-2 leading-relaxed">
+              <p>
+                ¿Confirmas que deseas eliminar por completo el período histórico{' '}
+                <strong>{periodToDelete.label} ({periodToDelete.periodKey})</strong> y sus{' '}
+                <strong>{periodToDelete.expensesCount} comprobante(s)</strong> asociados?
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Esto limpiará únicamente ese mes del historial sin afectar las unidades, pagos ni el resto de los meses.
+              </p>
+            </div>
+            <div className="px-5 py-3.5 bg-white border-t border-slate-200 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPeriodToDelete(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteHistoricalPeriod(currentCommunity.id, periodToDelete.periodKey);
+                  setSelectedHistoricalPeriod(null);
+                  setPeriodToDelete(null);
+                }}
+                className="px-5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-black shadow-xs cursor-pointer flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Sí, Eliminar Mes</span>
+              </button>
             </div>
           </div>
         </div>

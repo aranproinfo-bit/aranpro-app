@@ -1297,6 +1297,21 @@ export const CommunityProvider = ({ children }) => {
     }));
   };
 
+  const deleteHistoricalPeriod = (communityId, periodKey) => {
+    if (!periodKey) return;
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      return {
+        ...c,
+        miramarNov2026Seeded: true,
+        historicalExpenses: (c.historicalExpenses || []).filter(e => e.period !== periodKey),
+        periodHistory: (c.periodHistory || []).filter(
+          h => `${h.year}-${String(h.month).padStart(2, '0')}` !== periodKey
+        )
+      };
+    }));
+  };
+
   // Configurar mes cerrado por Administración Anterior que ARANPRO debe cobrar ahora
   const setupInheritedActiveBilling = (communityId, payload = {}) => {
     const {
@@ -2804,6 +2819,7 @@ export const CommunityProvider = ({ children }) => {
       addHistoricalExpense,
       addHistoricalBatch,
       deleteHistoricalExpense,
+      deleteHistoricalPeriod,
       setupInheritedActiveBilling,
       saveHistoricalPeriodsTransfer,
       calculateCommunityTotals,
