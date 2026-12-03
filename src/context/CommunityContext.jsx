@@ -1,5 +1,6 @@
 import { periodCharges } from '../utils/expenseBilling';
 import { normalizeCommunityModules } from '../utils/communityModules';
+import { ensureMiramarNovember2026Historical } from '../utils/miramarHandoverBase';
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { initialCommunities, initialCompanySettings, initialCertificates, initialFaqs, initialChileanProviders, initialHistoricalExpenses } from '../data/initialData';
 import { 
@@ -49,7 +50,7 @@ export const CommunityProvider = ({ children }) => {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return parsed.map(c => {
+        const hydrated = parsed.map(c => {
           const initialMatch = initialCommunities.find(ic => ic.id === c.id || ic.slug === c.slug);
           return {
             initialBankBalance: initialMatch?.initialBankBalance ?? 0,
@@ -141,6 +142,7 @@ export const CommunityProvider = ({ children }) => {
               : (initialMatch ? INITIAL_COMMITTEE_TASKS : [])
           };
         });
+        return ensureMiramarNovember2026Historical(hydrated);
       } catch (e) { console.error(e); }
     }
     return initialCommunities.map(c => ({
@@ -367,8 +369,13 @@ export const CommunityProvider = ({ children }) => {
           }
         } else if (!pullRes.upToDate && pullRes.snapshot) {
           const merged = mergeInitialLocalWithCloud(latestStateRef.current, pullRes.snapshot, knownRev);
-          skipNextPushRef.current = true;
-          if (Array.isArray(merged.communities)) setCommunities(merged.communities);
+          if (Array.isArray(merged.communities)) {
+            const enriched = ensureMiramarNovember2026Historical(merged.communities);
+            skipNextPushRef.current = enriched === merged.communities;
+            setCommunities(enriched);
+          } else {
+            skipNextPushRef.current = true;
+          }
           if (merged.companySettings && typeof merged.companySettings === 'object') {
             setCompanySettings((prev) => ({ ...prev, ...merged.companySettings }));
           }
@@ -377,6 +384,7 @@ export const CommunityProvider = ({ children }) => {
           setCloudRevision(pullRes.revision);
         } else if (pullRes.revision) {
           setCloudRevision(pullRes.revision);
+          setCommunities((prev) => ensureMiramarNovember2026Historical(prev));
         }
         adminHydratedRef.current = true;
       } else {
@@ -432,9 +440,10 @@ export const CommunityProvider = ({ children }) => {
       if (res.community) {
         setCommunities((prev) => {
           const exists = prev.some((c) => c.id === res.community.id);
-          return exists
+          const updated = exists
             ? prev.map((c) => (c.id === res.community.id ? { ...c, ...res.community } : c))
             : [res.community, ...prev];
+          return ensureMiramarNovember2026Historical(updated);
         });
       }
       if (Array.isArray(res.certificates)) {
@@ -2509,9 +2518,10 @@ export const CommunityProvider = ({ children }) => {
         });
         setCommunities((prev) => {
           const exists = prev.some((c) => c.id === cloudRes.community.id);
-          return exists
+          const updated = exists
             ? prev.map((c) => (c.id === cloudRes.community.id ? { ...c, ...cloudRes.community } : c))
             : [cloudRes.community, ...prev];
+          return ensureMiramarNovember2026Historical(updated);
         });
         if (cloudRes.companySettings) {
           setCompanySettings((prev) => ({ ...prev, ...cloudRes.companySettings }));
@@ -2628,9 +2638,10 @@ export const CommunityProvider = ({ children }) => {
         });
         setCommunities((prev) => {
           const exists = prev.some((c) => c.id === cloudRes.community.id);
-          return exists
+          const updated = exists
             ? prev.map((c) => (c.id === cloudRes.community.id ? { ...c, ...cloudRes.community } : c))
             : [cloudRes.community, ...prev];
+          return ensureMiramarNovember2026Historical(updated);
         });
         if (cloudRes.companySettings) {
           setCompanySettings((prev) => ({ ...prev, ...cloudRes.companySettings }));

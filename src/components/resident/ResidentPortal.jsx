@@ -9,6 +9,7 @@ import { formatCLP, formatDate, getMonthName, cleanRut } from '../../utils/forma
 import { AranproLogo } from '../common/MauranLogo';
 import { ExpenseReportModal } from '../common/ExpenseReportModal';
 import { isCommunityModuleEnabled } from '../../utils/communityModules';
+import { resolveHandoverBillingBase } from '../../utils/miramarHandoverBase';
 import { 
   Building2, Home, User, CheckCircle2, AlertCircle, Eye, 
   Download, ArrowUpRight, DollarSign, FileText, Send, 
@@ -39,7 +40,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
   const [showPayModal, setShowPayModal] = useState(false);
   const [showBillModal, setShowBillModal] = useState(false);
   const [showExpenseReportModal, setShowExpenseReportModal] = useState(false);
-  const [selectedResidentPeriod, setSelectedResidentPeriod] = useState('active');
+  const [selectedResidentPeriod, setSelectedResidentPeriod] = useState('auto');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [passwordSaved, setPasswordSaved] = useState(false);
@@ -175,10 +176,19 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
     });
   }, [community]);
 
+  const effectiveResidentPeriod = useMemo(() => {
+    if (selectedResidentPeriod !== 'auto') return selectedResidentPeriod;
+    const hasActiveExpenses = (community?.expenses || []).length > 0;
+    if (!hasActiveExpenses && availableHistoricalPeriods.length > 0) {
+      return availableHistoricalPeriods[0].key;
+    }
+    return 'active';
+  }, [selectedResidentPeriod, community, availableHistoricalPeriods]);
+
   const activeHistoricalObj = useMemo(() => {
-    if (selectedResidentPeriod === 'active') return null;
-    return availableHistoricalPeriods.find((p) => p.key === selectedResidentPeriod) || null;
-  }, [selectedResidentPeriod, availableHistoricalPeriods]);
+    if (effectiveResidentPeriod === 'active') return null;
+    return availableHistoricalPeriods.find((p) => p.key === effectiveResidentPeriod) || null;
+  }, [effectiveResidentPeriod, availableHistoricalPeriods]);
 
   const communityForResidentReport = useMemo(() => {
     if (!community || !activeHistoricalObj) return community;
@@ -211,6 +221,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
 
   // Cálculos de la comunidad
   const commTotals = calculateCommunityTotals(community);
+  const handoverBase = resolveHandoverBillingBase(community, commTotals);
   const totalExpenses = commTotals.totalExpenses;
   const reserveFundAmount = commTotals.reserveFundAmount;
   const grandTotal = commTotals.grandTotal;
@@ -904,7 +915,9 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
 
                   <button
                     onClick={() => {
-                      setSelectedResidentPeriod('active');
+                      setSelectedResidentPeriod(
+                        handoverBase.isHandoverBaseActive ? handoverBase.basePeriodKey : 'active'
+                      );
                       setShowExpenseReportModal(true);
                     }}
                     className="w-full sm:w-auto px-5 py-3 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-bold text-sm rounded-2xl shadow-xs transition-colors flex items-center justify-center cursor-pointer"
@@ -917,12 +930,38 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
 
               </div>
 
-              {community.activePeriod?.originType === 'previous_admin' && (
-                <div className="mt-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs leading-relaxed">
-                  <strong>Constancia de Traspaso de Administración:</strong> Los gastos comunes del período{' '}
-                  <strong>{getMonthName(community.activePeriod.month)} {community.activePeriod.year}</strong> fueron determinados y cerrados por{' '}
-                  <strong>{community.activePeriod.closedByAdminName || 'la Administración Anterior'}</strong>. Su recaudación en la cuenta oficial del condominio es gestionada por{' '}
-                  <strong>ARANPRO Gestión Integral</strong> conforme al Acta de Traspaso.
+              {(community.activePeriod?.originType === 'previous_admin' || handoverBase.isHandoverBaseActive) && (
+                <div className="mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs leading-relaxed flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <strong className="block text-amber-900 uppercase tracking-wider text-[11px]">
+                      Origen de tu Saldo en Cobro — Gasto Común {handoverBase.isHandoverBaseActive ? `${getMonthName(handoverBase.baseHistory.month)} ${handoverBase.baseHistory.year}` : `${getMonthName(community.activePeriod.month)} ${community.activePeriod.year}`} (Cerrado por Administración Anterior)
+                    </strong>
+                    <p>
+                      {handoverBase.isHandoverBaseActive ? (
+                        <>
+                          El saldo actualmente en recaudación (pagar hasta el <strong>15-12-2026</strong>) proviene del cierre de <strong>{getMonthName(handoverBase.baseHistory.month)} {handoverBase.baseHistory.year}</strong> emitido por la <strong>{handoverBase.baseHistory.closedByAdminName || 'Administración Anterior'}</strong> (Gastos Comunes: <strong>{formatCLP(handoverBase.baseHistory.totalExpenses)}</strong> + Fondo de Reserva {handoverBase.baseHistory.reserveFundPercentage}%: <strong>{formatCLP(handoverBase.baseHistory.reserveFundAmount)}</strong> = Total Comunidad: <strong>{formatCLP(handoverBase.baseHistory.grandTotal)}</strong>). El período de <strong>{getMonthName(community.activePeriod?.month)} {community.activePeriod?.year}</strong> se encuentra en preparación bajo metodología <strong>ARANPRO</strong>.
+                        </>
+                      ) : (
+                        <>
+                          Los gastos comunes del período <strong>{getMonthName(community.activePeriod.month)} {community.activePeriod.year}</strong> fueron determinados y cerrados por <strong>{community.activePeriod.closedByAdminName || 'la Administración Anterior'}</strong>. Su recaudación en la cuenta oficial del condominio es gestionada por <strong>ARANPRO Gestión Integral</strong> conforme al Acta de Traspaso.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  {handoverBase.isHandoverBaseActive && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedResidentPeriod(handoverBase.basePeriodKey);
+                          setActiveTab('gastos');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-[#D4B895] font-black text-xs cursor-pointer"
+                      >
+                        Ver Desglose Noviembre ({formatCLP(handoverBase.baseHistory.grandTotal)})
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1187,12 +1226,14 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                     type="button"
                     onClick={() => setSelectedResidentPeriod('active')}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      selectedResidentPeriod === 'active'
+                      effectiveResidentPeriod === 'active'
                         ? 'bg-[#0F3D2E] text-[#D4B895] border-[#0F3D2E] shadow-xs'
                         : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                     }`}
                   >
-                    Período en Cobro ({getMonthName(community.activePeriod?.month)} {community.activePeriod?.year})
+                    {handoverBase.isHandoverBaseActive
+                      ? `Período en Preparación (${getMonthName(community.activePeriod?.month)} ${community.activePeriod?.year} • ARANPRO)`
+                      : `Período en Cobro (${getMonthName(community.activePeriod?.month)} ${community.activePeriod?.year})`}
                   </button>
                   {availableHistoricalPeriods.map((hp) => (
                     <button
@@ -1200,7 +1241,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                       type="button"
                       onClick={() => setSelectedResidentPeriod(hp.key)}
                       className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                        selectedResidentPeriod === hp.key
+                        effectiveResidentPeriod === hp.key
                           ? 'bg-[#0F3D2E] text-[#D4B895] border-[#0F3D2E] shadow-xs'
                           : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
                       }`}
@@ -1208,7 +1249,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                       <span>{hp.label}</span>
                       <span
                         className={`text-[9.5px] px-1.5 py-0.5 rounded-full font-bold ${
-                          selectedResidentPeriod === hp.key
+                          effectiveResidentPeriod === hp.key
                             ? 'bg-white/15 text-white'
                             : hp.isPrev
                             ? 'bg-amber-100 text-amber-900'
@@ -1316,6 +1357,42 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                       </tr>
                     ))}
                   </tbody>
+                  {displayedExpenses.length > 0 && (() => {
+                    const subtotalItems = displayedExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+                    const resPctShown = activeHistoricalObj ? activeHistoricalObj.reserveFundPercentage : (community.reserveFundPercentage ?? 5);
+                    const resAmtShown = Math.max(0, displayedTotal - subtotalItems);
+                    return (
+                      <tfoot className="bg-[#FAF9F5] border-t-2 border-[#0F3D2E]/20 text-xs">
+                        <tr>
+                          <td colSpan={4} className="px-5 py-2.5 text-right font-semibold text-slate-600">
+                            Subtotal Gastos del Período:
+                          </td>
+                          <td className="px-5 py-2.5 text-right font-bold text-slate-900">
+                            {formatCLP(subtotalItems)}
+                          </td>
+                          <td />
+                        </tr>
+                        <tr>
+                          <td colSpan={4} className="px-5 py-2 text-right font-semibold text-slate-600">
+                            Fondo de Reserva ({resPctShown}%):
+                          </td>
+                          <td className="px-5 py-2 text-right font-bold text-slate-800">
+                            {formatCLP(resAmtShown)}
+                          </td>
+                          <td />
+                        </tr>
+                        <tr className="bg-[#0F3D2E]/5">
+                          <td colSpan={4} className="px-5 py-3 text-right font-black text-[#0F3D2E]">
+                            TOTAL GASTOS COMUNES {displayedPeriodTitle.toUpperCase()}:
+                          </td>
+                          <td className="px-5 py-3 text-right font-black text-[#0F3D2E] text-sm">
+                            {formatCLP(displayedTotal)}
+                          </td>
+                          <td />
+                        </tr>
+                      </tfoot>
+                    );
+                  })()}
                 </table>
               </div>
             </div>
@@ -2026,7 +2103,17 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
       {/* MODAL COLILLA DE COBRO (IMPRIMIBLE / DESCARGABLE) */}
       {showBillModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/80 backdrop-blur-xs">
-          <IndividualExpenseBill community={isDemoActive ? {...community, name:displayCommunityName, bankInfo:demoBankInfo, documentLogo:null, slug:null} : community} unit={unit} fin={fin} totals={commTotals} company={companySettings}>              <button
+          <IndividualExpenseBill
+            community={
+              isDemoActive
+                ? { ...community, name: displayCommunityName, bankInfo: demoBankInfo, documentLogo: null, slug: null }
+                : handoverBase.billCommunity
+            }
+            unit={unit}
+            fin={fin}
+            totals={isDemoActive ? commTotals : handoverBase.billTotals}
+            company={companySettings}
+          >              <button
                   type="button"
                   onClick={handleShareBill}
                   className="px-3.5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl flex items-center cursor-pointer shadow-xs"

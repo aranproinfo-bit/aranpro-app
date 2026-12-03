@@ -30,6 +30,7 @@ import { NotificationCenterBell } from '../common/NotificationCenterBell';
 import { ExpenseReportModal } from '../common/ExpenseReportModal';
 import { HistoricalBillingTransferModal } from './HistoricalBillingTransferModal';
 import { CommunityModulesPicker, DEFAULT_COMMUNITY_MODULES, isCommunityModuleEnabled } from '../../utils/communityModules';
+import { resolveHandoverBillingBase } from '../../utils/miramarHandoverBase';
 import { UnitAccountStatementView } from './UnitAccountStatementView';
 import { EmailDispatchTrackingModule } from './EmailDispatchTrackingModule';
 import { PwaInstallButton } from '../layout/PwaPrompt';
@@ -16657,9 +16658,10 @@ _Administración ARANPRO_`;
       {activeUnitBill && currentCommunity && (() => {
         const fin = getUnitFinancials(activeUnitBill);
         const commTotals = calculateCommunityTotals(currentCommunity);
+        const { billCommunity, billTotals } = resolveHandoverBillingBase(currentCommunity, commTotals);
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/80">
-            <IndividualExpenseBill community={currentCommunity} unit={activeUnitBill} fin={fin} totals={commTotals} company={companySettings}>
+            <IndividualExpenseBill community={billCommunity} unit={activeUnitBill} fin={fin} totals={billTotals} company={companySettings}>
                   <button
                     onClick={() => sendEmailBill(activeUnitBill)}
                     className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs rounded-xl flex items-center"
