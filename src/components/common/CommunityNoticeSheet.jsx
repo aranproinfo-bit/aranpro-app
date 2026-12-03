@@ -181,10 +181,10 @@ function OfficialSealAndSignature({ companySettings, copyIndex, showReceiptLine 
       )}
 
       {/* Firma configurada de Administración */}
-      <div style={{ width: 158, textAlign: 'center', flexShrink: 0 }}>
+      <div style={{ width: 164, textAlign: 'center', flexShrink: 0 }}>
         <div
           style={{
-            height: 36,
+            minHeight: 38,
             display: 'flex',
             alignItems: 'flex-end',
             justifyContent: 'center',

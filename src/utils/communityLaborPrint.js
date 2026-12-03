@@ -24,8 +24,8 @@ html, body {min-height:0!important; height:auto!important; display:block!importa
 .labor-sheet .labor-document-identity {max-width:43%}
 .labor-sheet .labor-contract-end {margin-top:0!important;padding-top:7mm;font-family:system-ui,sans-serif}
 .labor-sheet .labor-signers {gap:32px!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}
-.labor-sheet .labor-signature-image {min-width:0;height:min(48px,calc(40px * var(--sign-scale, 1)))!important;
-  width:auto!important;max-width:min(52%,calc(152px * var(--sign-scale, 1)))!important;object-fit:contain!important;object-position:bottom;transform:none!important}
+.labor-sheet .labor-signature-image {min-width:0;height:min(96px,calc(38px * var(--sign-scale, 1.35)))!important;
+  width:auto!important;max-width:min(58%,calc(120px * var(--sign-scale, 1.35)))!important;object-fit:contain!important;object-position:bottom;transform:none!important}
 .labor-sheet .labor-signer-details {padding-top:6px!important}
 .labor-sheet .labor-signer-details > strong {font-size:12px!important;line-height:1.25;font-weight:900;color:#0f172a}
 .labor-sheet .labor-signer-details > div:first-of-type {font:9.5px/1.55 ui-monospace,Consolas,monospace!important}

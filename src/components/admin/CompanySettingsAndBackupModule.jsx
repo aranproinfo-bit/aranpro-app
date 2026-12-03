@@ -3026,10 +3026,11 @@ export const CompanySettingsAndBackupModule = ({
                   <span className="text-xs font-bold text-slate-700">Proporción en Documentos:</span>
                   <div className="flex items-center gap-1">
                     {[
-                      { scale: 0.9, label: '90% (Discreta)' },
-                      { scale: 1.0, label: '100% (Estándar Ideal)' },
-                      { scale: 1.12, label: '112% (Media)' },
-                      { scale: 1.22, label: '122% (Amplia)' }
+                      { scale: 1.0, label: '100%' },
+                      { scale: 1.35, label: '135%' },
+                      { scale: 1.75, label: '175%' },
+                      { scale: 2.1, label: '210%' },
+                      { scale: 2.5, label: '250% (Máx)' }
                     ].map(s => (
                       <button
                         key={s.scale}
@@ -3104,7 +3105,7 @@ export const CompanySettingsAndBackupModule = ({
                   Vista Previa a Proporción Real de Firma en PDF Carta ({Math.round(normalizeSignatureScale(signatureScale) * 100)}%)
                 </span>
                 <div className="p-6 bg-slate-50 border border-slate-200 rounded-2xl max-w-md mx-auto text-center space-y-2">
-                  <div className="h-14 flex items-end justify-center pb-1">
+                  <div className="min-h-[104px] flex items-end justify-center pb-1">
                     {signatureImage ? (
                       <img
                         src={signatureImage}

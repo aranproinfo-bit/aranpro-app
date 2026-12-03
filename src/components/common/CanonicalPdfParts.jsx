@@ -64,7 +64,7 @@ export function CanonicalPdfFinalSignature({ companyRut, phone, email, website, 
       </div>
     </div>
     <div className="transition-footer-signature text-center min-w-[220px]">
-      <div className="h-12 flex items-end justify-center pb-0.5">
+      <div className="min-h-12 flex items-end justify-center pb-0.5">
         {signature && <img src={signature} alt="Firma" className="mx-auto" style={getSignatureImgStyle(signatureScale, 'standard')} />}
       </div>
       <div className="border-t-[1.5px] border-slate-800 pt-0.5">

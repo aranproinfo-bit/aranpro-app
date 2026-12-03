@@ -744,7 +744,7 @@
 }
 
 .gov-sign-space {
-  height: 13.5mm;
+  min-height: 14mm;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -783,10 +783,10 @@
 }
 
 .gov-autograph {
-  height: 10mm;
-  max-height: 11.5mm !important;
+  height: 11mm;
+  max-height: 20mm;
   width: auto !important;
-  max-width: 36mm;
+  max-width: 44mm;
   object-fit: contain !important;
 }
 
