@@ -395,14 +395,17 @@ export const notificationService = {
     if (payment.status !== 'APROBADO' || !payment.receiptFolio || !isValidEmail(to) || !pdf) {
       throw new Error('Se requiere un pago aprobado con folio, PDF y correo válido.');
     }
-    const sender = community.email || community.bankInfo?.email || generateCommunityEmailProposal(community.name);
+    const [communityEmail, bankEmail] = [community.email, community.bankInfo?.email]
+      .map(email => isValidEmail(email) && !/[,;<>]/.test(email) ? email.trim() : '');
+    const sender = [communityEmail, bankEmail].find(email => /@aranpro\.cl$/i.test(email))
+      || generateCommunityEmailProposal(community.name) || 'contacto@aranpro.cl';
     const portalUrl = DOMAIN_CONFIG.getResidentLoginUrl(community.slug);
     const title = `Recibo de pago ${payment.receiptFolio}`;
     const intro = `Adjuntamos el recibo oficial del abono de ${formatCLP(payment.amount)} registrado para la unidad ${payment.unitNumber}.`;
     return resendMailService.sendSingleEmail({
       from: `Administración ${community.name} <${sender}>`,
       to: [to],
-      replyTo: community.bankInfo?.email || 'contacto@aranpro.cl',
+      replyTo: bankEmail || communityEmail || 'contacto@aranpro.cl',
       subject: `${title} · ${community.name} · Unidad ${payment.unitNumber}`,
       html: buildInstitutionalEmailHtml({
         badge: 'ARANPRO · Recaudación de gastos comunes',
@@ -416,7 +419,7 @@ export const notificationService = {
       }),
       text: `${title}. ${intro} Consulta tus pagos en ${portalUrl}`,
       attachments: [{ filename: `Recibo_${payment.receiptFolio}.pdf`, content: pdf }]
-    });
+    }, { usePortalGateway: true });
   },
 
   async notifyUnitCertificateIssued({ community, unit, cert, verifyUrl }) {

@@ -28,13 +28,13 @@ export const resendMailService = {
   /**
    * Envía un correo individual (con soporte para archivos adjuntos PDF en Base64)
    */
-  async sendSingleEmail({ from, to, replyTo, subject, html, text, attachments }) {
-    const apiKey = getResendApiKey();
-    if (!apiKey) {
+  async sendSingleEmail({ from, to, replyTo, subject, html, text, attachments }, { usePortalGateway = false } = {}) {
+    const apiKey = usePortalGateway ? null : getResendApiKey();
+    if (!usePortalGateway && !apiKey) {
       return { success: false, error: 'Falta configurar VITE_RESEND_API_KEY' };
     }
 
-    const endpoints = getResendEndpoints('single');
+    const endpoints = usePortalGateway ? ['/api/mail-gateway/emails'] : getResendEndpoints('single');
     let lastError = null;
 
     const payloadObj = {
@@ -54,7 +54,7 @@ export const resendMailService = {
         const response = await fetch(url, {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${apiKey}`,
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
             'Content-Type': 'application/json'
           },
           body: JSON.stringify(payloadObj)
@@ -62,10 +62,19 @@ export const resendMailService = {
 
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
+          if (usePortalGateway) {
+            return { success: false, error: `El servicio de correo rechazó el envío (HTTP ${response.status}). ${data.message || 'Inténtalo más tarde.'}` };
+          }
           throw new Error(data.message || `Error HTTP ${response.status}: ${data.name || 'Servidor Resend rechazó el envío'}`);
+        }
+        if (usePortalGateway && !data.id) {
+          return { success: false, error: 'El servicio de correo no confirmó la recepción del mensaje.' };
         }
         return { success: true, id: data.id, data };
       } catch (err) {
+        if (usePortalGateway) {
+          return { success: false, error: 'Se perdió la conexión con el servicio de correo. Revisa tu conexión y la bandeja de entrada antes de reintentar.' };
+        }
         lastError = err;
         console.error(`Error enviando correo vía ${url}:`, err);
       }

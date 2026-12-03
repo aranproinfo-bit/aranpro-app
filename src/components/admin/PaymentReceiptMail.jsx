@@ -40,13 +40,14 @@ export default function PaymentReceiptMail({ community, payment, frame }) {
     lock.current = true;
     setStatus('sending');
     setError('');
+    let pdf;
     try {
-      const pdf = await receiptPdf(frame.current);
+      pdf = await receiptPdf(frame.current);
       const result = await notificationService.emailPaymentReceipt({ community, payment, to: email, pdf });
       if (!result?.success || !result.id) throw new Error(result?.error || 'El proveedor no confirmó el envío.');
       setStatus('sent');
     } catch (err) {
-      setError(err.message || 'No se pudo enviar el recibo.');
+      setError(pdf ? err.message || 'No se pudo enviar el recibo.' : 'No se pudo preparar el PDF. Vuelve a abrir el recibo y comprueba que sus imágenes estén cargadas.');
       setStatus('ready');
     } finally {
       lock.current = false;
