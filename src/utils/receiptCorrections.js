@@ -1,4 +1,5 @@
 import { getUnitFinancials } from './unitFinancials.js';
+import { mergeReceiptMailLog } from './receiptMailStatus.js';
 
 const periodOf = p => p.accountSnapshot?.period || p.accountingPeriod || p.date?.slice(0, 7);
 const orderOf = p => /^REC-(\d{4})-(\d+)$/.exec(p.receiptFolio || '');
@@ -81,6 +82,11 @@ export function mergeReceiptCorrections(base, incoming) {
     if (!existing || (existing.correctedAt || '') >= incomingPayment.correctedAt) continue;
     const applied = correctReceipt(result, existing, incomingPayment, incomingPayment.correctedAt);
     if (applied.community) result = applied.community;
+  }
+  const sent = new Map((incoming.paymentReports || []).filter(p => p.receiptMailLog?.length).map(p => [p.id, p.receiptMailLog]));
+  if (sent.size) {
+    const reports = (result.paymentReports || []).map(p => mergeReceiptMailLog(p, sent.get(p.id)));
+    if (reports.some((p, index) => p !== result.paymentReports[index])) result = { ...result, paymentReports: reports };
   }
   return result;
 }

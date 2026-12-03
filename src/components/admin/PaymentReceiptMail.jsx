@@ -3,6 +3,7 @@ import { Mail } from 'lucide-react';
 import capture from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import { notificationService, paymentReceiptRecipient } from '../../services/notificationService';
+import { lastReceiptMail, receiptMailVersion } from '../../utils/receiptMailStatus';
 
 async function receiptPdf(frame) {
   const doc = frame?.contentDocument;
@@ -41,11 +42,12 @@ async function receiptPdf(frame) {
   return pdf.output('datauristring').split(',')[1];
 }
 
-export default function PaymentReceiptMail({ community, payment, frame }) {
+export default function PaymentReceiptMail({ community, payment, frame, onAccepted }) {
   const email = paymentReceiptRecipient(community, payment);
   const lock = useRef(false);
   const [status, setStatus] = useState('ready');
   const [error, setError] = useState('');
+  const previous = lastReceiptMail(payment, email);
 
   async function send() {
     if (!email || lock.current) return;
@@ -57,6 +59,7 @@ export default function PaymentReceiptMail({ community, payment, frame }) {
       pdf = await receiptPdf(frame.current);
       const result = await notificationService.emailPaymentReceipt({ community, payment, to: email, pdf });
       if (!result?.success || !result.id) throw new Error(result?.error || 'El proveedor no confirmó el envío.');
+      onAccepted({ messageId: result.id, sentAt: new Date().toISOString(), to: email, version: receiptMailVersion(payment) });
       setStatus('sent');
     } catch (err) {
       setError(pdf ? err.message || 'No se pudo enviar el recibo.' : 'No se pudo preparar el PDF. Vuelve a abrir el recibo y comprueba que sus imágenes estén cargadas.');
@@ -73,11 +76,11 @@ export default function PaymentReceiptMail({ community, payment, frame }) {
         <button type="button" onClick={send} disabled={!email || status !== 'ready'}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#103f32] px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-60">
           <Mail aria-hidden="true" className="w-3.5 h-3.5" />
-          {status === 'sending' ? 'Enviando…' : status === 'sent' ? 'Enviado' : 'Enviar por correo'}
+          {status === 'sending' ? 'Enviando…' : status === 'sent' ? 'Enviado' : previous ? 'Reenviar por correo' : 'Enviar por correo'}
         </button>
       </div>
       <p role="status" className={error ? 'text-red-700' : 'text-emerald-800'}>
-        {error || (status === 'sent' ? `El servicio de correo aceptó el envío a ${email}.` : '')}
+        {error || (previous ? `Enviado a ${previous.to} · ${new Date(previous.sentAt).toLocaleString('es-CL')}` : '')}
       </p>
     </div>
   );

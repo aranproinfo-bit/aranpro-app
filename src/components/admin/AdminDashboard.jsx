@@ -5,6 +5,8 @@ import { PortalCode } from '../common/IndividualExpenseBill';
 import { DOMAIN_CONFIG } from '../../config/domains';
 import { PaymentReceipt } from '../common/AccountingPage';
 import PaymentReceiptMail from './PaymentReceiptMail';
+import { paymentReceiptRecipient } from '../../services/notificationService';
+import { lastReceiptMail } from '../../utils/receiptMailStatus';
 import { ReceiptCorrectionDialog } from './ReceiptCorrectionDialog';
 import { printAllocationSheet } from '../common/AllocationSheet';
 import { paidToSupplier } from '../../utils/expenseBilling';
@@ -140,7 +142,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     communities, addCommunity, updateCommunity, deleteCommunity, 
     getUnitFinancials, addUnit, updateUnit, deleteUnit, toggleUnitPaid,
     addUnitNote, deleteUnitNote,
-    registerManualPayment, changeApprovedReceipt, importUnitsFromExcel, toggleUnitCommittee,
+    registerManualPayment, recordReceiptMail, changeApprovedReceipt, importUnitsFromExcel, toggleUnitCommittee,
     addExpense, updateExpense, toggleExpenseStatus, toggleExpenseApproval,
     deleteExpense, duplicateRecurringExpenses,
     addProvider, updateProvider, deleteProvider,
@@ -234,7 +236,6 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   });
   const [quickPayFilterStatus, setQuickPayFilterStatus] = useState('ALL'); // 'ALL' | 'CARTOLA' | 'VECINO'
   const [quickPayHistorySearch, setQuickPayHistorySearch] = useState('');
-  const [quickPaySuccessToast, setQuickPaySuccessToast] = useState(null);
 
   // --- Estados para Subir Cartola Bancaria & Reconocimiento Automático Visual ---
   const [showBankStatementUploadModal, setShowBankStatementUploadModal] = useState(false);
@@ -269,16 +270,17 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
         className="rounded-lg border border-red-200 p-1.5 text-red-700 hover:bg-red-50"><Trash2 size={14} /></button>
     </>
   );
-  const openPaymentReceipt = (payment) => setActivePaymentReceipt({
-    ...payment, communityId: currentCommunity.id, communityName: currentCommunity.name
-  });
-  const receiptMailButton = (payment) => payment.status === 'APROBADO' && payment.receiptFolio && (
-    <button type="button" onClick={() => openPaymentReceipt(payment)}
-      title="Enviar recibo por correo" aria-label={`Enviar recibo ${payment.receiptFolio} por correo`}
-      className="px-2 py-1 bg-[#103f32] text-white font-bold text-xs rounded-lg inline-flex items-center gap-1 cursor-pointer">
-      <Mail aria-hidden="true" className="w-3.5 h-3.5" /> Correo
-    </button>
-  );
+  const openPaymentReceipt = payment => setActivePaymentReceipt({ id: payment.id, communityId: currentCommunity.id });
+  const receiptMailButton = payment => {
+    if (payment.status !== 'APROBADO' || !payment.receiptFolio) return null;
+    const sent = lastReceiptMail(payment, paymentReceiptRecipient(currentCommunity, payment));
+    const label = sent ? `Enviado a ${sent.to} · ${new Date(sent.sentAt).toLocaleString('es-CL')}` : 'Enviar recibo por correo';
+    return <button type="button" onClick={() => openPaymentReceipt(payment)}
+      title={label} aria-label={`${label} · ${payment.receiptFolio}`}
+      className={`px-2 py-1 font-bold text-xs rounded-lg inline-flex items-center gap-1 cursor-pointer ${sent ? 'bg-emerald-100 text-emerald-900' : 'bg-[#103f32] text-white'}`}>
+      <Mail aria-hidden="true" size={14} /> Correo {sent && <Check aria-hidden="true" size={13} />}
+    </button>;
+  };
   const [copiedSlug, setCopiedSlug] = useState(null);
   const [splitMode, setSplitMode] = useState('equal'); // 'equal' | 'prorated'
   const [billingMonth, setBillingMonth] = useState(12);
@@ -810,6 +812,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [brandingSaved, setBrandingSaved] = useState(false);
 
   const currentCommunity = communities.find(c => c.id === selectedCommunityId) || communities[0];
+  const receiptInView = activePaymentReceipt && currentCommunity?.id === activePaymentReceipt.communityId
+    ? currentCommunity.paymentReports?.find(p => p.id === activePaymentReceipt.id) : null;
   const signoffPeriod = currentCommunity?.activePeriod?.year+'-'+String(currentCommunity?.activePeriod?.month).padStart(2,'0');
   const committeeClosingSignoff = currentCommunity?.closingSignoffs?.[signoffPeriod] || {status:'pendiente',member:'',role:'',notes:''};
   const setCommitteeClosingSignoff = next => updateCommunity(currentCommunity.id,{closingSignoffs:{
@@ -1940,7 +1944,6 @@ _Administración ARANPRO_`;
         createReceipt: true
       });
     }
-    setQuickPaySuccessToast(null);
     setShowQuickBankPaymentModal(true);
   };
 
@@ -2027,13 +2030,14 @@ _Administración ARANPRO_`;
   }, [quickPaySelectedUnit, currentCommunity?.paymentReports]);
 
   // Aprobación y conciliación de colilla enviada por el vecino (evita duplicar)
+  const showSavedPayment = id => {
+    setShowQuickBankPaymentModal(false);
+    setActivePaymentReceipt({ communityId: currentCommunity.id, id, justSaved: true });
+  };
+
   const handleApproveNeighborColilla = (reportId) => {
     approvePayment(currentCommunity.id, reportId);
-    setQuickPaySuccessToast('¡Comprobante del vecino verificado y conciliado exitosamente con la cartola bancaria!');
-    setTimeout(() => {
-      setShowQuickBankPaymentModal(false);
-      setQuickPaySuccessToast(null);
-    }, 1800);
+    showSavedPayment(reportId);
   };
 
   // Registro y conciliación de pago manual de cartola bancaria
@@ -2053,18 +2057,15 @@ _Administración ARANPRO_`;
         : `Pago verificado por Cartola Bancaria (${quickPayForm.bank}${quickPayForm.transferNumber ? ` - N° ${quickPayForm.transferNumber}` : ''})`
     };
 
-    registerManualPayment(currentCommunity.id, quickPaySelectedUnit.id, payload);
-    setQuickPaySuccessToast(`¡Pago de ${formatCLP(parseFloat(quickPayForm.amount) || 0)} registrado y conciliado con éxito para ${getUnitLabel(currentCommunity?.type, false)} ${quickPaySelectedUnit.number}!`);
-    setTimeout(() => {
-      setShowQuickBankPaymentModal(false);
-      setQuickPaySuccessToast(null);
-    }, 1500);
+    const paymentId = registerManualPayment(currentCommunity.id, quickPaySelectedUnit.id, payload);
+    showSavedPayment(paymentId);
   };
 
   // Enlace para notificar por WhatsApp al vecino la conciliación oficial de su pago
   const generatePaymentWhatsAppUrl = (payment) => {
     if (!payment || !currentCommunity) return '';
-    const unit = (currentCommunity.units || []).find(u => String(u.number) === String(payment.unitNumber));
+    const matches = (currentCommunity.units || []).filter(u => payment.unitId ? u.id === payment.unitId : String(u.number) === String(payment.unitNumber));
+    const unit = matches.length === 1 ? matches[0] : null;
     const phone = unit?.phone || '';
     const cleanPhone = phone.replace(/[^0-9]/g, '');
     const unitLabel = `${getUnitLabel(currentCommunity.type, false)} ${payment.unitNumber}`;
@@ -5971,7 +5972,7 @@ _Administración ARANPRO_`;
                         <td className="px-5 py-3.5 text-center">
                           {pay.status === 'PENDIENTE' ? (
                             <button
-                              onClick={() => approvePayment(currentCommunity.id, pay.id)}
+                              onClick={() => handleApproveNeighborColilla(pay.id)}
                               className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg shadow-2xs cursor-pointer"
                             >
                               Aprobar Pago / Abono
@@ -6154,7 +6155,7 @@ _Administración ARANPRO_`;
                         )}
                         <button
                           type="button"
-                          onClick={() => approvePayment(currentCommunity.id, pay.id)}
+                          onClick={() => handleApproveNeighborColilla(pay.id)}
                           className="flex-1 py-1 px-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg text-center cursor-pointer shadow-2xs flex items-center justify-center space-x-1"
                         >
                           <CheckCircle2 className="w-3 h-3" />
@@ -14360,13 +14361,6 @@ _Administración ARANPRO_`;
                 </p>
               </div>
 
-              {/* Toast de éxito temporal si se acaba de registrar */}
-              {quickPaySuccessToast && (
-                <div className="p-3 bg-emerald-500 text-white text-xs font-bold text-center flex items-center justify-center space-x-2 animate-bounce">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{quickPaySuccessToast}</span>
-                </div>
-              )}
 
               <div className="p-5 sm:p-6 space-y-4.5 max-h-[78vh] overflow-y-auto">
                 {/* 1. BUSCADOR PREDICTIVO INTELIGENTE (ESTILO CARTOLA) */}
@@ -16779,10 +16773,26 @@ _Administración ARANPRO_`;
         payment={receiptCorrection.payment} removing={receiptCorrection.removing}
         onClose={() => setReceiptCorrection(null)}
         onSave={fields => changeApprovedReceipt(currentCommunity.id, receiptCorrection.payment, fields)} />}
-      {activePaymentReceipt && activePaymentReceipt.communityId === currentCommunity.id && <PaymentReceipt payment={activePaymentReceipt} community={currentCommunity} company={companySettings}
+      {activePaymentReceipt?.justSaved && activePaymentReceipt.communityId === currentCommunity.id && (!receiptInView || receiptInView.status !== 'APROBADO') && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/65 p-4">
+          <div role="dialog" aria-label="Registro de pago" className="rounded-xl bg-white p-5">
+            <p>{receiptInView ? 'El pago sigue pendiente de aprobación. Revisa la unidad asociada.' : 'Este registro no generó un recibo nuevo. Revisa el total abonado en la cuenta de la unidad.'}</p>
+            <button type="button" className="mt-3 rounded-lg bg-[#103f32] px-3 py-2 text-white" onClick={() => setActivePaymentReceipt(null)}>Cerrar</button>
+          </div>
+        </div>
+      )}
+      {receiptInView && (!activePaymentReceipt.justSaved || receiptInView.status === 'APROBADO') && <PaymentReceipt key={receiptInView.id} payment={receiptInView} community={currentCommunity} company={companySettings}
         onClose={() => setActivePaymentReceipt(null)}
-        renderActions={activePaymentReceipt.status === 'APROBADO' && activePaymentReceipt.receiptFolio
-          ? frame => <PaymentReceiptMail frame={frame} payment={activePaymentReceipt} community={currentCommunity} />
+        renderActions={receiptInView.status === 'APROBADO' && receiptInView.receiptFolio
+          ? frame => <>
+            {activePaymentReceipt.justSaved && <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 px-4 py-2">
+              <div><strong className="text-emerald-950">Pago registrado · {receiptInView.receiptFolio}</strong>
+                <p className="text-sm">Unidad {receiptInView.unitNumber} · {formatCLP(receiptInView.amount)}. ¿Quieres compartir el respaldo?</p></div>
+              <a href={generatePaymentWhatsAppUrl(receiptInView)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 px-2 py-1 text-xs font-bold text-emerald-900"><MessageCircle size={14} /> WhatsApp</a>
+            </div>}
+            <PaymentReceiptMail frame={frame} payment={receiptInView} community={currentCommunity}
+              onAccepted={entry => recordReceiptMail(currentCommunity.id, receiptInView.id, entry)} />
+          </>
           : undefined} />}
       {/* MODAL VER COLILLA DE COBRO DE UNA UNIDAD (MODELO CONTABLE DE COMUNIDADES) */}
       {activeUnitBill && currentCommunity && (() => {

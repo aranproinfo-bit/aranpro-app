@@ -197,7 +197,7 @@ export function PaymentReceipt({ payment, community, company, onClose, renderAct
     </main>
   );
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center p-3">
+    <div className="fixed inset-0 z-50 bg-slate-900/80 overflow-y-auto p-3 grid items-start sm:items-center">
       <AccountingPage community={community} title={title} reference={payment.receiptFolio}
         onClose={onClose} renderActions={renderActions} sheet={sheet} extraCss={receiptCss} />
     </div>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { correctReceipt, mergeReceiptCorrections, nextReceiptFolio } from '../src/utils/receiptCorrections.js';
+import { lastReceiptMail, receiptMailVersion } from '../src/utils/receiptMailStatus.js';
 
 const unit = { id: 'u', number: 50, paidAmount: 505000, currentCharge: 25000, paid: true };
 const original = { id: 'p', receiptFolio: 'REC-2026-004', unitId: 'u', unitNumber: 50, amount: 500000,
@@ -7,6 +8,14 @@ const original = { id: 'p', receiptFolio: 'REC-2026-004', unitId: 'u', unitNumbe
 const later = { ...original, id: 'next', receiptFolio: 'REC-2026-005', amount: 5000, accountSnapshot: { period: '2026-12', before: -475000, after: -480000 } };
 const c = { units: [unit], activePeriod: { month: 12, year: 2026 }, paymentReports: [later, original] };
 const changed = correctReceipt(c, original, { ...original, amount: 10000 }, 't1').community;
+const entry = { messageId: 'mail-1', to: 'unidad@example.org', sentAt: '2026-12-03T10:30:00Z', version: receiptMailVersion(original) };
+const notified = { ...c, paymentReports: [later, { ...original, receiptMailLog: [entry] }] };
+const synced = mergeReceiptCorrections(c, notified);
+assert.equal(lastReceiptMail(synced.paymentReports[1], 'UNIDAD@example.org'), entry);
+assert.equal(lastReceiptMail(synced.paymentReports[1], 'nuevo@example.org'), undefined);
+assert.equal(mergeReceiptCorrections(synced, notified), synced);
+const revised = mergeReceiptCorrections(changed, notified);
+assert.equal(lastReceiptMail(revised.paymentReports[1], entry.to), undefined);
 assert.equal(changed.units[0].paidAmount, 15000);
 assert.equal(changed.units[0].paid, false);
 assert.deepEqual(changed.paymentReports.map(p => p.accountSnapshot.after), [10000, 15000]);

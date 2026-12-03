@@ -1,4 +1,5 @@
 import { getUnitFinancials } from '../utils/unitFinancials';
+import { mergeReceiptMailLog } from '../utils/receiptMailStatus';
 import { correctReceipt, nextReceiptFolio, mergeReceiptCorrections } from '../utils/receiptCorrections';
 import { periodCharges } from '../utils/expenseBilling';
 import { normalizeCommunityModules } from '../utils/communityModules';
@@ -869,6 +870,7 @@ export const CommunityProvider = ({ children }) => {
       before:before.pendingDebt-before.favorBalance, after:after.pendingDebt-after.favorBalance};
   };
   const registerManualPayment = (communityId, unitId, paymentData) => {
+    const paymentId = 'pay-manual-' + crypto.randomUUID();
     setCommunities(prev => prev.map(c => {
       if (c.id !== communityId) return c;
       const targetUnit = (c.units || []).find(u => u.id === unitId);
@@ -896,7 +898,7 @@ export const CommunityProvider = ({ children }) => {
       if (newPaidAmount > previousPaid && paymentData.createReceipt !== false) {
         const receiptFolio = nextReceiptFolio(c);
         const newReport = {
-          id: `pay-manual-${Date.now()}`,
+          id: paymentId,
           unitNumber: targetUnit.number,
           owner: paymentData.payerName || targetUnit.owner,
           unitId: targetUnit.id,
@@ -921,6 +923,13 @@ export const CommunityProvider = ({ children }) => {
         units: updatedUnits,
         paymentReports: updatedReports
       };
+    }));
+    return paymentId;
+  };
+
+  const recordReceiptMail = (communityId, paymentId, entry) => {
+    setCommunities(prev => prev.map(c => c.id !== communityId ? c : {
+      ...c, paymentReports: (c.paymentReports || []).map(p => p.id === paymentId ? mergeReceiptMailLog(p, [entry]) : p)
     }));
   };
 
@@ -2736,6 +2745,7 @@ export const CommunityProvider = ({ children }) => {
       deleteUnitNote,
       toggleUnitPaid,
       registerManualPayment,
+      recordReceiptMail,
       changeApprovedReceipt,
       importUnitsFromExcel,
       toggleUnitCommittee,
