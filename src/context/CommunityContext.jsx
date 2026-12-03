@@ -112,33 +112,33 @@ export const CommunityProvider = ({ children }) => {
             providers: Array.isArray(c.providers) && c.providers.length > 0
               ? c.providers
               : (initialMatch?.providers || initialChileanProviders || []),
-            historicalExpenses: Array.isArray(c.historicalExpenses) && c.historicalExpenses.length > 0
-              ? c.historicalExpenses
-              : (initialMatch?.historicalExpenses || initialHistoricalExpenses || []),
-            writtenConsultations: Array.isArray(c.writtenConsultations) && c.writtenConsultations.length > 0
-              ? c.writtenConsultations
-              : INITIAL_WRITTEN_CONSULTATIONS,
-            assemblyMinutes: Array.isArray(c.assemblyMinutes) && c.assemblyMinutes.length > 0
-              ? c.assemblyMinutes
-              : INITIAL_ASSEMBLY_MINUTES,
-            registeredProxies: Array.isArray(c.registeredProxies) && c.registeredProxies.length > 0
-              ? c.registeredProxies
-              : INITIAL_REGISTERED_PROXIES,
-            preventiveMaintenances: Array.isArray(c.preventiveMaintenances) && c.preventiveMaintenances.length > 0
-              ? c.preventiveMaintenances
-              : INITIAL_PREVENTIVE_MAINTENANCES,
-            communityTickets: Array.isArray(c.communityTickets) && c.communityTickets.length > 0
-              ? c.communityTickets
-              : INITIAL_COMMUNITY_TICKETS,
-            committeeMeetings: Array.isArray(c.committeeMeetings) && c.committeeMeetings.length > 0
-              ? c.committeeMeetings
-              : INITIAL_COMMITTEE_MEETINGS,
-            committeeNovedades: Array.isArray(c.committeeNovedades) && c.committeeNovedades.length > 0
-              ? c.committeeNovedades
-              : INITIAL_COMMITTEE_NOVEDADES,
-            committeeTasks: Array.isArray(c.committeeTasks) && c.committeeTasks.length > 0
-              ? c.committeeTasks
-              : INITIAL_COMMITTEE_TASKS
+            historicalExpenses: Array.isArray(c.historicalExpenses)
+              ? (c.historicalExpenses.length > 0 ? c.historicalExpenses : (initialMatch ? (initialMatch.historicalExpenses || initialHistoricalExpenses || []) : []))
+              : (initialMatch ? (initialMatch.historicalExpenses || initialHistoricalExpenses || []) : []),
+            writtenConsultations: Array.isArray(c.writtenConsultations)
+              ? (c.writtenConsultations.length > 0 ? c.writtenConsultations : (initialMatch ? INITIAL_WRITTEN_CONSULTATIONS : []))
+              : (initialMatch ? INITIAL_WRITTEN_CONSULTATIONS : []),
+            assemblyMinutes: Array.isArray(c.assemblyMinutes)
+              ? (c.assemblyMinutes.length > 0 ? c.assemblyMinutes : (initialMatch ? INITIAL_ASSEMBLY_MINUTES : []))
+              : (initialMatch ? INITIAL_ASSEMBLY_MINUTES : []),
+            registeredProxies: Array.isArray(c.registeredProxies)
+              ? (c.registeredProxies.length > 0 ? c.registeredProxies : (initialMatch ? INITIAL_REGISTERED_PROXIES : []))
+              : (initialMatch ? INITIAL_REGISTERED_PROXIES : []),
+            preventiveMaintenances: Array.isArray(c.preventiveMaintenances)
+              ? (c.preventiveMaintenances.length > 0 ? c.preventiveMaintenances : (initialMatch ? INITIAL_PREVENTIVE_MAINTENANCES : []))
+              : (initialMatch ? INITIAL_PREVENTIVE_MAINTENANCES : []),
+            communityTickets: Array.isArray(c.communityTickets)
+              ? (c.communityTickets.length > 0 ? c.communityTickets : (initialMatch ? INITIAL_COMMUNITY_TICKETS : []))
+              : (initialMatch ? INITIAL_COMMUNITY_TICKETS : []),
+            committeeMeetings: Array.isArray(c.committeeMeetings)
+              ? (c.committeeMeetings.length > 0 ? c.committeeMeetings : (initialMatch ? INITIAL_COMMITTEE_MEETINGS : []))
+              : (initialMatch ? INITIAL_COMMITTEE_MEETINGS : []),
+            committeeNovedades: Array.isArray(c.committeeNovedades)
+              ? (c.committeeNovedades.length > 0 ? c.committeeNovedades : (initialMatch ? INITIAL_COMMITTEE_NOVEDADES : []))
+              : (initialMatch ? INITIAL_COMMITTEE_NOVEDADES : []),
+            committeeTasks: Array.isArray(c.committeeTasks)
+              ? (c.committeeTasks.length > 0 ? c.committeeTasks : (initialMatch ? INITIAL_COMMITTEE_TASKS : []))
+              : (initialMatch ? INITIAL_COMMITTEE_TASKS : [])
           };
         });
       } catch (e) { console.error(e); }
