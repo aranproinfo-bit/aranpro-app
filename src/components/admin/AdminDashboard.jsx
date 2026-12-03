@@ -262,8 +262,9 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   });
   const receiptMailButton = (payment) => payment.status === 'APROBADO' && payment.receiptFolio && (
     <button type="button" onClick={() => openPaymentReceipt(payment)}
-      className="px-3 py-1 bg-[#103f32] text-white font-bold text-xs rounded-lg inline-flex items-center cursor-pointer">
-      <Mail className="w-3 h-3 mr-1" /> Enviar recibo por correo
+      title="Enviar recibo por correo" aria-label={`Enviar recibo ${payment.receiptFolio} por correo`}
+      className="px-2 py-1 bg-[#103f32] text-white font-bold text-xs rounded-lg inline-flex items-center gap-1 cursor-pointer">
+      <Mail aria-hidden="true" className="w-3.5 h-3.5" /> Correo
     </button>
   );
   const [copiedSlug, setCopiedSlug] = useState(null);

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { Mail } from 'lucide-react';
 import capture from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import { notificationService, paymentReceiptRecipient } from '../../services/notificationService';
@@ -57,8 +58,9 @@ export default function PaymentReceiptMail({ community, payment, frame }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p>{email ? `Destinatario de la unidad ${payment.unitNumber} · ${email}` : 'Revisa la unidad y su correo en Nómina & Saldos para habilitar el envío.'}</p>
         <button type="button" onClick={send} disabled={!email || status !== 'ready'}
-          className="rounded-lg bg-[#103f32] px-3 py-2 font-bold text-white disabled:opacity-60">
-          {status === 'sending' ? 'Enviando…' : status === 'sent' ? 'Recibo enviado' : 'Enviar PDF por correo'}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#103f32] px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-60">
+          <Mail aria-hidden="true" className="w-3.5 h-3.5" />
+          {status === 'sending' ? 'Enviando…' : status === 'sent' ? 'Enviado' : 'Enviar por correo'}
         </button>
       </div>
       <p role="status" className={error ? 'text-red-700' : 'text-emerald-800'}>
