@@ -10,22 +10,34 @@ async function receiptPdf(frame) {
   if (!sheet) throw new Error('Espera a que cargue el recibo y vuelve a intentar.');
   await Promise.all(Array.from(doc.images, image => image.decode()));
   await doc.fonts.ready;
+  let portalLinks = [];
   const canvas = await capture(sheet, {
     scale: 2, windowWidth: 1024, windowHeight: 1056,
     useCORS: true, backgroundColor: '#ffffff', logging: false,
-    onclone(clone) {
+    onclone(clone, clonedSheet) {
       // Aplicar las mismas reglas de impresión que usa el botón Imprimir.
       for (const style of clone.styleSheets) {
         for (const rule of style.cssRules) {
           if (rule.media?.mediaText === 'print') rule.media.mediaText = 'all';
         }
       }
+      const bounds = clonedSheet.getBoundingClientRect();
+      portalLinks = Array.from(clonedSheet.querySelectorAll('.receipt-portal a'), link => {
+        const rect = link.getBoundingClientRect();
+        return { x: (rect.left - bounds.left) / bounds.width, y: (rect.top - bounds.top) / bounds.height,
+          w: rect.width / bounds.width, h: rect.height / bounds.height, url: link.href };
+      });
     }
   });
-  const pdf = new jsPDF({ unit: 'mm', format: 'letter', compress: true });
-  const scale = Math.min(215.9 / canvas.width, (279.4 - 12) / canvas.height);
+  const pdf = new jsPDF({ unit: 'mm', orientation: 'landscape', format: [215.9, 139.7], compress: true });
+  const scale = Math.min(215.9 / canvas.width, 139.7 / canvas.height);
   const width = canvas.width * scale;
-  pdf.addImage(canvas, 'PNG', (215.9 - width) / 2, 6, width, canvas.height * scale);
+  const height = canvas.height * scale;
+  const left = (215.9 - width) / 2;
+  pdf.addImage(canvas, 'PNG', left, 0, width, height);
+  for (const link of portalLinks) {
+    pdf.link(left + link.x * width, link.y * height, link.w * width, link.h * height, { url: link.url });
+  }
   return pdf.output('datauristring').split(',')[1];
 }
 

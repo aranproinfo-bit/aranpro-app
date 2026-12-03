@@ -6,6 +6,7 @@ import { PortalCode, getCommunityInitials } from './IndividualExpenseBill';
 import { DOMAIN_CONFIG } from '../../config/domains';
 import { formatCLP, getMonthName } from '../../utils/formatters';
 import css from './communityAccounting.css?raw';
+import receiptCss from './paymentReceipt.css?raw';
 
 export const periodKey = (p) =>
   p?.year && p?.month ? p.year + '-' + String(p.month).padStart(2, '0') : '';
@@ -89,7 +90,7 @@ export function AccountingPageSheet({ community, company, title, reference, hero
   );
 }
 
-export function AccountingPage({ community, company, title, reference, hero, children, onClose, renderActions }) {
+export function AccountingPage({ community, company, title, reference, hero, children, onClose, renderActions, sheet, extraCss = '' }) {
   const frame = useRef(null);
   const doc = (
     <html lang="es">
@@ -98,10 +99,10 @@ export function AccountingPage({ community, company, title, reference, hero, chi
         <base href={window.location.origin + '/'} />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <title>{[title, community.name, reference].filter(Boolean).join(' · ')}</title>
-        <style>{css}</style>
+        <style>{css + extraCss}</style>
       </head>
       <body>
-        <AccountingPageSheet
+        {sheet ?? <AccountingPageSheet
           community={community}
           company={company}
           title={title}
@@ -109,7 +110,7 @@ export function AccountingPage({ community, company, title, reference, hero, chi
           hero={hero}
         >
           {children}
-        </AccountingPageSheet>
+        </AccountingPageSheet>}
       </body>
     </html>
   );
@@ -145,75 +146,60 @@ export function AccountingPage({ community, company, title, reference, hero, chi
 
 export function PaymentReceipt({ payment, community, company, onClose, renderActions }) {
   const snapshot = payment.accountSnapshot;
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center p-3">
-      <AccountingPage
-        community={community}
-        company={company}
-        title="Recibo oficial de pago"
-        reference={payment.receiptFolio ? 'Folio ' + payment.receiptFolio : 'Folio sin registrar'}
-        onClose={onClose}
-        renderActions={renderActions}
-        hero={[
-          ['Monto recibido', amount(payment.amount)],
-          ['Fecha del pago', date(payment.date)],
-          ['Unidad', payment.unitNumber]
-        ]}
-      >
-        <section>
-          <h2>Constancia de recepción</h2>
-          <p>
-            La administración de {community.name} registró un abono de <b>{amount(payment.amount)}</b>{' '}
-            en la cuenta de la unidad {payment.unitNumber}
-            {payment.owner ? ' a nombre de ' + payment.owner : ''}
-            {snapshot?.period ? ', correspondiente a ' + periodName(snapshot.period) : ''}.
-          </p>
-        </section>
-        {snapshot && (
-          <section>
-            <h2>Cómo quedó la cuenta al registrar el pago</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>Movimiento</th>
-                  <th>Importe</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Saldo antes del abono</td>
-                  <td>{balance(snapshot.before)}</td>
-                </tr>
-                <tr>
-                  <td>Abono de este recibo</td>
-                  <td>−{amount(payment.amount)}</td>
-                </tr>
-                <tr className="sum">
-                  <td>
-                    {snapshot.after < 0
-                      ? 'Saldo a favor después del abono'
-                      : 'Saldo pendiente después del abono'}
-                  </td>
-                  <td>{amount(snapshot.after)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </section>
-        )}
-        <section>
-          <h2>Identificación del movimiento</h2>
-          <div className="line">
-            <span>Referencia de operación</span>
-            <b>{payment.transferNumber || 'Sin registrar'}</b>
-          </div>
-          {snapshot?.period && (
-            <div className="line">
-              <span>Período del cobro</span>
-              <b>{periodName(snapshot.period)}</b>
+  const portal = DOMAIN_CONFIG.getResidentLoginUrl(community.slug);
+  const official = Boolean(payment.receiptFolio) && payment.status !== 'PENDIENTE';
+  const title = official ? 'Recibo de pago' : 'Registro de pago';
+  const details = [
+    ['Unidad', payment.unitNumber],
+    ['A nombre de', payment.owner],
+    ['Operación', payment.transferNumber],
+    ['Período del cobro', snapshot?.period && periodName(snapshot.period)]
+  ].filter(([, value]) => value != null && String(value).trim() !== '');
+  const sheet = (
+    <main className="sheet receipt">
+      <header className="receipt-head">
+        <div className="receipt-identity">
+          {community.documentLogo
+            ? <img src={community.documentLogo} alt="Logo de la comunidad" />
+            : <b className="receipt-initials">{getCommunityInitials(community.name)}</b>}
+          <div><strong>{community.name}</strong>{community.city && <small>{community.city}</small>}</div>
+        </div>
+        <img className="receipt-brand" src="/brand/ARANPRO_logo_horizontal_transparente_trimmed.png" alt="ARANPRO Gestión Integral" />
+      </header>
+      <div className="receipt-body">
+        <div className="receipt-stub">
+          <div className="receipt-folio"><small>Folio</small><b>{payment.receiptFolio || 'Sin registrar'}</b></div>
+          <div className="receipt-amount"><small>{official ? 'Monto recibido' : 'Monto informado'}</small><strong>{amount(payment.amount)}</strong></div>
+          <div><small>Fecha del pago</small><b>{date(payment.date)}</b></div>
+        </div>
+        <section className="receipt-detail">
+          <h1>{title}</h1>
+          <p>{official ? 'Abono registrado en la cuenta de gastos comunes de la unidad.' : 'Movimiento informado a la administración de la comunidad.'}</p>
+          <dl>{details.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+          {snapshot?.before != null && snapshot?.after != null && (
+            <div className="receipt-balance">
+              <div><small>Saldo anterior</small><b>{balance(snapshot.before)}</b></div>
+              <div><small>{snapshot.after < 0 ? 'Saldo a favor' : 'Saldo tras el pago'}</small><b>{amount(snapshot.after)}</b></div>
             </div>
           )}
         </section>
-      </AccountingPage>
+      </div>
+      <footer className="receipt-end">
+        <div className="receipt-portal">
+          <PortalCode url={portal} label="Consultar mis pagos y recibos" sizePx={60} />
+          <div><strong>Mis pagos y recibos</strong>
+            <p>Escanea el QR para consultar tu cuenta. Desde el menú de tu celular puedes instalar la app.</p>
+            <a href={portal}>{new URL(portal).host}</a>
+          </div>
+        </div>
+        <AccountingSignature company={company} compact />
+      </footer>
+    </main>
+  );
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center p-3">
+      <AccountingPage community={community} title={title} reference={payment.receiptFolio}
+        onClose={onClose} renderActions={renderActions} sheet={sheet} extraCss={receiptCss} />
     </div>
   );
 }
