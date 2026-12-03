@@ -179,14 +179,36 @@ export function FinanceSigningBlock({ company, contact = company, roles = [], la
   );
 }
 
+function formatAgreementDate(isoDate) {
+  if (!isoDate) return '';
+  const clean = String(isoDate).slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!m) return clean;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
 export function PaymentAgreementSheet({ community, company, agreement }) {
   if (!community || !agreement?.unit) return null;
-  const { unit, totalHist, cuotaMes, totalCuotas, pagadas = 0, lastInstallment, notes } = agreement;
+  const {
+    unit,
+    totalHist,
+    cuotaMes,
+    totalCuotas,
+    pagadas = 0,
+    lastInstallment,
+    notes,
+    agreementDate,
+    committeeAgreement,
+    debtPeriods,
+    firstDueDate
+  } = agreement;
   const unitLabel = [unit.tower, unit.number].filter(Boolean).join(' · ') || `Unidad ${unit.number}`;
   const adminName =
     company?.adminName ||
     company?.administratorName ||
     '____________________________';
+  const agreementDateText = formatAgreementDate(agreementDate);
+  const firstDueDateText = formatAgreementDate(firstDueDate);
 
   return (
     <div className="finance-closing-sheet closing-record">
@@ -236,12 +258,14 @@ export function PaymentAgreementSheet({ community, company, agreement }) {
         {unit.rut || '____________________'} · Unidad: {unitLabel}.
       </p>
       <p>
-        Fecha: ____ / ____ / ________ · Acuerdo del comité, acta y fecha: ____________________________________.
+        Fecha: <b>{agreementDateText || '____ / ____ / ________'}</b> · Acuerdo del comité, acta y fecha:{' '}
+        <b>{committeeAgreement?.trim() || '____________________________________'}</b>.
       </p>
 
       <h3>2. Deuda y forma de pago</h3>
       <p>
-        Las partes acuerdan pagar <b>{formatCLP(totalHist)}</b>, correspondiente a obligaciones de la unidad individualizadas en el estado de cuenta que se incorpora como antecedente. Períodos y conceptos comprendidos: ________________________________________________.
+        Las partes acuerdan pagar <b>{formatCLP(totalHist)}</b>, correspondiente a obligaciones de la unidad individualizadas en el estado de cuenta que se incorpora como antecedente. Períodos y conceptos comprendidos:{' '}
+        <b>{debtPeriods?.trim() || '________________________________________________'}</b>.
       </p>
       <p>
         El monto se pagará en <b>{totalCuotas} cuota(s) mensuales</b>
@@ -256,7 +280,7 @@ export function PaymentAgreementSheet({ community, company, agreement }) {
             de <b>{formatCLP(lastInstallment)}</b>
           </>
         )}
-        . La primera vence el ____ / ____ / ________ y las siguientes el mismo día de cada mes, o en la fecha que se acuerde por escrito.
+        . La primera vence el <b>{firstDueDateText || '____ / ____ / ________'}</b> y las siguientes el mismo día de cada mes, o en la fecha que se acuerde por escrito.
       </p>
 
       <h3>3. Cobros y seguimiento</h3>
@@ -271,7 +295,7 @@ export function PaymentAgreementSheet({ community, company, agreement }) {
       <p>
         {notes?.trim()
           ? notes
-          : '________________________________________________________________________________'}
+          : 'Sin condiciones adicionales distintas a las estipuladas en el presente convenio.'}
       </p>
       <p>
         Las partes declaran haber revisado los antecedentes de la deuda y reciben un ejemplar del convenio.

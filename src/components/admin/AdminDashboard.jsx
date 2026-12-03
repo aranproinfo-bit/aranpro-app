@@ -15569,6 +15569,10 @@ _Administración ARANPRO_`;
                       installmentAmount: parseFloat(editingUnit.repactacion.installmentAmount) || 0,
                       totalInstallments: parseInt(editingUnit.repactacion.totalInstallments) || 1,
                       paidInstallments: parseInt(editingUnit.repactacion.paidInstallments) || 0,
+                      agreementDate: editingUnit.repactacion.agreementDate || new Date().toISOString().slice(0, 10),
+                      committeeAgreement: editingUnit.repactacion.committeeAgreement || '',
+                      debtPeriods: editingUnit.repactacion.debtPeriods || '',
+                      firstDueDate: editingUnit.repactacion.firstDueDate || '',
                       notes: editingUnit.repactacion.notes || ''
                     }
                   : {
@@ -15577,6 +15581,10 @@ _Administración ARANPRO_`;
                       installmentAmount: 0,
                       totalInstallments: 0,
                       paidInstallments: 0,
+                      agreementDate: '',
+                      committeeAgreement: '',
+                      debtPeriods: '',
+                      firstDueDate: '',
                       notes: ''
                     };
 
@@ -16010,6 +16018,11 @@ _Administración ARANPRO_`;
                         const nextQuota = checked && existingQuota <= 0 && nextTotal > 0 && nextCount >= 1
                           ? Math.ceil(nextTotal / nextCount)
                           : existingQuota;
+                        const todayIso = new Date().toISOString().slice(0, 10);
+                        const nextMonthDue = new Date();
+                        nextMonthDue.setMonth(nextMonthDue.getMonth() + 1);
+                        nextMonthDue.setDate(10);
+                        const defaultFirstDue = nextMonthDue.toISOString().slice(0, 10);
                         setEditingUnit({
                           ...editingUnit,
                           repactacion: {
@@ -16019,6 +16032,10 @@ _Administración ARANPRO_`;
                             totalInstallments: nextCount,
                             installmentAmount: nextQuota,
                             paidInstallments: editingUnit.repactacion?.paidInstallments || 0,
+                            agreementDate: editingUnit.repactacion?.agreementDate || todayIso,
+                            committeeAgreement: editingUnit.repactacion?.committeeAgreement || '',
+                            debtPeriods: editingUnit.repactacion?.debtPeriods || '',
+                            firstDueDate: editingUnit.repactacion?.firstDueDate || defaultFirstDue,
                             notes: editingUnit.repactacion?.notes || ''
                           }
                         });
@@ -16170,6 +16187,83 @@ _Administración ARANPRO_`;
                         </span>
                       </div>
 
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-950 mb-1">Fecha del Convenio</label>
+                          <input
+                            type="date"
+                            value={editingUnit.repactacion.agreementDate || new Date().toISOString().slice(0, 10)}
+                            onChange={(e) =>
+                              setEditingUnit({
+                                ...editingUnit,
+                                repactacion: { ...editingUnit.repactacion, agreementDate: e.target.value }
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-950 mb-1">Vencimiento 1ª Cuota</label>
+                          <input
+                            type="date"
+                            value={editingUnit.repactacion.firstDueDate || ''}
+                            onChange={(e) =>
+                              setEditingUnit({
+                                ...editingUnit,
+                                repactacion: { ...editingUnit.repactacion, firstDueDate: e.target.value }
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-950 mb-1">Acuerdo del Comité (Acta y Fecha)</label>
+                          <input
+                            type="text"
+                            placeholder="Ej: Acta Sesión Comité N° 03 de fecha 02/12/2026"
+                            value={editingUnit.repactacion.committeeAgreement || ''}
+                            onChange={(e) =>
+                              setEditingUnit({
+                                ...editingUnit,
+                                repactacion: { ...editingUnit.repactacion, committeeAgreement: e.target.value }
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-950 mb-1">Períodos y Conceptos Comprendidos</label>
+                          <input
+                            type="text"
+                            placeholder="Ej: Gastos comunes impagos agosto a noviembre 2026"
+                            value={editingUnit.repactacion.debtPeriods || ''}
+                            onChange={(e) =>
+                              setEditingUnit({
+                                ...editingUnit,
+                                repactacion: { ...editingUnit.repactacion, debtPeriods: e.target.value }
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold text-amber-950 mb-1">Condiciones Adicionales / Glosa del Convenio</label>
+                        <input
+                          type="text"
+                          placeholder="Ej: Sin intereses ni multas mientras se mantenga al día el pago de las cuotas acordadas"
+                          value={editingUnit.repactacion.notes || ''}
+                          onChange={(e) =>
+                            setEditingUnit({
+                              ...editingUnit,
+                              repactacion: { ...editingUnit.repactacion, notes: e.target.value }
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+                        />
+                      </div>
+
                       <p className="text-xs text-amber-950">La celebración del convenio requiere el acuerdo del comité. Revise los antecedentes y las condiciones antes de firmar.</p>
                       <button type="button" className="px-3.5 py-2 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-[#D4B895] border border-[#D4B895] text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs" onClick={() => {
                         if (totalHist <= 0 || totalCuotas < 1 || cuotaMes <= 0 || (totalCuotas > 1 && (totalCuotas - 1) * cuotaMes >= totalHist)) {
@@ -16184,28 +16278,16 @@ _Administración ARANPRO_`;
                           totalCuotas,
                           pagadas,
                           lastInstallment,
+                          agreementDate: editingUnit.repactacion.agreementDate || new Date().toISOString().slice(0, 10),
+                          committeeAgreement: editingUnit.repactacion.committeeAgreement || '',
+                          debtPeriods: editingUnit.repactacion.debtPeriods || '',
+                          firstDueDate: editingUnit.repactacion.firstDueDate || '',
                           notes: editingUnit.repactacion.notes || ''
                         });
                       }}>
                         <Eye className="w-3.5 h-3.5" />
                         <span>Vista Previa / Convenio para Firma (PDF)</span>
                       </button>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-amber-950 mb-1">Glosa / Detalle del Convenio</label>
-                        <input
-                          type="text"
-                          placeholder="Ej: Convenio firmado en 10 cuotas mensuales sin intereses"
-                          value={editingUnit.repactacion.notes || ''}
-                          onChange={(e) =>
-                            setEditingUnit({
-                              ...editingUnit,
-                              repactacion: { ...editingUnit.repactacion, notes: e.target.value }
-                            })
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
-                        />
-                      </div>
                     </div>
                   );
                 })()}
