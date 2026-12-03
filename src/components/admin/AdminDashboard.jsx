@@ -1547,8 +1547,19 @@ _Administración ARANPRO_`;
 
   // Impresión directa aislada y generación de PDF formal delegada a la utilidad estándar ARANPRO
   const printDocumentDirectly = (elementId, documentTitle = 'Documento Oficial ARANPRO', options = {}) => {
+    const isLandscapeRegistry = elementId === 'official-registry-printable-doc';
     const accounting = ['expense-voucher-printable-doc','assembly-budget-printable-doc','resident-brochure-printable-doc','committee-report-printable-doc','unit-bitacora-printable-doc','collection-letter-printable-doc','payment-agreement-printable-doc','official-registry-printable-doc'].includes(elementId);
-    if (accounting) return printFormalDocument(elementId,documentTitle,{pdfStyle:'neutral',useBundledStyles:true,margin:'7mm 10mm',extraStyles:'.print-wrapper {height:auto!important;max-height:none!important;overflow:visible!important} .print-wrapper table{width:100%} tr{break-inside:avoid} thead{display:table-header-group} .print-wrapper .overflow-y-auto{overflow:visible!important;max-height:none!important} .no-print,button{display:none!important} .print-wrapper .truncate{overflow:visible!important;white-space:normal!important;text-overflow:clip!important;max-width:none!important}'});
+    if (accounting) {
+      return printFormalDocument(elementId, documentTitle, {
+        pdfStyle: 'neutral',
+        useBundledStyles: true,
+        pageSize: isLandscapeRegistry ? 'letter landscape' : 'letter portrait',
+        margin: isLandscapeRegistry ? '6mm 7mm' : '7mm 10mm',
+        extraStyles: '.print-wrapper {width:100%!important;max-width:none!important;height:auto!important;max-height:none!important;overflow:visible!important} .print-wrapper table{width:100%!important;border-collapse:collapse} ' +
+          (isLandscapeRegistry ? '.print-wrapper table{table-layout:fixed!important} .print-wrapper th,.print-wrapper td{overflow-wrap:anywhere!important;word-break:break-word!important;padding:4px 5px!important;font-size:8.5pt!important;line-height:1.22!important} .print-wrapper thead th{font-size:7.6pt!important} ' : '') +
+          'tr{break-inside:avoid!important;page-break-inside:avoid!important} thead{display:table-header-group!important} .print-wrapper .overflow-y-auto{overflow:visible!important;max-height:none!important} .no-print,button{display:none!important} .print-wrapper .truncate{overflow:visible!important;white-space:normal!important;text-overflow:clip!important;max-width:none!important}'
+      });
+    }
     return printFormalDocument(elementId, documentTitle, { pdfStyle, ...options });
   };
 
@@ -1556,6 +1567,7 @@ _Administración ARANPRO_`;
   const downloadHtmlDocument = (elementId, filename = 'Documento_ARANPRO.html') => {
     const elem = document.getElementById(elementId);
     if (!elem) return;
+    const isLandscapeDoc = elementId === 'official-registry-printable-doc';
     const copy = elem.cloneNode(true);
     copy.querySelectorAll('.no-print,button,form').forEach(node=>node.remove());
     const contentHtml = copy.innerHTML.replace(/src="\/brand\//g, `src="${window.location.origin}/brand/`);
@@ -1566,11 +1578,12 @@ _Administración ARANPRO_`;
   <title>${filename}</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    @page { size: letter portrait; margin: 6mm 8mm; }
+    @page { size: ${isLandscapeDoc ? 'letter landscape' : 'letter portrait'}; margin: 6mm 8mm; }
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body { font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 0; background: #fff; color: #0f172a; }
     .no-print { display: none !important; }
-    table { width: 100%; border-collapse: collapse; }
+    table { width: 100%; border-collapse: collapse; ${isLandscapeDoc ? 'table-layout: fixed;' : ''} }
+    ${isLandscapeDoc ? 'th, td { overflow-wrap: anywhere; word-break: break-word; } thead { display: table-header-group; } tr { break-inside: avoid; }' : ''}
     .print-fit-page { height: auto; overflow: visible; padding: 14px 18px; }
   </style>
 </head>
@@ -17169,17 +17182,28 @@ _Administración ARANPRO_`;
                   <strong>Artículo 5° y Artículo 20° Ley N° 21.442:</strong> La administración tiene la obligación de mantener un registro fidedigno y actualizado de los copropietarios, arrendatarios y demás ocupantes de las unidades, consignando sus correos electrónicos oficiales a fin de efectuar válidamente las citaciones a asamblea, avisos de cobro y notificaciones legales.
                 </p>
 
-                {/* TABLA LEGAL COMPLETA DE UNIDADES */}
+                {/* TABLA LEGAL COMPLETA DE UNIDADES (CARTA HORIZONTAL — TODAS LAS COLUMNAS EN 1 ANCHO) */}
                 <div className="border border-slate-200 rounded-2xl overflow-hidden print:border-slate-400">
-                  <table className="w-full text-left text-[10px] leading-snug">
-                    <thead className="bg-[#0F3D2E] text-white uppercase text-[9px] font-bold tracking-wider">
+                  <table className="w-full table-fixed text-left text-[10px] leading-snug">
+                    <colgroup>
+                      <col style={{ width: '7.5%' }} />
+                      <col style={{ width: '16.5%' }} />
+                      <col style={{ width: '11.5%' }} />
+                      <col style={{ width: '22%' }} />
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '7.5%' }} />
+                      <col style={{ width: '8%' }} />
+                      <col style={{ width: '8%' }} />
+                      <col style={{ width: '8%' }} />
+                    </colgroup>
+                    <thead className="bg-[#0F3D2E] text-white uppercase text-[8.5px] font-bold tracking-wider">
                       <tr>
                         <th className="px-2 py-2">Unidad</th>
                         <th className="px-2 py-2">Copropietario Titular (RUT)</th>
-                        <th className="px-2 py-2">Ocupante / Pagador Acreditado</th>
+                        <th className="px-2 py-2">Ocupante / Pagador</th>
                         <th className="px-2 py-2">Correo Notificación Legal (Art. 5)</th>
                         <th className="px-2 py-2">Teléfono</th>
-                        <th className="px-2 py-2">Est. / Bodega</th>
+                        <th className="px-2 py-2">Est. / Bod.</th>
                         <th className="px-2 py-2">Patente(s)</th>
                         <th className="px-2 py-2">Mascota(s)</th>
                         <th className="px-2 py-2 text-right">Estado</th>
@@ -17194,46 +17218,46 @@ _Administración ARANPRO_`;
 
                         return (
                           <tr key={unit.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
-                            <td className="px-2 py-1.5 font-black whitespace-nowrap">
+                            <td className="px-2 py-1.5 font-black align-top">
                               {unit.tower ? `${unit.tower} • ` : ''}{getUnitLabel(currentCommunity.type, false)} {unit.number}
-                              <span className="block text-[8px] text-slate-400 font-normal">{unit.sharePercentage}% alícuota</span>
+                              <span className="block text-[8px] text-slate-400 font-normal">{unit.sharePercentage}% alíc.</span>
                             </td>
-                            <td className="px-2 py-1.5">
+                            <td className="px-2 py-1.5 align-top break-words">
                               <span className="font-bold text-slate-900 block">{unit.owner}</span>
-                              <span className="font-mono text-[9px] text-slate-500">{unit.rut || 'S/RUT'}</span>
+                              <span className="font-mono text-[8.5px] text-slate-500">{unit.rut || 'S/RUT'}</span>
                               {unit.isCommittee && (
                                 <span className="text-[8px] font-black text-[#0F3D2E] block">🛡️ {unit.committeeRole || 'Comité'}</span>
                               )}
                             </td>
-                            <td className="px-2 py-1.5">
+                            <td className="px-2 py-1.5 align-top break-words">
                               {unit.payerSameAsOwner ? (
                                 <span className="text-slate-600 italic">Propietario Residente</span>
                               ) : mainSub ? (
                                 <div>
                                   <span className="font-bold text-[#0F3D2E] block">{mainSub.name}</span>
-                                  <span className="text-[9px] text-slate-500 block">{mainSub.role} • RUT: {mainSub.rut || 'S/RUT'}</span>
+                                  <span className="text-[8.5px] text-slate-500 block">{mainSub.role} • {mainSub.rut || 'S/RUT'}</span>
                                 </div>
                               ) : (
                                 <span className="text-slate-500">Arrendatario no informado</span>
                               )}
                             </td>
-                            <td className="px-2 py-1.5 font-mono text-[9px] text-slate-700">
+                            <td className="px-2 py-1.5 font-mono text-[8.5px] text-slate-700 align-top break-all">
                               {legalEmail}
                             </td>
-                            <td className="px-2 py-1.5 font-mono text-[9px] text-slate-700 whitespace-nowrap">
+                            <td className="px-2 py-1.5 font-mono text-[8.5px] text-slate-700 align-top break-all">
                               {unit.phone || '-'}
                             </td>
-                            <td className="px-2 py-1.5 whitespace-nowrap">
+                            <td className="px-2 py-1.5 align-top break-words">
                               <div>{unit.parkingNumber ? `Est: ${unit.parkingNumber}` : '-'}</div>
                               <div className="text-slate-500">{unit.storageNumber ? `Bod: ${unit.storageNumber}` : ''}</div>
                             </td>
-                            <td className="px-2 py-1.5 font-mono font-bold text-slate-800">
+                            <td className="px-2 py-1.5 font-mono font-bold text-slate-800 align-top break-words">
                               {unit.vehicles || '-'}
                             </td>
-                            <td className="px-2 py-1.5 text-slate-700">
+                            <td className="px-2 py-1.5 text-slate-700 align-top break-words">
                               {unit.pets || 'Sin declarar'}
                             </td>
-                            <td className="px-2 py-1.5 text-right whitespace-nowrap font-bold">
+                            <td className="px-2 py-1.5 text-right font-bold align-top whitespace-nowrap">
                               {fin.favorBalance > 0 ? (
                                 <span className="text-emerald-700">+ {formatCLP(fin.favorBalance)}</span>
                               ) : fin.pendingDebt > 0 ? (
