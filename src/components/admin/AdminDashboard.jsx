@@ -257,6 +257,15 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [showNewExpenseModal, setShowNewExpenseModal] = useState(false);
   const [showCommitteeReportModal, setShowCommitteeReportModal] = useState(false);
   const [activePaymentReceipt, setActivePaymentReceipt] = useState(null);
+  const openPaymentReceipt = (payment) => setActivePaymentReceipt({
+    ...payment, communityId: currentCommunity.id, communityName: currentCommunity.name
+  });
+  const receiptMailButton = (payment) => payment.status === 'APROBADO' && payment.receiptFolio && (
+    <button type="button" onClick={() => openPaymentReceipt(payment)}
+      className="px-3 py-1 bg-[#103f32] text-white font-bold text-xs rounded-lg inline-flex items-center cursor-pointer">
+      <Mail className="w-3 h-3 mr-1" /> Enviar recibo por correo
+    </button>
+  );
   const [copiedSlug, setCopiedSlug] = useState(null);
   const [splitMode, setSplitMode] = useState('equal'); // 'equal' | 'prorated'
   const [billingMonth, setBillingMonth] = useState(12);
@@ -5957,19 +5966,13 @@ _Administración ARANPRO_`;
                           ) : (
                             <div className="flex flex-wrap justify-center gap-2">
                               <button
-                                onClick={() => setActivePaymentReceipt({ ...pay, communityName: currentCommunity.name })}
+                                onClick={() => openPaymentReceipt(pay)}
                                 className="px-3 py-1 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-lg inline-flex items-center cursor-pointer"
                               >
                                 <Printer className="w-3 h-3 mr-1" />
                                 Recibo Oficial
                               </button>
-                              {pay.status === 'APROBADO' && pay.receiptFolio && (
-                                <button type="button"
-                                  onClick={() => setActivePaymentReceipt({ ...pay, emailReceipt: true, communityId: currentCommunity.id })}
-                                  className="px-3 py-1 bg-[#103f32] text-white font-bold text-xs rounded-lg inline-flex items-center cursor-pointer">
-                                  <Mail className="w-3 h-3 mr-1" /> Enviar recibo por correo
-                                </button>
-                              )}
+                              {receiptMailButton(pay)}
                             </div>
                           )}
                         </td>
@@ -6286,16 +6289,17 @@ _Administración ARANPRO_`;
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center">
-                              <div className="flex items-center justify-center space-x-1.5">
+                              <div className="flex flex-wrap items-center justify-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => setActivePaymentReceipt({ ...pay, communityName: currentCommunity.name })}
+                                  onClick={() => openPaymentReceipt(pay)}
                                   className="px-2.5 py-1 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-lg inline-flex items-center cursor-pointer shadow-2xs"
                                   title="Ver y emitir Recibo Oficial Foliado en PDF"
                                 >
                                   <Printer className="w-3 h-3 mr-1" />
                                   <span>Recibo</span>
                                 </button>
+                                {receiptMailButton(pay)}
                                 <a
                                   href={generatePaymentWhatsAppUrl(pay)}
                                   target="_blank"
@@ -16756,9 +16760,9 @@ _Administración ARANPRO_`;
       )}
 
       {/* MODAL RECIBO DE PAGO OFICIAL FOLIADO (COMPROBANTE DE INGRESO) */}
-      {activePaymentReceipt && <PaymentReceipt payment={activePaymentReceipt} community={currentCommunity} company={companySettings}
+      {activePaymentReceipt && activePaymentReceipt.communityId === currentCommunity.id && <PaymentReceipt payment={activePaymentReceipt} community={currentCommunity} company={companySettings}
         onClose={() => setActivePaymentReceipt(null)}
-        renderActions={activePaymentReceipt.emailReceipt && activePaymentReceipt.communityId === currentCommunity.id
+        renderActions={activePaymentReceipt.status === 'APROBADO' && activePaymentReceipt.receiptFolio
           ? frame => <PaymentReceiptMail frame={frame} payment={activePaymentReceipt} community={currentCommunity} />
           : undefined} />}
       {/* MODAL VER COLILLA DE COBRO DE UNA UNIDAD (MODELO CONTABLE DE COMUNIDADES) */}
