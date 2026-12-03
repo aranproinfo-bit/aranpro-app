@@ -46,15 +46,15 @@ export function buildAllocationSheetMarkup({ community, totals, rows, company, u
           .bank { background: #f5f7f5; border: 1px solid #d5dfd9; border-radius: 2mm; padding: 1.8mm 3mm; font-size: 8pt; }
           .bank h2 { margin-bottom: 0.6mm; font-size: 9.2pt; }
           .bank p { margin: 0; color: #365047; line-height: 1.28; }
-          .alloc-signing { margin-top: 2.5mm; padding-top: 1.8mm; border-top: 1.5px solid #164535; display: grid; grid-template-columns: 1fr 1.35fr; gap: 8mm; align-items: end; break-inside: avoid; }
+          .alloc-signing { margin-top: 2.5mm; padding-top: 1.8mm; border-top: 1.5px solid #164535; display: grid; grid-template-columns: 1fr 1.35fr; gap: 8mm; align-items: start; break-inside: avoid; }
           .alloc-committee-box { text-align: center; font-size: 8pt; }
-          .alloc-committee-line { height: 8.5mm; border-bottom: 1px solid #64786c; margin-bottom: 0.8mm; }
-          .alloc-admin-box { display: flex; align-items: center; justify-content: flex-end; gap: 3.5mm; }
-          .alloc-seal { display: flex; align-items: center; gap: 2mm; font-size: 7.4pt; color: #19382e; }
+          .alloc-committee-line { height: 14mm; border-bottom: 1px solid #64786c; margin-bottom: 0.8mm; }
+          .alloc-admin-box { display: flex; align-items: flex-end; justify-content: flex-end; gap: 3.5mm; }
+          .alloc-seal { display: flex; align-items: center; gap: 2mm; font-size: 7.4pt; color: #19382e; padding-bottom: 1mm; }
           .alloc-seal img { width: 10.5mm; height: 10.5mm; object-fit: contain; }
           .alloc-sig { text-align: center; min-width: 46mm; }
-          .alloc-sig-space { height: 10.5mm; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid #19382e; margin-bottom: 0.8mm; padding-bottom: 0.4mm; }
-          .alloc-sig-space img { height: 9.6mm; max-height: 10.2mm; width: auto; max-width: 38mm; object-fit: contain; }
+          .alloc-sig-space { height: 14mm; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid #19382e; margin-bottom: 0.8mm; padding-bottom: 0.4mm; }
+          .alloc-sig-space img { height: 12mm; max-height: 13.5mm; width: auto; max-width: 42mm; object-fit: contain; }
           .foot { margin-top: 1.8mm; padding-top: 1mm; border-top: 1px solid #d7dfd9; display: flex; justify-content: space-between; font-size: 7.3pt; color: #50675e; }
           thead { display: table-header-group; }
           tr { break-inside: avoid; }
