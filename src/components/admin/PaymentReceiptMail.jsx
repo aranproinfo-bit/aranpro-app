@@ -1,0 +1,69 @@
+import React, { useRef, useState } from 'react';
+import capture from 'html2canvas-pro';
+import { jsPDF } from 'jspdf';
+import { notificationService, paymentReceiptRecipient } from '../../services/notificationService';
+
+async function receiptPdf(frame) {
+  const doc = frame?.contentDocument;
+  const sheet = doc?.querySelector('.sheet');
+  if (!sheet) throw new Error('Espera a que cargue el recibo y vuelve a intentar.');
+  await Promise.all(Array.from(doc.images, image => image.decode()));
+  await doc.fonts.ready;
+  const canvas = await capture(sheet, {
+    scale: 2, windowWidth: 1024, windowHeight: 1056,
+    useCORS: true, backgroundColor: '#ffffff', logging: false,
+    onclone(clone) {
+      // Aplicar las mismas reglas de impresión que usa el botón Imprimir.
+      for (const style of clone.styleSheets) {
+        for (const rule of style.cssRules) {
+          if (rule.media?.mediaText === 'print') rule.media.mediaText = 'all';
+        }
+      }
+    }
+  });
+  const pdf = new jsPDF({ unit: 'mm', format: 'letter', compress: true });
+  const scale = Math.min(215.9 / canvas.width, (279.4 - 12) / canvas.height);
+  const width = canvas.width * scale;
+  pdf.addImage(canvas, 'PNG', (215.9 - width) / 2, 6, width, canvas.height * scale);
+  return pdf.output('datauristring').split(',')[1];
+}
+
+export default function PaymentReceiptMail({ community, payment, frame }) {
+  const email = paymentReceiptRecipient(community, payment);
+  const lock = useRef(false);
+  const [status, setStatus] = useState('ready');
+  const [error, setError] = useState('');
+
+  async function send() {
+    if (!email || lock.current) return;
+    lock.current = true;
+    setStatus('sending');
+    setError('');
+    try {
+      const pdf = await receiptPdf(frame.current);
+      const result = await notificationService.emailPaymentReceipt({ community, payment, to: email, pdf });
+      if (!result?.success || !result.id) throw new Error(result?.error || 'El proveedor no confirmó el envío.');
+      setStatus('sent');
+    } catch (err) {
+      setError(err.message || 'No se pudo enviar el recibo.');
+      setStatus('ready');
+    } finally {
+      lock.current = false;
+    }
+  }
+
+  return (
+    <div className="border-b border-slate-200 px-4 py-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p>{email ? `Destinatario de la unidad ${payment.unitNumber} · ${email}` : 'Revisa la unidad y su correo en Nómina & Saldos para habilitar el envío.'}</p>
+        <button type="button" onClick={send} disabled={!email || status !== 'ready'}
+          className="rounded-lg bg-[#103f32] px-3 py-2 font-bold text-white disabled:opacity-60">
+          {status === 'sending' ? 'Enviando…' : status === 'sent' ? 'Recibo enviado' : 'Enviar PDF por correo'}
+        </button>
+      </div>
+      <p role="status" className={error ? 'text-red-700' : 'text-emerald-800'}>
+        {error || (status === 'sent' ? `El servicio de correo aceptó el envío a ${email}.` : '')}
+      </p>
+    </div>
+  );
+}

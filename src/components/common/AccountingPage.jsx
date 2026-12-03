@@ -89,7 +89,7 @@ export function AccountingPageSheet({ community, company, title, reference, hero
   );
 }
 
-export function AccountingPage({ community, company, title, reference, hero, children, onClose }) {
+export function AccountingPage({ community, company, title, reference, hero, children, onClose, renderActions }) {
   const frame = useRef(null);
   const doc = (
     <html lang="es">
@@ -132,6 +132,7 @@ export function AccountingPage({ community, company, title, reference, hero, chi
           </button>
         )}
       </div>
+      {renderActions?.(frame)}
       <iframe
         ref={frame}
         title={title}
@@ -142,7 +143,7 @@ export function AccountingPage({ community, company, title, reference, hero, chi
   );
 }
 
-export function PaymentReceipt({ payment, community, company, onClose }) {
+export function PaymentReceipt({ payment, community, company, onClose, renderActions }) {
   const snapshot = payment.accountSnapshot;
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center p-3">
@@ -152,6 +153,7 @@ export function PaymentReceipt({ payment, community, company, onClose }) {
         title="Recibo oficial de pago"
         reference={payment.receiptFolio ? 'Folio ' + payment.receiptFolio : 'Folio sin registrar'}
         onClose={onClose}
+        renderActions={renderActions}
         hero={[
           ['Monto recibido', amount(payment.amount)],
           ['Fecha del pago', date(payment.date)],

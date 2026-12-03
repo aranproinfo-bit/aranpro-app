@@ -1,7 +1,7 @@
 import { resendMailService } from './resendService.js';
 import { onlineSyncService } from './onlineSyncService.js';
 import { DOMAIN_CONFIG } from '../config/domains.js';
-import { formatCLP, formatDate } from '../utils/formatters.js';
+import { formatCLP, formatDate, generateCommunityEmailProposal } from '../utils/formatters.js';
 
 const DEFAULT_FROM = 'ARANPRO Gestión de Condominios <contacto@aranpro.cl>';
 const DEFAULT_ADMIN_EMAIL = 'aranpro.info@gmail.com';
@@ -40,6 +40,15 @@ function getUnitEmails(unit) {
     if (isValidEmail(sub?.email)) emails.add(sub.email.trim());
   }
   return Array.from(emails);
+}
+
+export function paymentReceiptRecipient(community, payment) {
+  const matches = (community.units || []).filter(unit => payment.unitId
+    ? unit.id === payment.unitId
+    : payment.unitNumber != null && String(unit.number) === String(payment.unitNumber));
+  if (matches.length !== 1) return '';
+  const email = matches[0].email?.trim();
+  return isValidEmail(email) && !/[,;<>]/.test(email) ? email : '';
 }
 
 function buildInstitutionalEmailHtml({ badge, title, communityName, intro, details = [], ctaLabel, ctaUrl, footerNote }) {
@@ -379,6 +388,34 @@ export const notificationService = {
       subject: `[Recibo Oficial ${receiptFolio}] Pago Aprobado · ${community.name} (Unidad ${unit.number})`,
       html,
       text: `Su pago por ${amountFmt} en ${community.name} (Unidad ${unit.number}) fue aprobado con Folio ${receiptFolio}. Descárguelo en: ${portalUrl}`
+    });
+  },
+
+  async emailPaymentReceipt({ community, payment, to, pdf }) {
+    if (payment.status !== 'APROBADO' || !payment.receiptFolio || !isValidEmail(to) || !pdf) {
+      throw new Error('Se requiere un pago aprobado con folio, PDF y correo válido.');
+    }
+    const sender = community.email || community.bankInfo?.email || generateCommunityEmailProposal(community.name);
+    const portalUrl = DOMAIN_CONFIG.getResidentLoginUrl(community.slug);
+    const title = `Recibo de pago ${payment.receiptFolio}`;
+    const intro = `Adjuntamos el recibo oficial del abono de ${formatCLP(payment.amount)} registrado para la unidad ${payment.unitNumber}.`;
+    return resendMailService.sendSingleEmail({
+      from: `Administración ${community.name} <${sender}>`,
+      to: [to],
+      replyTo: community.bankInfo?.email || 'contacto@aranpro.cl',
+      subject: `${title} · ${community.name} · Unidad ${payment.unitNumber}`,
+      html: buildInstitutionalEmailHtml({
+        badge: 'ARANPRO · Recaudación de gastos comunes',
+        title, communityName: community.name, intro,
+        details: [
+          ['Monto recibido', formatCLP(payment.amount)],
+          ['Fecha del pago', formatDate(payment.date)],
+          ['Referencia de operación', payment.transferNumber]
+        ],
+        ctaLabel: 'Consultar mis pagos y recibos', ctaUrl: portalUrl
+      }),
+      text: `${title}. ${intro} Consulta tus pagos en ${portalUrl}`,
+      attachments: [{ filename: `Recibo_${payment.receiptFolio}.pdf`, content: pdf }]
     });
   },
 

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PortalCode } from '../common/IndividualExpenseBill';
 import { DOMAIN_CONFIG } from '../../config/domains';
 import { PaymentReceipt } from '../common/AccountingPage';
+import PaymentReceiptMail from './PaymentReceiptMail';
 import { printAllocationSheet } from '../common/AllocationSheet';
 import { paidToSupplier } from '../../utils/expenseBilling';
 import IndividualExpenseBill from '../common/IndividualExpenseBill';
@@ -5954,13 +5955,22 @@ _Administración ARANPRO_`;
                               Aprobar Pago / Abono
                             </button>
                           ) : (
-                            <button
-                              onClick={() => setActivePaymentReceipt({ ...pay, communityName: currentCommunity.name })}
-                              className="px-3 py-1 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-lg inline-flex items-center cursor-pointer"
-                            >
-                              <Printer className="w-3 h-3 mr-1" />
-                              Recibo Oficial
-                            </button>
+                            <div className="flex flex-wrap justify-center gap-2">
+                              <button
+                                onClick={() => setActivePaymentReceipt({ ...pay, communityName: currentCommunity.name })}
+                                className="px-3 py-1 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-lg inline-flex items-center cursor-pointer"
+                              >
+                                <Printer className="w-3 h-3 mr-1" />
+                                Recibo Oficial
+                              </button>
+                              {pay.status === 'APROBADO' && pay.receiptFolio && (
+                                <button type="button"
+                                  onClick={() => setActivePaymentReceipt({ ...pay, emailReceipt: true, communityId: currentCommunity.id })}
+                                  className="px-3 py-1 bg-[#103f32] text-white font-bold text-xs rounded-lg inline-flex items-center cursor-pointer">
+                                  <Mail className="w-3 h-3 mr-1" /> Enviar recibo por correo
+                                </button>
+                              )}
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -16746,7 +16756,11 @@ _Administración ARANPRO_`;
       )}
 
       {/* MODAL RECIBO DE PAGO OFICIAL FOLIADO (COMPROBANTE DE INGRESO) */}
-      {activePaymentReceipt && <PaymentReceipt payment={activePaymentReceipt} community={currentCommunity} company={companySettings} onClose={()=>setActivePaymentReceipt(null)}/>}
+      {activePaymentReceipt && <PaymentReceipt payment={activePaymentReceipt} community={currentCommunity} company={companySettings}
+        onClose={() => setActivePaymentReceipt(null)}
+        renderActions={activePaymentReceipt.emailReceipt && activePaymentReceipt.communityId === currentCommunity.id
+          ? frame => <PaymentReceiptMail frame={frame} payment={activePaymentReceipt} community={currentCommunity} />
+          : undefined} />}
       {/* MODAL VER COLILLA DE COBRO DE UNA UNIDAD (MODELO CONTABLE DE COMUNIDADES) */}
       {activeUnitBill && currentCommunity && (() => {
         const fin = getUnitFinancials(activeUnitBill);
