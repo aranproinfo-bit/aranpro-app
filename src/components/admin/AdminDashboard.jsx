@@ -5,6 +5,7 @@ import { PortalCode } from '../common/IndividualExpenseBill';
 import { DOMAIN_CONFIG } from '../../config/domains';
 import { PaymentReceipt } from '../common/AccountingPage';
 import PaymentReceiptMail from './PaymentReceiptMail';
+import { ReceiptCorrectionDialog } from './ReceiptCorrectionDialog';
 import { printAllocationSheet } from '../common/AllocationSheet';
 import { paidToSupplier } from '../../utils/expenseBilling';
 import IndividualExpenseBill from '../common/IndividualExpenseBill';
@@ -139,7 +140,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     communities, addCommunity, updateCommunity, deleteCommunity, 
     getUnitFinancials, addUnit, updateUnit, deleteUnit, toggleUnitPaid,
     addUnitNote, deleteUnitNote,
-    registerManualPayment, importUnitsFromExcel, toggleUnitCommittee,
+    registerManualPayment, changeApprovedReceipt, importUnitsFromExcel, toggleUnitCommittee,
     addExpense, updateExpense, toggleExpenseStatus, toggleExpenseApproval,
     deleteExpense, duplicateRecurringExpenses,
     addProvider, updateProvider, deleteProvider,
@@ -257,6 +258,17 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [showNewExpenseModal, setShowNewExpenseModal] = useState(false);
   const [showCommitteeReportModal, setShowCommitteeReportModal] = useState(false);
   const [activePaymentReceipt, setActivePaymentReceipt] = useState(null);
+  const [receiptCorrection, setReceiptCorrection] = useState(null);
+  const receiptCorrectionButtons = pay => currentUser?.role === 'admin' && pay.status === 'APROBADO' && pay.receiptFolio && (
+    <>
+      <button type="button" title="Editar recibo" aria-label={`Editar recibo ${pay.receiptFolio}`}
+        onClick={() => setReceiptCorrection({ payment: pay, communityId: currentCommunity.id, removing: false })}
+        className="rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-100"><Edit3 size={14} /></button>
+      <button type="button" title="Eliminar recibo" aria-label={`Eliminar recibo ${pay.receiptFolio}`}
+        onClick={() => setReceiptCorrection({ payment: pay, communityId: currentCommunity.id, removing: true })}
+        className="rounded-lg border border-red-200 p-1.5 text-red-700 hover:bg-red-50"><Trash2 size={14} /></button>
+    </>
+  );
   const openPaymentReceipt = (payment) => setActivePaymentReceipt({
     ...payment, communityId: currentCommunity.id, communityName: currentCommunity.name
   });
@@ -5974,6 +5986,7 @@ _Administración ARANPRO_`;
                                 Recibo Oficial
                               </button>
                               {receiptMailButton(pay)}
+                              {receiptCorrectionButtons(pay)}
                             </div>
                           )}
                         </td>
@@ -6301,6 +6314,7 @@ _Administración ARANPRO_`;
                                   <span>Recibo</span>
                                 </button>
                                 {receiptMailButton(pay)}
+                                {receiptCorrectionButtons(pay)}
                                 <a
                                   href={generatePaymentWhatsAppUrl(pay)}
                                   target="_blank"
@@ -16761,6 +16775,10 @@ _Administración ARANPRO_`;
       )}
 
       {/* MODAL RECIBO DE PAGO OFICIAL FOLIADO (COMPROBANTE DE INGRESO) */}
+      {receiptCorrection?.communityId === currentCommunity.id && receiptCorrection && <ReceiptCorrectionDialog
+        payment={receiptCorrection.payment} removing={receiptCorrection.removing}
+        onClose={() => setReceiptCorrection(null)}
+        onSave={fields => changeApprovedReceipt(currentCommunity.id, receiptCorrection.payment, fields)} />}
       {activePaymentReceipt && activePaymentReceipt.communityId === currentCommunity.id && <PaymentReceipt payment={activePaymentReceipt} community={currentCommunity} company={companySettings}
         onClose={() => setActivePaymentReceipt(null)}
         renderActions={activePaymentReceipt.status === 'APROBADO' && activePaymentReceipt.receiptFolio

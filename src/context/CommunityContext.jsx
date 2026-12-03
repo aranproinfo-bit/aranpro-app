@@ -1,3 +1,5 @@
+import { getUnitFinancials } from '../utils/unitFinancials';
+import { correctReceipt, nextReceiptFolio, mergeReceiptCorrections } from '../utils/receiptCorrections';
 import { periodCharges } from '../utils/expenseBilling';
 import { normalizeCommunityModules } from '../utils/communityModules';
 import { ensureMiramarNovember2026Historical } from '../utils/miramarHandoverBase';
@@ -20,8 +22,10 @@ import { notificationService } from '../services/notificationService';
 function mergeInitialLocalWithCloud(localSnap, cloudSnap, knownRev) {
   const cleanCloudComms = (cloudSnap?.communities || []).filter(c => c?.id !== 'com-test-online');
   if (knownRev > 0 && cleanCloudComms.length > 0) {
+    const communities = cleanCloudComms.map(c => mergeReceiptCorrections(c, localSnap.communities?.find(local => local.id === c.id)));
     return {
-      communities: cleanCloudComms,
+      communities,
+      pendingReceiptPush: communities.some((c, i) => c !== cleanCloudComms[i]),
       companySettings: { ...(localSnap.companySettings || {}), ...(cloudSnap.companySettings || {}) },
       certificates: Array.isArray(cloudSnap.certificates) ? cloudSnap.certificates : (localSnap.certificates || [])
     };
@@ -38,7 +42,10 @@ function mergeInitialLocalWithCloud(localSnap, cloudSnap, knownRev) {
     },
     { ...cloudSnap, communities: cleanCloudComms }
   );
-  return baseMerged;
+  return { ...baseMerged, pendingReceiptPush: baseMerged.communities.some(c => {
+    const remote = cleanCloudComms.find(r => r.id === c.id);
+    return remote && mergeReceiptCorrections(remote, c) !== remote;
+  }) };
 }
 
 const CommunityContext = createContext();
@@ -296,13 +303,17 @@ export const CommunityProvider = ({ children }) => {
     setCloudSyncStatus('syncing');
     const rev = getStoredLiveRevision();
     let res = await onlineSyncService.pushWorkspace(rev, snap, false);
-    if (res?.conflict && res.snapshot) {
-      const merged = mergeServerResidentUpdates(snap, res.snapshot);
-      skipNextPushRef.current = true;
-      setCommunities(merged.communities);
-      setCompanySettings(merged.companySettings);
-      setCertificates(merged.certificates);
-      res = await onlineSyncService.pushWorkspace(res.revision, merged, true);
+    for (let retry = 0; retry < 3 && res?.conflict && res.snapshot; retry++) {
+      const latest = latestStateRef.current;
+      const merged = mergeServerResidentUpdates(latest, res.snapshot);
+      res = await onlineSyncService.pushWorkspace(res.revision, merged, false);
+      if (res?.ok && latestStateRef.current.communities === latest.communities &&
+          latestStateRef.current.companySettings === latest.companySettings && latestStateRef.current.certificates === latest.certificates) {
+        skipNextPushRef.current = true;
+        setCommunities(merged.communities);
+        setCompanySettings(merged.companySettings);
+        setCertificates(merged.certificates);
+      }
     }
     if (res?.ok && res.revision) {
       setCloudRevision(res.revision);
@@ -371,7 +382,7 @@ export const CommunityProvider = ({ children }) => {
           const merged = mergeInitialLocalWithCloud(latestStateRef.current, pullRes.snapshot, knownRev);
           if (Array.isArray(merged.communities)) {
             const enriched = ensureMiramarNovember2026Historical(merged.communities);
-            skipNextPushRef.current = enriched === merged.communities;
+            skipNextPushRef.current = enriched === merged.communities && !merged.pendingReceiptPush;
             setCommunities(enriched);
           } else {
             skipNextPushRef.current = true;
@@ -609,102 +620,6 @@ export const CommunityProvider = ({ children }) => {
   };
 
   // --- CRUD Unidades ---
-  const getUnitFinancials = (unit) => {
-    if (!unit) {
-      return {
-        currentCharge: 0,
-        extraCharge: 0,
-        previousDebt: 0,
-        creditBalance: 0,
-        repactacionActive: false,
-        repactedInstallment: 0,
-        repactacionTotal: 0,
-        repactacionPaidInstallments: 0,
-        repactacionTotalInstallments: 0,
-        repactacionAlreadyPaidAmount: 0,
-        repactacionRemainingBeforeThisMonth: 0,
-        repactacionRemainingAfterThisMonth: 0,
-        grossPeriodCharge: 0,
-        totalBilledThisPeriod: 0,
-        paidAmount: 0,
-        netDifference: 0,
-        pendingDebt: 0,
-        favorBalance: 0,
-        isFullyPaid: true
-      };
-    }
-
-    const currentCharge = parseFloat(unit.currentCharge) || 0;
-    const extraCharge = parseFloat(unit.extraCharge) || 0;
-    const previousDebt = parseFloat(unit.previousDebt) || 0;
-    const creditBalance = parseFloat(unit.creditBalance) || 0;
-
-    const repactacionActive = Boolean(unit.repactacion?.active);
-    const repactacionTotal = repactacionActive ? (parseFloat(unit.repactacion?.totalHistoricalDebt) || 0) : 0;
-    const repactedInstallment = repactacionActive ? (parseFloat(unit.repactacion?.installmentAmount) || 0) : 0;
-    const repactacionTotalInstallments = repactacionActive ? (parseInt(unit.repactacion?.totalInstallments) || 0) : 0;
-    const repactacionPaidInstallments = repactacionActive ? (parseInt(unit.repactacion?.paidInstallments) || 0) : 0;
-    const repactacionAlreadyPaidAmount = repactacionPaidInstallments * repactedInstallment;
-    const repactacionRemainingBeforeThisMonth = Math.max(0, repactacionTotal - repactacionAlreadyPaidAmount);
-    const currentInstallmentDue = repactacionActive && repactacionRemainingBeforeThisMonth > 0
-      ? Math.min(repactedInstallment, repactacionRemainingBeforeThisMonth)
-      : 0;
-
-    // Total exigible en la colilla del mes (Gasto del mes + Cobro Extra + Saldo Anterior + Cuota Repactada - Saldo a Favor anterior)
-    const grossPeriodCharge = currentCharge + extraCharge + previousDebt + currentInstallmentDue;
-    const totalBilledThisPeriod = Math.max(0, grossPeriodCharge - creditBalance);
-    const leftoverCreditFromBefore = Math.max(0, creditBalance - grossPeriodCharge);
-
-    const paidAmount = parseFloat(unit.paidAmount) || 0;
-    const netDifference = totalBilledThisPeriod - paidAmount;
-
-    const pendingDebt = netDifference > 0 ? netDifference : 0;
-    const favorBalance = netDifference < 0
-      ? Math.abs(netDifference) + leftoverCreditFromBefore
-      : leftoverCreditFromBefore;
-
-    const isFullyPaid = pendingDebt === 0 && (totalBilledThisPeriod > 0 ? paidAmount >= totalBilledThisPeriod : true);
-
-    const repactacionRemainingAfterThisMonth = isFullyPaid && currentInstallmentDue > 0
-      ? Math.max(0, repactacionRemainingBeforeThisMonth - currentInstallmentDue)
-      : repactacionRemainingBeforeThisMonth;
-
-    // Antigüedad de la deuda en meses (1 mes, 2 meses, 3 meses o más)
-    let monthsInDebt = 0;
-    if (pendingDebt > 0) {
-      const baseMonthlyQuota = currentCharge > 0 ? currentCharge : 40000;
-      if (previousDebt <= 0) {
-        monthsInDebt = 1; // Solo debe la cuota del mes en curso
-      } else {
-        const pastQuotasOwed = Math.ceil(previousDebt / baseMonthlyQuota);
-        monthsInDebt = Math.max(1, 1 + pastQuotasOwed);
-      }
-    }
-
-    return {
-      currentCharge,
-      extraCharge,
-      previousDebt,
-      creditBalance,
-      repactacionActive,
-      repactedInstallment: currentInstallmentDue,
-      repactacionTotal,
-      repactacionPaidInstallments,
-      repactacionTotalInstallments,
-      repactacionAlreadyPaidAmount,
-      repactacionRemainingBeforeThisMonth,
-      repactacionRemainingAfterThisMonth,
-      grossPeriodCharge,
-      totalBilledThisPeriod,
-      paidAmount,
-      netDifference,
-      pendingDebt,
-      favorBalance,
-      isFullyPaid,
-      monthsInDebt
-    };
-  };
-
   const addUnit = (communityId, unitData) => {
     setCommunities(prev => prev.map(c => {
       if (c.id !== communityId) return c;
@@ -979,8 +894,7 @@ export const CommunityProvider = ({ children }) => {
       // Generar comprobante foliado aprobado si el monto ingresado es > 0 y se solicita registrar movimiento
       let updatedReports = c.paymentReports || [];
       if (newPaidAmount > previousPaid && paymentData.createReceipt !== false) {
-        const folioNumber = updatedReports.filter(p => p.status === 'APROBADO').length + 1;
-        const receiptFolio = `REC-${new Date().getFullYear()}-${String(folioNumber).padStart(3, '0')}`;
+        const receiptFolio = nextReceiptFolio(c);
         const newReport = {
           id: `pay-manual-${Date.now()}`,
           unitNumber: targetUnit.number,
@@ -1766,6 +1680,24 @@ export const CommunityProvider = ({ children }) => {
   };
 
   // --- Pagos, Abonos Parciales y Comprobantes Foliados ---
+  const changeApprovedReceipt = (communityId, expected, fields) => {
+    if (currentUser?.role !== 'admin') return 'Esta acción requiere una sesión de administración.';
+    const community = latestStateRef.current.communities.find(c => c.id === communityId);
+    const stamp = new Date().toISOString();
+    const apply = c => {
+      const current = c.paymentReports?.find(p => p.id === expected.id);
+      if (!current || current.correctedAt !== expected.correctedAt || current.amount !== expected.amount) {
+        return { error: 'Este recibo cambió. Cierra la ventana y vuelve a abrirlo desde el historial.' };
+      }
+      return correctReceipt(c, current, fields, stamp);
+    };
+    if (!community) return 'La comunidad ya no está disponible.';
+    const preview = apply(community);
+    if (preview.error) return preview.error;
+    setCommunities(prev => prev.map(c => c.id === communityId ? (apply(c).community || c) : c));
+    return '';
+  };
+
   const reportPayment = (communityId, reportData) => {
     const newReport = {
       id: `pay-${Date.now()}`,
@@ -1810,8 +1742,7 @@ export const CommunityProvider = ({ children }) => {
       const target = matches[0];
       const snapshot = paymentSnapshot(c,target,(Number(target.paidAmount)||0)+(Number(payment.amount)||0));
 
-      const folioNumber = (c.paymentReports || []).filter(p => p.status === 'APROBADO').length + 1;
-      const receiptFolio = payment.receiptFolio || `REC-${new Date().getFullYear()}-${String(folioNumber).padStart(3, '0')}`;
+      const receiptFolio = payment.receiptFolio || nextReceiptFolio(c);
 
       void notificationService.notifyUnitPaymentApproved({
         community: c,
@@ -2805,6 +2736,7 @@ export const CommunityProvider = ({ children }) => {
       deleteUnitNote,
       toggleUnitPaid,
       registerManualPayment,
+      changeApprovedReceipt,
       importUnitsFromExcel,
       toggleUnitCommittee,
       addExpense,

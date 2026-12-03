@@ -1,4 +1,6 @@
 import { supabase } from './supabase.js';
+import { mergeReceiptCorrections } from '../utils/receiptCorrections.js';
+import { getUnitFinancials } from '../utils/unitFinancials.js';
 
 const STAFF_CREDS_KEY = 'aranpro_staff_session_creds';
 const RESIDENT_CREDS_KEY = 'aranpro_resident_session_creds';
@@ -50,13 +52,22 @@ export function mergeServerResidentUpdates(localSnapshot, serverSnapshot) {
 
   const serverCommsById = new Map(serverSnapshot.communities.map(c => [c.id, c]));
 
-  const mergedCommunities = (localSnapshot.communities || []).map(localComm => {
-    const srvComm = serverCommsById.get(localComm.id);
-    if (!srvComm) return localComm;
+  const mergedCommunities = (localSnapshot.communities || []).map(local => {
+    const srvComm = serverCommsById.get(local.id);
+    if (!srvComm) return local;
+    const localComm = mergeReceiptCorrections(local, srvComm);
 
     // 1. Fusionar paymentReports nuevos enviados por vecinos
-    const localPayIds = new Set((localComm.paymentReports || []).map(p => p.id));
-    const newServerPayments = (srvComm.paymentReports || []).filter(p => p?.id && !localPayIds.has(p.id));
+    const localPayIds = new Set([...(localComm.paymentReports || []), ...(localComm.removedReceipts || [])].map(p => p.id));
+    const correctedServer = mergeReceiptCorrections(srvComm, localComm);
+    const newServerPayments = (correctedServer.paymentReports || []).filter(p => p?.id && !localPayIds.has(p.id));
+    const activePeriod = localComm.activePeriod;
+    const periodKey = activePeriod && `${activePeriod.year}-${String(activePeriod.month).padStart(2,'0')}`;
+    const approvedAmounts = new Map();
+    for (const p of newServerPayments) {
+      if (p.status !== 'APROBADO' || !p.unitId || !p.accountSnapshot?.period || p.accountSnapshot.period !== periodKey) continue;
+      approvedAmounts.set(p.unitId, (approvedAmounts.get(p.unitId) || 0) + Number(p.amount));
+    }
 
     // 2. Fusionar communityTickets nuevos enviados por vecinos
     const localTicketIds = new Set((localComm.communityTickets || []).map(t => t.id));
@@ -81,6 +92,12 @@ export function mergeServerResidentUpdates(localSnapshot, serverSnapshot) {
     const srvUnitsById = new Map((srvComm.units || []).map(u => [u.id, u]));
     const mergedUnits = (localComm.units || []).map(u => {
       const srvU = srvUnitsById.get(u.id);
+      const incomingAmount = approvedAmounts.get(u.id);
+      if (incomingAmount) {
+        const updated = { ...u, paidAmount: getUnitFinancials(u).paidAmount + incomingAmount };
+        updated.paid = getUnitFinancials(updated).isFullyPaid;
+        return srvU?.password && !u.password ? { ...updated, password: srvU.password } : updated;
+      }
       if (srvU?.password && !u.password) {
         return { ...u, password: srvU.password };
       }
