@@ -8,6 +8,7 @@ import PaymentReceiptMail from './PaymentReceiptMail';
 import { paymentReceiptRecipient } from '../../services/notificationService';
 import { lastReceiptMail } from '../../utils/receiptMailStatus';
 import { ReceiptCorrectionDialog } from './ReceiptCorrectionDialog';
+import UnitDebtEvidenceDialog, { debtFields } from './UnitDebtEvidenceDialog';
 import { printAllocationSheet } from '../common/AllocationSheet';
 import { paidToSupplier } from '../../utils/expenseBilling';
 import IndividualExpenseBill from '../common/IndividualExpenseBill';
@@ -204,6 +205,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [showEditCommModal, setShowEditCommModal] = useState(false);
   const [showNewUnitModal, setShowNewUnitModal] = useState(false);
   const [editingUnit, setEditingUnit] = useState(null);
+  const [debtEvidenceTask, setDebtEvidenceTask] = useState(null);
   const registeredOwnerEmails = [...new Set([editingUnit?.email, editingUnit?.ownerEmail, ...(editingUnit?.ownerEmailAlternatives || [])]
     .filter(Boolean).flatMap(value => String(value).trim().split(/[,;\s]+/)).map(value => value.toLowerCase())
     .filter(value => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(value)))];
@@ -5690,7 +5692,7 @@ _Administración ARANPRO_`;
                                         onClick={() => {
                                           setActiveDropdownUnitId(null);
                                           setNewSubUserForm({ name: '', role: 'Arrendatario(a) / Pagador', rut: '', phone: '', email: '', password: '' });
-                                          setEditingUnit({
+                                          const form = {
                                             ...unit,
                                             parkingNumber: unit.parkingNumber || '',
                                             storageNumber: unit.storageNumber || '',
@@ -5706,13 +5708,19 @@ _Administración ARANPRO_`;
                                               paidInstallments: 0,
                                               notes: ''
                                             }
-                                          });
+                                          };
+                                          setEditingUnit({...form,openingUnit:unit,openingForm:form,openingPeriod:currentCommunity.activePeriod});
                                         }}
                                         className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center"
                                       >
                                         <Edit3 className="w-3.5 h-3.5 mr-2 text-[#0F3D2E]" />
                                         Configurar Unidad / Ficha
                                       </button>
+                                      <button type="button" className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50"
+                                        onClick={()=>{
+                                          setActiveDropdownUnitId(null);
+                                          setDebtEvidenceTask({communityId:currentCommunity.id,unit,period:currentCommunity.activePeriod,before:{},changes:{}});
+                                        }}>Expediente y respaldos de deuda</button>
                                       {fin.pendingDebt > 0 && (
                                         <button
                                           type="button"
@@ -15631,6 +15639,16 @@ _Administración ARANPRO_`;
       })()}
 
       {/* MODAL CONFIGURAR UNIDAD (DUEÑO VS PAGADOR / MÚLTIPLES USUARIOS + DEUDA HISTÓRICA REPACTADA) */}
+      {debtEvidenceTask && <UnitDebtEvidenceDialog task={debtEvidenceTask} onClose={()=>setDebtEvidenceTask(null)}
+        onSaved={saved=>{
+          if(debtEvidenceTask.pendingUnitChanges){
+            const fields=[...Object.keys(debtEvidenceTask.pendingUnitChanges),'debtAdjustmentRevision'];
+            updateUnit(debtEvidenceTask.communityId,debtEvidenceTask.unit.id,Object.fromEntries(fields.map(field=>[field,saved.unit[field]])));
+            setEditingUnit(null);
+          }
+          setDebtEvidenceTask(null);
+          alert('Respaldo guardado en el expediente de la unidad.');
+        }}/>}
       {editingUnit && currentCommunity && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75 backdrop-blur-xs">
           <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden relative">
@@ -15741,6 +15759,28 @@ _Administración ARANPRO_`;
                 const finCheck = getUnitFinancials(nextUnitState);
                 nextUnitState.paid = finCheck.isFullyPaid;
 
+                const opening=editingUnit.openingUnit;
+                const changes={}, before={};
+                for (const field of Object.keys(debtFields)) {
+                  const previous=Number(opening[field] || 0);
+                  if (previous!==nextUnitState[field]) {
+                    changes[field]=nextUnitState[field];
+                    before[field]=previous;
+                  } else {
+                    delete nextUnitState[field];
+                  }
+                }
+                if (Object.keys(changes).length) {
+                  const pendingUnitChanges={...changes};
+                  for (const [field,value] of Object.entries(nextUnitState)) {
+                    if (field==='paid' || field==='ownerEmail' || field==='ownerEmailAlternatives' ||
+                      (editingUnit[field]!==undefined && JSON.stringify(editingUnit[field])!==JSON.stringify(editingUnit.openingForm[field]))) {
+                      pendingUnitChanges[field]=value;
+                    }
+                  }
+                  setDebtEvidenceTask({communityId:currentCommunity.id,unit:opening,period:editingUnit.openingPeriod,before,changes,pendingUnitChanges});
+                  return;
+                }
                 updateUnit(currentCommunity.id, editingUnit.id, nextUnitState);
                 setEditingUnit(null);
               }}

@@ -98,6 +98,11 @@ export function mergeServerResidentUpdates(localSnapshot, serverSnapshot) {
     const mergedUnits = (localComm.units || []).map(localUnit => {
       let u = localUnit;
       const srvU = srvUnitsById.get(u.id);
+      if (Number(srvU?.debtAdjustmentRevision || 0)>Number(u.debtAdjustmentRevision || 0)) {
+        u={...u,debtAdjustmentRevision:srvU.debtAdjustmentRevision,previousDebt:srvU.previousDebt,
+          extraCharge:srvU.extraCharge,currentCharge:srvU.currentCharge,creditBalance:srvU.creditBalance};
+        u.paid=getUnitFinancials(u).isFullyPaid;
+      }
       const normalizeRut = value => String(value || '').replace(/[^0-9k]/gi,'').toUpperCase();
       const requestedRuts = new Set(enrollmentChanges.filter(c => c.communityId===local.id && c.unitId===u.id).map(c => normalizeRut(c.requesterRut)));
       const additions = (srvU?.additionalUsers || []).filter(p => requestedRuts.has(normalizeRut(p.rut)) &&
