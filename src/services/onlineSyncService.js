@@ -51,6 +51,11 @@ export function mergeServerResidentUpdates(localSnapshot, serverSnapshot) {
   }
 
   const serverCommsById = new Map(serverSnapshot.communities.map(c => [c.id, c]));
+  const localCerts = new Map((localSnapshot.certificates || []).map(c => [c.id,c]));
+  const serverCerts = new Map((serverSnapshot.certificates || []).map(c => [c.id,c]));
+  const enrollmentChanges = [...serverCerts.values()].filter(c => c.requiresEnrollment &&
+    ['approved','denied'].includes(c.ownerApproval) &&
+    (!localCerts.has(c.id) || localCerts.get(c.id).ownerApproval === 'pending'));
 
   const mergedCommunities = (localSnapshot.communities || []).map(local => {
     const srvComm = serverCommsById.get(local.id);
@@ -90,8 +95,14 @@ export function mergeServerResidentUpdates(localSnapshot, serverSnapshot) {
 
     // 5. Preservar contraseñas actualizadas por los propios residentes
     const srvUnitsById = new Map((srvComm.units || []).map(u => [u.id, u]));
-    const mergedUnits = (localComm.units || []).map(u => {
+    const mergedUnits = (localComm.units || []).map(localUnit => {
+      let u = localUnit;
       const srvU = srvUnitsById.get(u.id);
+      const normalizeRut = value => String(value || '').replace(/[^0-9k]/gi,'').toUpperCase();
+      const requestedRuts = new Set(enrollmentChanges.filter(c => c.communityId===local.id && c.unitId===u.id).map(c => normalizeRut(c.requesterRut)));
+      const additions = (srvU?.additionalUsers || []).filter(p => requestedRuts.has(normalizeRut(p.rut)) &&
+        !(u.additionalUsers || []).some(existing => normalizeRut(existing.rut) === normalizeRut(p.rut)));
+      if (additions.length) u = {...u,additionalUsers:[...(u.additionalUsers || []),...additions]};
       const incomingAmount = approvedAmounts.get(u.id);
       if (incomingAmount) {
         const updated = { ...u, paidAmount: getUnitFinancials(u).paidAmount + incomingAmount };
@@ -121,7 +132,10 @@ export function mergeServerResidentUpdates(localSnapshot, serverSnapshot) {
   return {
     communities: mergedCommunities,
     companySettings: localSnapshot.companySettings || serverSnapshot.companySettings || {},
-    certificates: [...newServerCerts, ...(localSnapshot.certificates || [])]
+    certificates: [...newServerCerts, ...[...localCerts.values()].map(c => {
+      const remote = serverCerts.get(c.id);
+      return c.ownerApproval === 'pending' && remote?.ownerApproval && remote.ownerApproval !== 'pending' ? remote : c;
+    })]
   };
 }
 

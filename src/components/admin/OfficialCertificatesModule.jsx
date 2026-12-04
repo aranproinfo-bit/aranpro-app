@@ -405,6 +405,10 @@ export const OfficialCertificatesModule = ({ currentCommunity }) => {
   };
 
   async function register(cert) {
+    if (cert.ownerApproval && cert.ownerApproval !== 'approved') {
+      showAlert('Entrega pendiente de autorización', 'Revisa la respuesta del titular antes de emitir.');
+      return;
+    }
     if (issuing.current) return;
     const audit = financialAuditMap[cert.unitNumber];
     if (cert.type.includes('No Deuda') && (!audit || audit.pendingDebt > 0 || (audit.repactacionActive && audit.repactacionRemaining > 0))) {
@@ -795,6 +799,9 @@ export const OfficialCertificatesModule = ({ currentCommunity }) => {
                         <div className="text-[11px] text-slate-500 font-mono mt-0.5">
                           {formatRut(cert.rut)}
                         </div>
+                        {cert.ownerApproval && cert.requesterRut !== cert.rut && <div className="text-xs text-slate-600">
+                          Solicitado por {cert.requesterName} · {formatRut(cert.requesterRut)}
+                        </div>}
                         {cert.email && (
                           <div className="text-[10px] text-slate-400 truncate max-w-[190px]">
                             {cert.email}
@@ -890,7 +897,7 @@ export const OfficialCertificatesModule = ({ currentCommunity }) => {
                           )}
 
                           {/* Validar / Firmar en línea si aún no tiene QR registrado */}
-                          {!cert.registered && cert.status !== 'ANULADO' && (
+                          {!cert.registered && cert.status !== 'ANULADO' && (!cert.ownerApproval || cert.ownerApproval === 'approved') && (
                             <button
                               onClick={() => register(cert)}
                               className="px-2.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-1 cursor-pointer"
@@ -903,6 +910,7 @@ export const OfficialCertificatesModule = ({ currentCommunity }) => {
 
                           {/* Ver / Imprimir PDF */}
                           <button
+                            disabled={Boolean(cert.ownerApproval && !cert.registered)}
                             onClick={() => setPreviewCert(cert)}
                             className="p-1.5 bg-slate-100 hover:bg-[#0F3D2E] hover:text-white text-slate-700 rounded-xl transition-all"
                             title="Vista Previa e Impresión Oficial PDF (Carta)"
@@ -911,7 +919,7 @@ export const OfficialCertificatesModule = ({ currentCommunity }) => {
                           </button>
 
                           {/* Enviar WhatsApp */}
-                          {cert.status !== 'ANULADO' && (
+                          {cert.status !== 'ANULADO' && (!cert.ownerApproval || cert.registered) && (
                             <button
                               onClick={() => handleSendWhatsApp(cert)}
                               className="p-1.5 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 rounded-xl transition-all"

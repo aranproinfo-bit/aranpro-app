@@ -424,9 +424,10 @@ export const notificationService = {
 
   async notifyUnitCertificateIssued({ community, unit, cert, verifyUrl }) {
     if (!cert) return;
+    if (cert.ownerApproval && (cert.ownerApproval !== 'approved' || !cert.registered)) return;
     const portalUrl = verifyUrl || DOMAIN_CONFIG.getResidentLoginUrl(community?.slug);
 
-    if (community?.id) {
+    if (community?.id && !cert.ownerApproval) {
       void onlineSyncService.pushAdminNotification({
         communityId: community.id,
         unitId: unit?.id || null,
@@ -440,7 +441,12 @@ export const notificationService = {
 
     const recipients = new Set();
     if (isValidEmail(cert.email)) recipients.add(cert.email.trim());
-    for (const em of getUnitEmails(unit)) recipients.add(em);
+    if (cert.ownerApproval) {
+      const titular = unit?.ownerEmail || unit?.email;
+      if (isValidEmail(titular)) recipients.add(titular.trim());
+    } else {
+      for (const em of getUnitEmails(unit)) recipients.add(em);
+    }
     const to = Array.from(recipients);
     if (to.length === 0) return { success: true, skipped: true };
 

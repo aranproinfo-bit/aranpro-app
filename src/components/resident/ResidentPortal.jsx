@@ -81,6 +81,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
     if (!community || !unit) return [];
     let list = (certificates || []).filter(c =>
       (c.communityId ? c.communityId === community.id : c.communityName === community.name) &&
+      (!c.ownerApproval || (currentUser?.rut && [unit.rut,c.requesterRut].some(r => r && cleanRut(r) === cleanRut(currentUser.rut)))) &&
       (String(c.unitNumber) === String(unit.number) || (c.rut && unit.rut && cleanRut(c.rut) === cleanRut(unit.rut)))
     );
     if (list.length === 0 && isDemoActive) {
@@ -124,7 +125,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
       ];
     }
     return list;
-  }, [certificates, unit, community, isDemoActive, displayCommunityName]);
+  }, [certificates, unit, community, currentUser?.rut, isDemoActive, displayCommunityName]);
 
   const availableHistoricalPeriods = useMemo(() => {
     if (!community) return [];
@@ -1745,7 +1746,8 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                                 ? '✓ EMITIDO • VIGENTE'
                                 : isIssued && !isValid
                                 ? 'VENCIDO (30 DÍAS)'
-                                : 'EN TRÁMITE'}
+                                : cert.ownerApproval === 'denied' ? 'RECHAZADO POR TITULAR'
+                                : cert.ownerApproval === 'pending' ? 'PENDIENTE DEL TITULAR' : 'EN TRÁMITE'}
                             </span>
                           </div>
 
@@ -1770,13 +1772,13 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                               <span className="font-bold text-[#0F3D2E]">Casa N° {cert.unitNumber}</span>
                             </div>
                             <div className="flex justify-between">
-                              <span className="text-slate-500">Fecha Emisión:</span>
+                              <span className="text-slate-500">{isIssued ? 'Fecha de emisión' : 'Fecha de solicitud'}</span>
                               <span className="font-semibold text-slate-700">{formatDate(cert.date)}</span>
                             </div>
                             <div className="flex justify-between">
                               <span className="text-slate-500">Válido Hasta:</span>
                               <span className="font-bold text-emerald-700">
-                                {validUntil.toLocaleDateString('es-CL')} (30 días)
+                                {isIssued ? validUntil.toLocaleDateString('es-CL') + ' (30 días)' : 'Pendiente de emisión'}
                               </span>
                             </div>
                             {cert.notes && (
@@ -1792,6 +1794,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                           <button
                             type="button"
                             onClick={() => setActiveResidentCert(cert)}
+                            disabled={Boolean(cert.ownerApproval && (!isIssued || !cert.registered))}
                             className="px-3.5 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5 text-[#D4B895]" />
@@ -1801,6 +1804,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                           <button
                             type="button"
                             onClick={() => handleShareCertificate(cert)}
+                            disabled={Boolean(cert.ownerApproval && (!isIssued || !cert.registered))}
                             className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
                             title="Compartir datos y verificación del certificado por WhatsApp"
                           >

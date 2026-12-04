@@ -9,6 +9,7 @@ import { CompanyEnterpriseHub } from './components/admin/CompanyEnterpriseHub';
 import { ReceiptViewerModal } from './components/common/ReceiptViewerModal';
 import { CorporateDialogHost } from './components/common/CorporateDialogHost';
 import { CertificateModal } from './components/public/CertificateModal';
+import { CertificateConsent } from './components/public/CertificateConsent';
 import { PublicCertificateVerificationView } from './components/public/PublicCertificateVerificationView';
 import { DOMAIN_CONFIG, getSubdomainMode } from './config/domains';
 import { 
@@ -614,13 +615,13 @@ function MainApp() {
       )}
 
       {/* Modales Compartidos en la App */}
-      <CertificateModal
+      {showCertModal && <CertificateModal
         isOpen={showCertModal}
         onClose={() => setShowCertModal(false)}
         defaultCommunity={currentUser?.role === 'resident' ? communities.find(c => c.id === currentUser.communityId || c.slug === currentUser.communitySlug) : null}
         defaultUnit={currentUser?.role === 'resident' ? { number: currentUser.unitNumber } : null}
         defaultApplicant={currentUser?.role === 'resident' ? { name: currentUser.loggedUserName || currentUser.name, rut: currentUser.rut, email: currentUser.email, phone: currentUser.phone } : null}
-      />
+      />}
 
       <ReceiptViewerModal />
       <CorporateDialogHost />
@@ -632,6 +633,8 @@ function MainApp() {
 }
 
 export default function App() {
+  const authorization = new URLSearchParams(window.location.search).get('autorizar');
+  if (authorization) return <CertificateConsent id={authorization} />;
   return (
     <CommunityProvider>
       <MainApp />
