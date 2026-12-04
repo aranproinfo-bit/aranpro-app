@@ -1,3 +1,4 @@
+import { unitDocumentName } from '../../utils/unitDocumentName.js';
 import React,{useState} from 'react';
 import {useCommunity} from '../../context/CommunityContext';
 import {AccountingPage,periodKey} from '../common/AccountingPage';
@@ -41,7 +42,7 @@ export const UnitAccountStatementView=({community,initialUnitId,companySettings}
  const charge=rows.reduce((sum,r)=>sum+r.charge,0);
  const value=n=>n<0?money(n)+' a favor':money(n);
  const periodUnit=archived?historicRows[0]:unit;
- return <>{actions}<AccountingPage community={community} company={companySettings} title="Estado de cuenta" reference={label} hero={[[running<0?'Saldo a favor al corte':'Saldo pendiente al corte',money(running)],['Fecha de corte',date],['Unidad',[periodUnit.number,periodUnit.tower].filter(Boolean).join(' ')]]}>
+ return <>{actions}<AccountingPage filename={unitDocumentName('Estado_de_cuenta', community, periodUnit, key)} community={community} company={companySettings} title="Estado de cuenta" reference={label} hero={[[running<0?'Saldo a favor al corte':'Saldo pendiente al corte',money(running)],['Fecha de corte',date],['Unidad',[periodUnit.number,periodUnit.tower].filter(Boolean).join(' ')]]}>
  <div className="holder"><div><span className="k">Titular</span><b>{periodUnit.owner}</b></div><div><span className="k">Alícuota</span><b>{Number(periodUnit.sharePercentage||0).toLocaleString('es-CL',{maximumFractionDigits:6})} %</b></div>{!archived && period.dueDate && <div><span className="k">Vencimiento</span><b>{showDate(period.dueDate)}</b></div>}</div>
  <section><h2>Movimientos de la cuenta</h2><table className="ledger"><thead><tr>{['Fecha o período','Concepto y referencia','Cargo (+)','Abono (−)','Saldo'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody><tr><td>Inicio del mes</td><td>Saldo anterior<small>Deuda fuera de convenio {money(fin.previousDebt)} · Crédito {money(fin.creditBalance)}</small></td><td>—</td><td>—</td><td>{value(open)}</td></tr>{rows.map((r,i)=><tr key={i}><td>{r.day}</td><td>{r.text}<small>{r.detail}</small></td><td>{r.charge?money(r.charge):'—'}</td><td>{r.payment?money(r.payment):'—'}</td><td>{value(r.balance)}</td></tr>)}<tr className="sum"><td colSpan="2">Totales y saldo al corte</td><td>{money(charge)}</td><td>{money(fin.paidAmount)}</td><td>{value(running)}</td></tr></tbody></table></section>
  {fin.repactacionActive && <section className="bank"><h2>Convenio vigente</h2><p>Cuota incluida en el período: <b>{money(fin.repactedInstallment)}</b>. Importe de cuotas futuras: <b>{money(Math.max(0,fin.repactacionRemainingBeforeThisMonth-fin.repactedInstallment))}</b>.</p></section>}</AccountingPage></>;

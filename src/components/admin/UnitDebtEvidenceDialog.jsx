@@ -1,3 +1,4 @@
+import { unitDocumentName } from '../../utils/unitDocumentName.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../services/supabase';
 import { onlineSyncService } from '../../services/onlineSyncService';
@@ -29,7 +30,7 @@ async function request(community,unit,action,data={}) {
 function Amounts({before,after}) {
   return Object.entries(after).map(([field,amount])=><p key={field}>{debtFields[field]} · {formatCLP(before[field])} → <strong>{formatCLP(amount)}</strong></p>);
 }
-export default function UnitDebtEvidenceDialog({task,onClose,onSaved}) {
+export default function UnitDebtEvidenceDialog({community,task,onClose,onSaved}) {
   const {communityId,unit,changes,before,period}=task;
   const historical=!Object.keys(changes).length;
   const [history,setHistory]=useState(null);
@@ -52,7 +53,9 @@ export default function UnitDebtEvidenceDialog({task,onClose,onSaved}) {
       const doc=await request(communityId,unit.id,'download',{id});
       const blob=new Blob([Uint8Array.from(atob(doc.content),c=>c.charCodeAt(0))],{type:doc.mime});
       const href=URL.createObjectURL(blob), link=document.createElement('a');
-      link.href=href;link.download=doc.filename;link.click();setTimeout(()=>URL.revokeObjectURL(href),30000);
+      const ext = {'application/pdf':'pdf','image/png':'png','image/jpeg':'jpg'}[doc.mime];
+      const base = String(doc.filename || 'Respaldo_de_deuda').replace(/\.(pdf|png|jpe?g)$/i, '');
+      link.href=href;link.download=unitDocumentName(base,community,unit) + '.' + ext;link.click();setTimeout(()=>URL.revokeObjectURL(href),30000);
     } catch(err){setError(err.message);}
   }
   async function save(e) {

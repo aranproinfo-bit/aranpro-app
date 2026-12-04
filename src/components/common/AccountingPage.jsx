@@ -1,3 +1,5 @@
+import { paymentDocumentName } from '../../utils/unitDocumentName.js';
+import { printNamedFrame } from '../../utils/printDocument';
 import { ResidentInstallHint } from './ResidentInstallHint';
 import AccountingSignature from './AccountingSignature';
 import React, { useRef } from 'react';
@@ -90,7 +92,7 @@ export function AccountingPageSheet({ community, company, title, reference, hero
   );
 }
 
-export function AccountingPage({ community, company, title, reference, hero, children, onClose, renderActions, sheet, extraCss = '' }) {
+export function AccountingPage({ filename, community, company, title, reference, hero, children, onClose, renderActions, sheet, extraCss = '' }) {
   const frame = useRef(null);
   const doc = (
     <html lang="es">
@@ -98,7 +100,7 @@ export function AccountingPage({ community, company, title, reference, hero, chi
         <meta charSet="utf-8" />
         <base href={window.location.origin + '/'} />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>{[title, community.name, reference].filter(Boolean).join(' · ')}</title>
+        <title>{filename}</title>
         <style>{css + extraCss}</style>
       </head>
       <body>
@@ -115,16 +117,10 @@ export function AccountingPage({ community, company, title, reference, hero, chi
     </html>
   );
 
-  async function print() {
-    const docEl = frame.current.contentDocument;
-    await Promise.all([...docEl.images].map((i) => i.decode().catch(() => {})));
-    frame.current.contentWindow.print();
-  }
-
   return (
     <div className="bg-white rounded-xl overflow-hidden w-full max-w-4xl mx-auto">
       <div className="flex justify-end items-center gap-4 p-3 bg-[#103f32] text-white text-sm font-bold">
-        <button onClick={print} className="cursor-pointer">
+        <button onClick={() => printNamedFrame(frame.current, filename)} className="cursor-pointer">
           Imprimir / Guardar PDF
         </button>
         {onClose && (
@@ -198,7 +194,7 @@ export function PaymentReceipt({ payment, community, company, onClose, renderAct
   );
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/80 overflow-y-auto p-3 grid items-start sm:items-center">
-      <AccountingPage community={community} title={title} reference={payment.receiptFolio}
+      <AccountingPage filename={paymentDocumentName(community, payment)} community={community} title={title} reference={payment.receiptFolio}
         onClose={onClose} renderActions={renderActions} sheet={sheet} extraCss={receiptCss} />
     </div>
   );

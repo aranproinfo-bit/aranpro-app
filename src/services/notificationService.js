@@ -1,3 +1,4 @@
+import { paymentDocumentName } from '../utils/unitDocumentName.js';
 import { resendMailService } from './resendService.js';
 import { onlineSyncService } from './onlineSyncService.js';
 import { DOMAIN_CONFIG } from '../config/domains.js';
@@ -418,7 +419,7 @@ export const notificationService = {
         ctaLabel: 'Consultar mis pagos y recibos', ctaUrl: portalUrl
       }),
       text: `${title}. ${intro} Consulta tus pagos en ${portalUrl}`,
-      attachments: [{ filename: `Recibo_${payment.receiptFolio}.pdf`, content: pdf }]
+      attachments: [{ filename: `${paymentDocumentName(community, payment)}.pdf`, content: pdf }]
     }, { usePortalGateway: true });
   },
 

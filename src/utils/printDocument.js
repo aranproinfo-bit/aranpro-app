@@ -15,6 +15,32 @@ export const sanitizeFileName = (name) => {
     .replace(/^_+|_+$/g, ''); // Limpiar extremos
 };
 
+// Chromium puede tomar el nombre sugerido del documento principal al imprimir un iframe.
+export async function printNamedFrame(frame, filename) {
+  const page = frame.contentDocument;
+  const view = frame.contentWindow;
+  await Promise.all(Array.from(page.images, image => image.decode().catch(() => {})));
+  if (!frame.isConnected || frame.contentDocument !== page) return;
+  const parent = frame.ownerDocument;
+  const previous = parent.title;
+  page.title = filename;
+  parent.title = filename;
+  const restore = () => {
+    if (parent.title === filename) parent.title = previous;
+    view.removeEventListener('afterprint', restore);
+    parent.defaultView.removeEventListener('afterprint', restore);
+  };
+  view.addEventListener('afterprint', restore);
+  parent.defaultView.addEventListener('afterprint', restore);
+  try {
+    view.focus();
+    view.print();
+  } catch (error) {
+    restore();
+    throw error;
+  }
+}
+
 /**
  * Obtiene el estilo visual de PDF activo ('alt4' por defecto)
  */

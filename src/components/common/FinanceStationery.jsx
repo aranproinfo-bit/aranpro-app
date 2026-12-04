@@ -1,3 +1,4 @@
+import { unitDocumentName } from '../../utils/unitDocumentName.js';
 import './financeClosing.css';
 import React from 'react';
 import { Printer, X, FileCheck2 } from 'lucide-react';
@@ -313,7 +314,7 @@ export function PaymentAgreementSheet({ community, company, agreement }) {
 export function PaymentAgreementModal({ agreement, community, company, onClose }) {
   if (!agreement || !community) return null;
   const domId = 'payment-agreement-printable-doc';
-  const filename = `Convenio_Pago_${agreement.unit?.number || 'Unidad'}_${String(community.name || 'Comunidad').replace(/\s+/g, '_')}`;
+  const filename = unitDocumentName('Convenio_Pago', community, agreement.unit, agreement.folio);
 
   return (
     <div

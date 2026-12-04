@@ -1,3 +1,4 @@
+import { certificateDocumentName } from '../../utils/unitDocumentName.js';
 import React, { useState, useMemo } from 'react';
 import { useCommunity } from '../../context/CommunityContext';
 import { formatDate, formatRut, formatCLP } from '../../utils/formatters';
@@ -497,12 +498,7 @@ export const OfficialCertificatesModule = ({ currentCommunity }) => {
 
   // Impresión directa Carta vía printDocumentDirectly
   const handlePrintCertificate = (cert) => {
-    const typeClean = (cert.type || 'Certificado').replace(/[^a-zA-Z0-9]/g, '_');
-    const folioClean = (cert.folio || cert.id || 'FOLIO').replace(/[^a-zA-Z0-9]/g, '_');
-    const unitClean = (cert.unitNumber || 'Unidad').replace(/[^a-zA-Z0-9]/g, '_');
-    const commClean = (cert.communityName || currentCommunity?.name || 'Condominio').replace(/[^a-zA-Z0-9]/g, '_');
-    const dateClean = (cert.date || new Date().toISOString().slice(0, 10)).replace(/[^0-9]/g, '');
-    const filename = `ARANPRO_${typeClean}_Folio_${folioClean}_Casa_${unitClean}_${commClean}_${dateClean}`;
+    const filename = certificateDocumentName(currentCommunity, cert);
     printCommunityCertificate('printable-official-certificate', filename);
   };
 
@@ -1342,12 +1338,7 @@ export const OfficialCertificatesModule = ({ currentCommunity }) => {
 
                 <button
                   onClick={() => {
-                    const typeClean = (previewCert.type || 'Certificado').replace(/[^a-zA-Z0-9]/g, '_');
-                    const folioClean = (previewCert.folio || previewCert.id || 'FOLIO').replace(/[^a-zA-Z0-9]/g, '_');
-                    const unitClean = (previewCert.unitNumber || 'Unidad').replace(/[^a-zA-Z0-9]/g, '_');
-                    const commClean = (previewCert.communityName || currentCommunity?.name || 'Condominio').replace(/[^a-zA-Z0-9]/g, '_');
-                    const dateClean = (previewCert.date || new Date().toISOString().slice(0, 10)).replace(/[^0-9]/g, '');
-                    downloadHtmlDocument('printable-official-certificate', `ARANPRO_${typeClean}_Folio_${folioClean}_Casa_${unitClean}_${commClean}_${dateClean}.html`);
+                    downloadHtmlDocument('printable-official-certificate', certificateDocumentName(currentCommunity, previewCert) + '.html');
                   }}
                   className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs transition-all"
                   title="Descargar copia HTML"

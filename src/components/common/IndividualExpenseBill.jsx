@@ -1,3 +1,5 @@
+import { unitDocumentName } from '../../utils/unitDocumentName.js';
+import { printNamedFrame } from '../../utils/printDocument';
 import { ResidentInstallHint } from './ResidentInstallHint';
 import AccountingSignature from './AccountingSignature';
 import { periodCharges } from '../../utils/expenseBilling';
@@ -364,19 +366,7 @@ export default function IndividualExpenseBill({ community, unit, fin, totals, co
   const frame = useRef(null);
   const [body, setBody] = useState(null);
   const period = community.activePeriod || {};
-  const type =
-    ({ Edificio: 'Depto.', Mixto: 'Unidad', 'Locales Comerciales': 'Local' })[community.type] ||
-    'Casa';
-  const unitLabel = [type, unit.number, unit.tower].filter(Boolean).join(' ');
-
-  async function printBill() {
-    const doc = frame.current.contentDocument;
-    doc.title = ['Colilla_Gasto_Comun', community.name, unitLabel, period.month, period.year]
-      .filter(Boolean)
-      .join('_');
-    await Promise.all(Array.from(doc.images, (image) => image.decode().catch(() => {})));
-    frame.current.contentWindow.print();
-  }
+  const filename = unitDocumentName('Colilla_Gasto_Comun', community, unit, period.year, period.month);
 
   return (
     <div className="w-full max-w-4xl bg-white rounded-xl overflow-hidden shadow-xl">
@@ -401,7 +391,7 @@ export default function IndividualExpenseBill({ community, unit, fin, totals, co
       <div className="flex flex-wrap items-center justify-between gap-2 p-3">
         <button
           disabled={!body}
-          onClick={printBill}
+          onClick={() => printNamedFrame(frame.current, filename)}
           className="rounded-xl bg-[#0F3D2E] px-4 py-2 text-white text-sm font-bold cursor-pointer"
         >
           Imprimir / Guardar PDF

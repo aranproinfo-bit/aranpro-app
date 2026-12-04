@@ -1,3 +1,4 @@
+import { certificateDocumentName } from '../../utils/unitDocumentName.js';
 import { CommunityCertificate, printCommunityCertificate } from '../common/CommunityCertificate';
 import { verificationUrl } from '../../services/documentRegistry';
 import { NotificationCenterBell } from '../common/NotificationCenterBell';
@@ -2155,9 +2156,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                 <button
                   type="button"
                   onClick={() => {
-                    const commName = (displayCommunityName || 'Condominio').replace(/\s+/g, '_');
-                    const folioClean = (activeResidentCert.folio || 'CERT').replace(/[^a-zA-Z0-9_-]/g, '_');
-                    printCommunityCertificate('resident-certificate-printable-doc', `Certificado_${folioClean}_Casa_${activeResidentCert.unitNumber}_${commName}`);
+                    printCommunityCertificate('resident-certificate-printable-doc', certificateDocumentName(community, activeResidentCert));
                   }}
                   className="px-4 py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center cursor-pointer shadow-xs"
                 >

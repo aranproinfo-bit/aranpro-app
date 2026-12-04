@@ -1,3 +1,4 @@
+import { unitDocumentName } from '../../utils/unitDocumentName.js';
 import React, { useState, useMemo } from 'react';
 import { useCommunity } from '../../context/CommunityContext';
 import { formatDate, formatRut, formatCLP } from '../../utils/formatters';
@@ -2418,7 +2419,7 @@ _Comité de Administración & Administración ARANPRO_`;
               title={`Vista Previa · Oficio Corte Eléctrico Art. 27° (${powerCutForm.resolutionFolio})`}
               subtitle={`Casa/Unidad ${selectedUnit.number || '—'} · ${powerCutForm.company}`}
               printableId="committee-powercut-printable-doc"
-              fileName={`Oficio_Suspension_Electrica_Art27_Casa_${selectedUnit.number || 'X'}_${commSafe}`}
+              fileName={unitDocumentName('Oficio_Suspension_Electrica_Art27', currentCommunity, selectedUnit)}
             >
               <ElectricSuspensionOficioSheet
                 community={currentCommunity}

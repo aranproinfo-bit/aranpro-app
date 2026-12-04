@@ -1,3 +1,4 @@
+import { unitDocumentName } from '../../utils/unitDocumentName.js';
 import { ResidentInstallHint } from '../common/ResidentInstallHint';
 import { FinanceSigningBlock, FinanceHeader, FinanceFooter, FinanceHero, FinanceResidentClosingBand, ClosingRecord, PaymentAgreementModal } from '../common/FinanceStationery';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -15639,7 +15640,7 @@ _Administración ARANPRO_`;
       })()}
 
       {/* MODAL CONFIGURAR UNIDAD (DUEÑO VS PAGADOR / MÚLTIPLES USUARIOS + DEUDA HISTÓRICA REPACTADA) */}
-      {debtEvidenceTask && <UnitDebtEvidenceDialog task={debtEvidenceTask} onClose={()=>setDebtEvidenceTask(null)}
+      {debtEvidenceTask && <UnitDebtEvidenceDialog community={currentCommunity} task={debtEvidenceTask} onClose={()=>setDebtEvidenceTask(null)}
         onSaved={saved=>{
           if(debtEvidenceTask.pendingUnitChanges){
             const fields=[...Object.keys(debtEvidenceTask.pendingUnitChanges),'debtAdjustmentRevision'];
@@ -17066,7 +17067,7 @@ _Administración ARANPRO_`;
                 <div className="flex items-center space-x-2">
                   <button
                     type="button"
-                    onClick={() => printDocumentDirectly('unit-bitacora-printable-doc', `Bitacora_Cobranza_${getUnitLabel(currentCommunity.type, false)}_${bitacoraUnit.number}_${bitacoraUnit.owner.replace(/\s+/g, '_')}`)}
+                    onClick={() => printDocumentDirectly('unit-bitacora-printable-doc', unitDocumentName('Bitacora_Cobranza', currentCommunity, bitacoraUnit, bitacoraUnit.owner))}
                     className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-[#D4B895] hover:text-white border border-[#D4B895]/50 rounded-xl text-xs font-bold flex items-center transition-all"
                     title="Imprimir o exportar en PDF la bitácora legal de cobranza"
                   >
@@ -17075,7 +17076,7 @@ _Administración ARANPRO_`;
                   </button>
                   <button
                     type="button"
-                    onClick={() => downloadHtmlDocument('unit-bitacora-printable-doc', `Bitacora_Cobranza_${bitacoraUnit.number}.html`)}
+                    onClick={() => downloadHtmlDocument('unit-bitacora-printable-doc', unitDocumentName('Bitacora_Cobranza', currentCommunity, bitacoraUnit, bitacoraUnit.owner) + '.html')}
                     className="p-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs flex items-center transition-all"
                     title="Descargar respaldo HTML"
                   >
@@ -17313,7 +17314,7 @@ _Administración ARANPRO_`;
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => printDocumentDirectly('unit-bitacora-printable-doc', `Bitacora_Cobranza_${bitacoraUnit.number}_${bitacoraUnit.owner.replace(/\s+/g, '_')}`)}
+                    onClick={() => printDocumentDirectly('unit-bitacora-printable-doc', unitDocumentName('Bitacora_Cobranza', currentCommunity, bitacoraUnit, bitacoraUnit.owner))}
                     className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
@@ -17860,7 +17861,7 @@ _Administración ARANPRO_`;
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => printDocumentDirectly('collection-letter-printable-doc', `${isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro'}_${unit.number}_${unit.owner.replace(/\s+/g, '_')}`)}
+                      onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro', currentCommunity, unit, unit.owner))}
                       className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors"
                       title="Imprimir documento oficial o guardar en PDF"
                     >
@@ -18398,7 +18399,7 @@ _Administración ARANPRO_`;
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => printDocumentDirectly('collection-letter-printable-doc', `${isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro'}_${unit.number}_${unit.owner.replace(/\s+/g, '_')}`)}
+                    onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro', currentCommunity, unit, unit.owner))}
                     className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors"
                   >
                     <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
@@ -18406,7 +18407,7 @@ _Administración ARANPRO_`;
                   </button>
                   <button
                     type="button"
-                    onClick={() => downloadHtmlDocument('collection-letter-printable-doc', `${isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro'}_${unit.number}.html`)}
+                    onClick={() => downloadHtmlDocument('collection-letter-printable-doc', unitDocumentName(isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro', currentCommunity, unit, unit.owner) + '.html')}
                     className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl flex items-center transition-colors"
                     title="Descargar copia oficial HTML"
                   >
