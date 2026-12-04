@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+import {splitFundStatement} from '../src/utils/fundStatement.js';
+
+const db=new PGlite();
+const migration=name=>readFile(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');
+try {
+  await db.exec("create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz); create function auth.uid() returns uuid language sql as 'select null::uuid';");
+  for(const name of ['202611260001_documents.sql','202611260002_online_sync_and_notifications.sql','202612040002_fondos_por_rendir.sql','202612040002_fondos_por_rendir.sql']) await db.exec(await migration(name));
+  await db.exec("insert into aranpro_private.staff_accounts(rut_clean,rut_display,nombre,password_digest,role) values ('111111111','11.111.111-1','Admin prueba',sha256(convert_to('fixture','UTF8')),'admin')");
+  const expense={id:'e1',status:'pagado',date:'2026-12-04',amount:185000,provider:'Proveedor',documentNumber:'B-21',receiptUrl:'https://example.org/demo.pdf'};
+  const community={id:'c',expenses:[expense]};
+  await db.query("insert into aranpro_private.live_workspace(id,revision,snapshot) values('main',1,$1)",[{communities:[community,{id:'other'}]}]);
+  const id=crypto.randomUUID(), items=[{concept:'Actividades',amount:200000}];
+  const call=async(action,data={},comm='c',password='fixture')=>(await db.query("select public.aranpro_funds('11.111.111-1',$1,$2,$3,$4) v",[password,comm,action,data])).rows[0].v;
+  const mutate=(action,revision,fields={})=>call(action,{id,revision,...fields});
+  await db.exec('set role anon');
+  await assert.rejects(call('list',{},'c','wrong'),/administradora/);
+  await assert.rejects(db.query('select * from aranpro_private.fund_requests'),/permission denied/);
+  await call('create',{id,date:'2026-12-01',purpose:'Ensayo',responsible:'Administrador',items});
+  await assert.rejects(mutate('deliver',1),/estado/);
+  await mutate('decide',1,{decision:'aprobada',members:'Acta 12',date:'2026-12-01',pdf:Buffer.from('%PDF-test').toString('base64')});
+  await assert.rejects(mutate('deliver',1),/Actualiza/);
+  await mutate('deliver',2,{date:'2026-12-02',bank:'Banco A',method:'Cheque',reference:'CH-123',amount:200000});
+  await mutate('link',3,{expenseId:'e1',concept:'Actividades'});
+  await assert.rejects(mutate('link',4,{expenseId:'e1',concept:'Actividades'}));
+  assert.deepEqual(await call('list',{},'other'),[]);
+  await assert.rejects(call('proof',{id,expenseId:'e1'},'other'));
+  assert.equal((await call('proof',{id,expenseId:'e1'})).url,expense.receiptUrl);
+  const close={date:'2026-12-04',statement:'Cartola 12, línea 8',returned:15000,returnRef:'DEP-10'};
+  await assert.rejects(mutate('close',4,{...close,returned:0}),/devolución/);
+  await db.exec('reset role');
+  await db.query("update aranpro_private.live_workspace set snapshot=$1",[{communities:[{...community,expenses:[],historicalExpenses:[{...expense,id:'hexp-e1',amount:1}]}]}]);
+  await assert.rejects(mutate('close',4,close),/comprobante cambió/);
+  await db.query("update aranpro_private.live_workspace set snapshot=$1",[{communities:[{...community,expenses:[],historicalExpenses:[{...expense,id:'hexp-e1'}]}]}]);
+  await mutate('close',4,close);
+  const [r]=await call('list');
+  assert.equal(r.stage,'rendida');assert.equal(r.expenses[0].matches,true);assert.equal(r.expenses[0].amount,185000);
+  assert.equal(r.settlement.returned,15000);assert.ok(!JSON.stringify(r).includes(expense.receiptUrl));
+  await assert.rejects(mutate('unlink',5,{expenseId:'e1'}),/estado/);
+  const ledger=await call('movements');
+  const parsed=splitFundStatement('03/12;CHEQUE CH-123;-200.000\n04/12;DEP-10;15.000\n04/12;CH-1234;200.000\n04/12;CH-123;23.000',ledger);
+  assert.equal(parsed.matches.length,2);assert.equal(parsed.text.split('\n').length,2);
+  console.log('OK: solicitud → autorización → cheque → boleta → devolución y cierre; archivo, privacidad, cartola y reintentos.');
+}finally{await db.close();}

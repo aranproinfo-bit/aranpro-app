@@ -1,3 +1,6 @@
+import FundRequestsPanel from './FundRequestsPanel';
+import { fundRequestAction } from '../../services/fundRequests';
+import { splitFundStatement } from '../../utils/fundStatement';
 import { unitDocumentName } from '../../utils/unitDocumentName.js';
 import { ResidentInstallHint } from '../common/ResidentInstallHint';
 import { FinanceSigningBlock, FinanceHeader, FinanceFooter, FinanceHero, FinanceResidentClosingBand, ClosingRecord, PaymentAgreementModal } from '../common/FinanceStationery';
@@ -245,6 +248,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
 
   // --- Estados para Subir Cartola Bancaria & Reconocimiento Automático Visual ---
   const [showBankStatementUploadModal, setShowBankStatementUploadModal] = useState(false);
+  const [fundMatches,setFundMatches] = useState([]);
+  const [fundLookupWarning,setFundLookupWarning] = useState('');
   const [bankStatementRawText, setBankStatementRawText] = useState('');
   const [bankStatementStep, setBankStatementStep] = useState(1); // 1: Cargar/Pegar | 2: Revisión Visual y Aceptación | 3: Éxito
   const [parsedBankMovements, setParsedBankMovements] = useState([]);
@@ -2409,6 +2414,22 @@ _Administración ARANPRO_`;
     setShowBankStatementUploadModal(true);
   };
 
+  const prepareStatement = async text => {
+    let ledger = [];
+    try {
+      ledger = await fundRequestAction(currentCommunity.id,'movements');
+      setFundLookupWarning('');
+    } catch {
+      setFundLookupWarning('No se pudo consultar Fondos por rendir. Revisa los cheques y reintegros antes de traspasar movimientos.');
+    }
+    const separated = splitFundStatement(text, ledger);
+    setFundMatches(separated.matches);
+    const { movements, bankCharges } = parseBankStatementText(separated.text,currentCommunity.units,currentCommunity.paymentReports);
+    setParsedBankMovements(movements);
+    setParsedBankCharges(bankCharges);
+    setBankStatementStep(2);
+  };
+
   const handleBankStatementFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2416,20 +2437,14 @@ _Administración ARANPRO_`;
     reader.onload = (evt) => {
       const text = evt.target?.result || '';
       setBankStatementRawText(text);
-      const { movements, bankCharges } = parseBankStatementText(text, currentCommunity.units, currentCommunity.paymentReports);
-      setParsedBankMovements(movements);
-      setParsedBankCharges(bankCharges);
-      setBankStatementStep(2);
+      void prepareStatement(text);
     };
     reader.readAsText(file);
   };
 
   const handleProcessBankStatementText = () => {
     if (!bankStatementRawText.trim()) return;
-    const { movements, bankCharges } = parseBankStatementText(bankStatementRawText, currentCommunity.units, currentCommunity.paymentReports);
-    setParsedBankMovements(movements);
-    setParsedBankCharges(bankCharges);
-    setBankStatementStep(2);
+    void prepareStatement(bankStatementRawText);
   };
 
   const toggleMovementAccepted = (id) => {
@@ -3060,6 +3075,10 @@ _Administración ARANPRO_`;
                     </span>
                   </button>
 
+                  <button type="button" onClick={(e)=>{e.stopPropagation();setActiveTab('gastos');setExpensesSubTab('fondos');if(isMobile)setMobileSidebarOpen(false);}}
+                    className={'w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] font-bold '+(expensesSubTab==='fondos'?'bg-emerald-50 text-[#0F3D2E]':'text-slate-600 hover:bg-[#F5F4EF]')}>
+                    <Landmark className="w-3.5 h-3.5"/> Fondos por rendir
+                  </button>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -6354,6 +6373,10 @@ _Administración ARANPRO_`;
 
         {/* TAB 3: GASTOS Y RESPALDOS (LEY N° 21.442) */}
         {activeTab === 'gastos' && currentCommunity && (() => {
+          if (expensesSubTab === 'fondos') return <FundRequestsPanel key={currentCommunity.id} community={currentCommunity} company={companySettings} onNewExpense={request=>{
+            openNewExpenseModal();
+            setNewExpenseForm(prev=>({...prev,isRecurring:false,approvedByCommittee:false,paymentMethod:'efectivo',paymentReference:request.delivery.reference,receiptNotes:'Rendición '+request.folio+' · '+request.detail.purpose}));
+          }}/>;
           const allExpenses = currentCommunity.expenses || [];
           const totalOrdinary = allExpenses
             .filter(e => e.fundSource !== 'fondo_reserva')
@@ -15333,6 +15356,15 @@ _Administración ARANPRO_`;
                       </div>
                     </div>
 
+                    {fundLookupWarning && <p className="text-amber-800">{fundLookupWarning}</p>}
+                    {fundMatches.length>0 && <section className="bg-emerald-50 p-3 rounded-xl"><h5 className="font-bold">Movimientos de fondos por rendir</h5><p>Coinciden en referencia y monto. Se apartaron del traspaso automático. Coteja la cartola al cerrar la rendición.</p>
+                      {fundMatches.map((m,i)=><div key={i} className="flex items-center justify-between gap-2"><span>{m.folio} · {m.kind} · {m.line}</span>
+                        <button type="button" className="underline" onClick={()=>{
+                          const parsed=parseBankStatementText(m.line,currentCommunity.units,currentCommunity.paymentReports);
+                          setParsedBankMovements(prev=>[...prev,...parsed.movements.map(v=>({...v,id:crypto.randomUUID(),accepted:false}))]);
+                          setParsedBankCharges(prev=>[...prev,...parsed.bankCharges.map(v=>({...v,id:crypto.randomUUID()}))]);
+                          setFundMatches(prev=>prev.filter(x=>x!==m));
+                        }}>Revisar como otro movimiento</button></div>)}</section>}
                     {/* SECCIÓN CARGOS Y COMISIONES BANCARIAS DETECTADAS (MEJORA 4) */}
                     {parsedBankCharges.length > 0 && (
                       <div className="bg-gradient-to-r from-slate-50 via-white to-slate-50 p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
