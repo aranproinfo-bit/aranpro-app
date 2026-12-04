@@ -30,6 +30,9 @@ export const CertificateModal = ({ onClose, defaultCommunity, defaultUnit, defau
   const attempt = useRef({});
   const newcomer = mode === 'new';
   const contact = mode === 'contact';
+  const assisted = currentUser?.isSimulatedByAdmin === true;
+  const ownerContact = unit?.ownerEmail || unit?.email || '';
+  const multipleContacts = /[,;\s]/.test(ownerContact.trim());
   const applicant = newcomer ? person : registered || defaultApplicant || blank;
   const field = (label,key,values,update,required=true,inputType='text') => <label className="block text-sm font-semibold">{label}
     <input className={inputStyle} required={required} type={inputType} value={values[key] || ''} readOnly={!update}
@@ -39,8 +42,9 @@ export const CertificateModal = ({ onClose, defaultCommunity, defaultUnit, defau
     e.preventDefault(); if (busy) return;
     setBusy(true); setError('');
     try {
-      const session=onlineSyncService.getResidentCredentials();
-      if (!session || !unit || currentUser?.isDemo || currentUser?.isSimulatedByAdmin) throw new Error('Ingresa al portal con tu cuenta de residente para registrar una solicitud.');
+      const session=assisted ? onlineSyncService.getStaffCredentials() : onlineSyncService.getResidentCredentials();
+      if (!session?.password || !unit || currentUser?.isDemo) throw new Error(assisted ? 'Vuelve a iniciar sesión en Administración para enviar la solicitud.' : 'Ingresa al portal con tu cuenta de residente para registrar una solicitud.');
+      if (!contact && multipleContacts) throw new Error('Antes de enviar, la administración debe seleccionar el correo del titular en Nómina & Saldos → Configurar Unidad / Ficha.');
       if (contact && !proposed.email.trim() && !proposed.phone.trim()) throw new Error('Indica el correo o teléfono que solicitas registrar.');
       if (!newcomer && !contact && !registered?.email) throw new Error('Falta el correo registrado. Elige «Solicitar cambio de contacto» para que la administración lo revise.');
       const form={kind:contact?'contact':'certificate',communityId:defaultCommunity.id,unitId:unit.id,unitNumber:String(unit.number),
@@ -48,7 +52,7 @@ export const CertificateModal = ({ onClose, defaultCommunity, defaultUnit, defau
         requestEnrollment:newcomer && enroll,type,purpose,beneficiaryName:!contact && third?beneficiary.name:'',beneficiaryRut:!contact && third?beneficiary.rut:''};
       const signature=JSON.stringify(form);
       if (attempt.current.signature!==signature) attempt.current={signature,id:crypto.randomUUID()};
-      setResult(await submitCertificateAction({action:'create',id:attempt.current.id,form,session:{rutOrUnit:session.rutOrUnit,password:session.password}}));
+      setResult(await submitCertificateAction({action:assisted?'create-assisted':'create',id:attempt.current.id,form,session:{rutOrUnit:assisted?session.rut:session.rutOrUnit,password:session.password}}));
     } catch(err){setError(err.message);} finally {setBusy(false);}
   }
   return <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F3D2E]/75">
@@ -62,12 +66,12 @@ export const CertificateModal = ({ onClose, defaultCommunity, defaultUnit, defau
       <form onSubmit={submit} className="p-5 space-y-4"><fieldset disabled={busy} className="space-y-4">
         <label className="block text-sm font-semibold">¿Quién realiza el trámite?
           <select className={inputStyle} value={mode} onChange={e=>{setMode(e.target.value);setError('');}}>
-            <option value="self">Soy la persona registrada</option><option value="new">Soy otro residente y solicito mi incorporación</option>
+            <option value="self">{assisted?'En nombre de la persona registrada':'Soy la persona registrada'}</option><option value="new">{assisted?'En nombre de otro residente que solicita incorporación':'Soy otro residente y solicito mi incorporación'}</option>
             <option value="contact">Solicitar cambio de contacto</option>
           </select></label>
         <div className="grid sm:grid-cols-2 gap-3">{field('Nombre del solicitante','name',applicant,newcomer?setPerson:null)}
           {field('RUT del solicitante','rut',applicant,newcomer?setPerson:null)}
-          {field(newcomer?'Correo para recibir el certificado':'Correo registrado','email',applicant,newcomer?setPerson:null,!contact,'email')}
+          {field(newcomer?'Correo para recibir el certificado':'Correo registrado','email',applicant,newcomer?setPerson:null,!contact,newcomer?'email':'text')}
           {field(newcomer?'Teléfono de contacto':'Teléfono registrado','phone',applicant,newcomer?setPerson:null,false,'tel')}</div>
         {contact ? <><p className="text-sm">La administración revisará los datos propuestos antes de actualizar la ficha de la unidad.</p>
           {field('Nuevo correo propuesto','email',proposed,setProposed,false,'email')}{field('Nuevo teléfono propuesto','phone',proposed,setProposed,false,'tel')}</> :
@@ -80,8 +84,9 @@ export const CertificateModal = ({ onClose, defaultCommunity, defaultUnit, defau
           <label className="block text-sm font-semibold">Finalidad del certificado<input className={inputStyle} maxLength={400} value={purpose} onChange={e=>setPurpose(e.target.value)}/></label>
           <p className="text-sm text-slate-600">Enviaremos la solicitud a la administración y pediremos autorización al correo registrado del titular de la unidad.</p></>}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-        {currentUser?.isSimulatedByAdmin && <p className="text-sm">Estás viendo una simulación. El envío se habilita en la sesión del residente.</p>}
-        <button disabled={currentUser?.isSimulatedByAdmin} className="w-full py-3 rounded-xl bg-[#0F3D2E] text-white font-semibold disabled:opacity-50">{busy?'Enviando…':error?'Reintentar envío':'Enviar solicitud'}</button>
+        {multipleContacts && !contact && <p className="text-sm text-amber-800">La ficha contiene varios correos. La administración debe elegir el del titular en Nómina &amp; Saldos → Configurar Unidad / Ficha → Correo del titular para autorizaciones.</p>}
+        {assisted && <p className="text-sm">Estás en la vista del administrador. Al enviar registrarás un trámite real y se avisará al titular.</p>}
+        <button className="w-full py-3 rounded-xl bg-[#0F3D2E] text-white font-semibold">{busy?'Enviando…':assisted?'Enviar como administración':error?'Reintentar envío':'Enviar solicitud'}</button>
       </fieldset></form>}
     </section></div>;
 };

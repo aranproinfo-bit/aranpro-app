@@ -73,6 +73,7 @@ try {
       }
       const name=url.split('/').pop();
       const procedures={
+        aranpro_staff_login:['p_rut','p_password'],
         aranpro_resident_portal_sync:['p_rut_or_unit','p_password','p_community_slug'],
         aranpro_request_intake:['p_id','p_digest','p_form'],aranpro_request_decide:['p_id','p_digest','p_delivery','p_enroll']
       };
@@ -99,6 +100,23 @@ try {
     const decision={action:'decide',id:attempt.id,token,delivery:false,enroll:false};
     assert.equal((await post(decision)).status,200);
     assert.equal((await post(decision)).status,400);
+    await db.query("insert into aranpro_private.staff_accounts(rut_clean,rut_display,nombre,password_digest,role) values('999999999','99.999.999-9','Administración de prueba',sha256(convert_to('clave-ficticia','UTF8')),'asistente')");
+    const assisted = {...attempt,id:crypto.randomUUID(),action:'create-assisted',session:{rutOrUnit:'999999999',password:'clave-ficticia'}};
+    assert.equal((await post({...assisted,session:attempt.session})).status,403);
+    assert.equal((await post(assisted)).status,403);
+    await db.query("update aranpro_private.staff_accounts set role='admin' where rut_clean='999999999'");
+    await replaceEmail('otro@example.org, titular@example.org');
+    assert.equal((await post(assisted)).status,400);
+    await db.query("update aranpro_private.live_workspace set snapshot=jsonb_set(snapshot,'{communities,0,units,0,ownerEmail}',to_jsonb($1::text)) where id='main'",[unit.email]);
+    assert.equal((await post(assisted)).status,200);
+    const assistedMail=mails.get(assisted.id+'-owner');
+    assert.deepEqual(assistedMail.to,[unit.email]);
+    assert.match(assistedMail.text,/Trámite iniciado por la administración/);
+    const registration=(await db.query("select payload,decided_at from aranpro_private.certificate_requests where id=$1",[assisted.id])).rows[0];
+    assert.equal(registration.payload.assistedBy.name,'Administración de prueba');
+    assert.equal(registration.decided_at,null);
+    assert.equal((await snapshot()).communities[0].units[0].email,'otro@example.org, titular@example.org');
+    console.log('OK: envío asistido restringido al administrador, titular elegido de la ficha y aprobación aún pendiente.');
     console.log('OK: formulario → servidor → base; avisos simulados, reintento, rechazo del titular y retiro de la ruta anterior.');
   } finally {globalThis.fetch=originalFetch;}
   console.log('OK: instalación repetible, datos conservados, contactos registrados, autorización separada, rechazo, folio protegido y alta sin cambiar al titular.');

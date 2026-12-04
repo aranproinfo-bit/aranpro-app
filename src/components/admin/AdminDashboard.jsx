@@ -204,6 +204,9 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [showEditCommModal, setShowEditCommModal] = useState(false);
   const [showNewUnitModal, setShowNewUnitModal] = useState(false);
   const [editingUnit, setEditingUnit] = useState(null);
+  const registeredOwnerEmails = [...new Set([editingUnit?.email, editingUnit?.ownerEmail, ...(editingUnit?.ownerEmailAlternatives || [])]
+    .filter(Boolean).flatMap(value => String(value).trim().split(/[,;\s]+/)).map(value => value.toLowerCase())
+    .filter(value => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(value)))];
   const [manualPayUnit, setManualPayUnit] = useState(null);
   const [manualPayForm, setManualPayForm] = useState({
     amount: '',
@@ -15712,6 +15715,9 @@ _Administración ARANPRO_`;
                   rut: editingUnit.rut,
                   phone: editingUnit.phone,
                   email: editingUnit.email,
+                  ...(editingUnit.authorizationEmailChoice ? {ownerEmail:editingUnit.authorizationEmailChoice} : {}),
+                  ...(editingUnit.authorizationEmailChoice && /[,;\s]/.test((editingUnit.ownerEmail || '').trim())
+                    ? {ownerEmailAlternatives:registeredOwnerEmails} : {}),
                   parkingNumber: String(editingUnit.parkingNumber || '').trim(),
                   storageNumber: String(editingUnit.storageNumber || '').trim(),
                   vehicles: String(editingUnit.vehicles || '').trim(),
@@ -15820,6 +15826,17 @@ _Administración ARANPRO_`;
                 </div>
               </div>
 
+              {registeredOwnerEmails.length > 0 && <label className="block text-sm font-semibold text-[#0F3D2E]">
+                Correo del titular para autorizaciones
+                <select className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2"
+                  value={editingUnit.authorizationEmailChoice ?? (registeredOwnerEmails.includes((editingUnit.ownerEmail || editingUnit.email || '').toLowerCase().trim())
+                    ? (editingUnit.ownerEmail || editingUnit.email).toLowerCase().trim() : '')}
+                  onChange={e=>setEditingUnit({...editingUnit,authorizationEmailChoice:e.target.value})}>
+                  <option value="" disabled>Selecciona el correo del propietario</option>
+                  {registeredOwnerEmails.map(email=><option key={email} value={email}>{email}</option>)}
+                </select>
+                <span className="mt-1 block text-xs font-normal text-slate-600">El titular recibirá aquí las solicitudes de certificados de esta unidad.</span>
+              </label>}
               {/* SECCIÓN 2: ¿QUIÉN PAGA LOS GASTOS COMUNES? / MÚLTIPLES USUARIOS POR UNIDAD */}
               <div className="p-4 bg-[#F5F4EF] rounded-2xl border border-[#D4B895] space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
