@@ -180,7 +180,7 @@ export const onlineSyncService = {
       if (error) throw error;
       if (data?.ok) {
         this.setStaffCredentials(rut, password);
-        if (data.revision) setStoredLiveRevision(data.revision);
+
       }
       return data || { ok: false };
     } catch (err) {
@@ -216,9 +216,7 @@ export const onlineSyncService = {
         p_force: Boolean(force)
       });
       if (error) throw error;
-      if (data?.ok && data.revision) {
-        setStoredLiveRevision(data.revision);
-      }
+
       return data || { ok: false };
     } catch (err) {
       return { ok: false, error: err.message };
@@ -267,7 +265,7 @@ export const onlineSyncService = {
         p_payload: payload
       });
       if (error) throw error;
-      if (data?.revision) setStoredLiveRevision(data.revision);
+
       return data || { ok: false };
     } catch (err) {
       return { ok: false, error: err.message };

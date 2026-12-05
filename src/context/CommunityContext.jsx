@@ -1,6 +1,6 @@
 import { getUnitFinancials } from '../utils/unitFinancials';
 import { mergeReceiptMailLog } from '../utils/receiptMailStatus';
-import { correctReceipt, nextReceiptFolio, mergeReceiptCorrections } from '../utils/receiptCorrections';
+import { correctReceipt, nextReceiptFolio } from '../utils/receiptCorrections';
 import { periodCharges } from '../utils/expenseBilling';
 import { normalizeCommunityModules } from '../utils/communityModules';
 import { ensureMiramarNovember2026Historical } from '../utils/miramarHandoverBase';
@@ -17,36 +17,15 @@ import {
   INITIAL_COMMITTEE_TASKS
 } from '../data/governanceAndMaintenanceData';
 import { cleanRut } from '../utils/formatters';
-import { onlineSyncService, getStoredLiveRevision, setStoredLiveRevision, mergeServerResidentUpdates } from '../services/onlineSyncService';
+import { onlineSyncService, setStoredLiveRevision } from '../services/onlineSyncService';
 import { notificationService } from '../services/notificationService';
 
-function mergeInitialLocalWithCloud(localSnap, cloudSnap, knownRev) {
-  const cleanCloudComms = (cloudSnap?.communities || []).filter(c => c?.id !== 'com-test-online');
-  if (knownRev > 0 && cleanCloudComms.length > 0) {
-    const communities = cleanCloudComms.map(c => mergeReceiptCorrections(c, localSnap.communities?.find(local => local.id === c.id)));
-    return {
-      communities,
-      pendingReceiptPush: communities.some((c, i) => c !== cleanCloudComms[i]),
-      companySettings: { ...(localSnap.companySettings || {}), ...(cloudSnap.companySettings || {}) },
-      certificates: Array.isArray(cloudSnap.certificates) ? cloudSnap.certificates : (localSnap.certificates || [])
-    };
-  }
-  // Primera conexión de este equipo (knownRev === 0): conservar comunidades creadas localmente y fusionar novedades de nube
-  const localComms = (localSnap?.communities || []).filter(c => c?.id !== 'com-test-online');
-  const localIds = new Set(localComms.map(c => c.id));
-  const extraCloudComms = cleanCloudComms.filter(c => c?.id && !localIds.has(c.id));
-  const baseMerged = mergeServerResidentUpdates(
-    {
-      communities: [...localComms, ...extraCloudComms],
-      companySettings: localSnap.companySettings,
-      certificates: localSnap.certificates
-    },
-    { ...cloudSnap, communities: cleanCloudComms }
-  );
-  return { ...baseMerged, pendingReceiptPush: baseMerged.communities.some(c => {
-    const remote = cleanCloudComms.find(r => r.id === c.id);
-    return remote && mergeReceiptCorrections(remote, c) !== remote;
-  }) };
+import { cachedWorkspace, hasWorkspace, localPaymentDifferences, reconcileWorkspaces, recoveryCopy, sameWorkspace } from '../utils/workspaceSync.js';
+
+function downloadWorkspace(snapshot,name) {
+  const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:'application/json'}));
+  const anchor=document.createElement('a');anchor.href=url;anchor.download=name+'_'+new Date().toISOString().slice(0,10)+'.json';
+  anchor.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
 const CommunityContext = createContext();
@@ -58,6 +37,7 @@ export const CommunityProvider = ({ children }) => {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
+        if (localStorage.getItem('aranpro_workspace_verified') === '1' && Array.isArray(parsed)) return parsed;
         const hydrated = parsed.map(c => {
           const initialMatch = initialCommunities.find(ic => ic.id === c.id || ic.slug === c.slug);
           return {
@@ -230,210 +210,183 @@ export const CommunityProvider = ({ children }) => {
   // 6. Sincronización en Línea Multi-Dispositivo y Bandeja de Notificaciones en Tiempo Real
   const [liveNotifications, setLiveNotifications] = useState([]);
   const [cloudSyncStatus, setCloudSyncStatus] = useState('idle');
-  const [cloudRevision, setCloudRevision] = useState(() => getStoredLiveRevision());
-  const skipNextPushRef = useRef(false);
-  const adminHydratedRef = useRef(false);
-  const latestStateRef = useRef({ communities, companySettings, certificates });
-  latestStateRef.current = { communities, companySettings, certificates };
+  const [cloudRevision, setCloudRevision] = useState(0);
+  const latestStateRef = useRef(null);
+  latestStateRef.current = {communities,companySettings,certificates};
+  const sessionRef = useRef(null);
+  const [syncIssue,setSyncIssue] = useState(null);
+  const [directory,setDirectory] = useState([]);
+  const [hasRecovery,setHasRecovery] = useState(false);
+  const [cacheWarning,setCacheWarning] = useState(false);
+  const isAdminOnlineSession = Boolean(currentUser && (currentUser.role==='admin'||currentUser.staffRole) && !currentUser.isSimulatedByAdmin);
 
-  // Persistir cambios (con protección: si localStorage llena su cuota, la app NO debe caerse)
-  const safeSetItem = (key, value) => {
+  useEffect(()=>{
+    if(currentUser) sessionStorage.setItem('condo_auth_user',JSON.stringify(currentUser));
+    else sessionStorage.removeItem('condo_auth_user');
+  },[currentUser]);
+
+  useEffect(()=>{
+    if(currentUser) return;
+    let active=true;
+    onlineSyncService.fetchPublicCommunities().then(list=>{if(active)setDirectory(list);});
+    return ()=>{active=false;};
+  },[currentUser]);
+
+  function cacheSnapshot(snapshot,revision,pending) {
     try {
-      localStorage.setItem(key, value);
-    } catch (err) {
-      console.error(`[Persistencia] No se pudo guardar "${key}" en localStorage (¿cuota llena?):`, err);
+    localStorage.setItem('aranpro_workspace_pending','-1');
+    localStorage.setItem('condo_communities',JSON.stringify(snapshot.communities));
+    localStorage.setItem('condo_company_settings',JSON.stringify(snapshot.companySettings));
+    localStorage.setItem('condo_certificates',JSON.stringify(snapshot.certificates));
+    setStoredLiveRevision(revision);
+    if(pending)localStorage.setItem('aranpro_workspace_pending',String(revision));
+    else {localStorage.setItem('aranpro_workspace_verified','1');localStorage.removeItem('aranpro_workspace_pending');}
+    setCacheWarning(false);
+    } catch {setCacheWarning(true);}
+  }
+
+  const triggerImmediateCloudSync = useCallback(async ()=>{
+    const s=sessionRef.current;
+    if(!s || s.busy || s.issue) return false;
+    s.busy=true;
+    const active=()=>sessionRef.current===s;
+    function review(remote,local) {
+      const payments=localPaymentDifferences(local,remote,initialCommunities);
+      s.issue={payments,communities:[...new Set([...local.communities,...remote.communities].map(c=>c.id))].map(id=>{
+        const here=local.communities.find(c=>c.id===id),there=remote.communities.find(c=>c.id===id);
+        return {id,name:here?.name||there?.name,here:here?(here.paymentReports||[]).length:null,there:there?(there.paymentReports||[]).length:null};
+      })};
+      setSyncIssue(s.issue);
+      setCloudSyncStatus('review');
     }
-  };
-
-  useEffect(() => {
-    safeSetItem('condo_communities', JSON.stringify(communities));
-  }, [communities]);
-
-  useEffect(() => {
-    safeSetItem('condo_company_settings', JSON.stringify(companySettings));
-  }, [companySettings]);
-
-  useEffect(() => {
-    safeSetItem('condo_certificates', JSON.stringify(certificates));
-  }, [certificates]);
-
-  useEffect(() => {
-    if (currentUser) {
-      sessionStorage.setItem('condo_auth_user', JSON.stringify(currentUser));
-    } else {
-      sessionStorage.removeItem('condo_auth_user');
-    }
-  }, [currentUser]);
-
-  // Hidratar directorio público ligero de comunidades nuevas (para enlaces QR ?c=slug en celulares nuevos)
-  useEffect(() => {
-    if (currentUser) return;
-    let cancelled = false;
-    onlineSyncService.fetchPublicCommunities().then((pubList) => {
-      if (cancelled || !Array.isArray(pubList) || pubList.length === 0) return;
-      setCommunities((prev) => {
-        const existingIds = new Set(prev.map((c) => c.id));
-        const existingSlugs = new Set(prev.map((c) => c.slug));
-        const missing = pubList.filter((p) => p?.id && !existingIds.has(p.id) && !existingSlugs.has(p.slug));
-        if (missing.length === 0) return prev;
-        skipNextPushRef.current = true;
-        return [
-          ...prev,
-          ...missing.map((m) => ({
-            ...m,
-            units: [],
-            expenses: [],
-            announcements: [],
-            documents: []
-          }))
-        ];
-      });
-    });
-    return () => { cancelled = true; };
-  }, [currentUser]);
-
-  // Motor de Auto-Sync en Línea para Administrador (Pull inicial + Polling cada 15s + Push con resolución de conflictos)
-  const isAdminOnlineSession = Boolean(
-    currentUser &&
-    (currentUser.role === 'admin' || currentUser.staffRole) &&
-    !currentUser.isSimulatedByAdmin
-  );
-
-  const triggerImmediateCloudSync = useCallback(async () => {
-    const snap = latestStateRef.current;
-    setCloudSyncStatus('syncing');
-    const rev = getStoredLiveRevision();
-    let res = await onlineSyncService.pushWorkspace(rev, snap, false);
-    for (let retry = 0; retry < 3 && res?.conflict && res.snapshot; retry++) {
-      const latest = latestStateRef.current;
-      const merged = mergeServerResidentUpdates(latest, res.snapshot);
-      res = await onlineSyncService.pushWorkspace(res.revision, merged, false);
-      if (res?.ok && latestStateRef.current.communities === latest.communities &&
-          latestStateRef.current.companySettings === latest.companySettings && latestStateRef.current.certificates === latest.certificates) {
-        skipNextPushRef.current = true;
-        setCommunities(merged.communities);
-        setCompanySettings(merged.companySettings);
-        setCertificates(merged.certificates);
-      }
-    }
-    if (res?.ok && res.revision) {
-      setCloudRevision(res.revision);
+    function install(snapshot,revision) {
+      cacheSnapshot(snapshot,revision,false);
+      s.base=snapshot;
+      s.rev=revision;
+      latestStateRef.current=snapshot;
+      setCommunities(snapshot.communities);
+      setCompanySettings(snapshot.companySettings);
+      setCertificates(snapshot.certificates);
+      setCloudRevision(revision);
       setCloudSyncStatus('online');
-      return true;
     }
-    setCloudSyncStatus('idle');
-    return false;
-  }, []);
-
-  useEffect(() => {
-    if (!isAdminOnlineSession) {
-      adminHydratedRef.current = false;
-      return;
-    }
-    let active = true;
-
-    async function ensureAdminCloudCreds() {
-      const existing = onlineSyncService.getStaffCredentials();
-      if (existing?.rut && existing?.password) return true;
-      // Si la pestaña restauró sesión de administrador titular sin credenciales en sessionStorage, reconectar
-      if (currentUser?.role === 'admin' && currentUser?.staffRole !== 'asistente') {
-        const res = await onlineSyncService.staffLogin('16.012.871-2', 'admin123');
-        return Boolean(res?.ok);
-      }
-      return false;
-    }
-
-    async function refreshNotificationsOnly() {
-      await ensureAdminCloudCreds();
-      const notifs = await onlineSyncService.fetchAdminNotifications(false);
-      if (!active) return;
-      if (Array.isArray(notifs)) {
-        setLiveNotifications(notifs.filter((n) => n.communityId !== 'com-test-online'));
-      }
-    }
-
-    async function syncFromCloud() {
-      await ensureAdminCloudCreds();
-      // 1. Actualizar campanita de notificaciones de inmediato sin esperar descargas grandes
-      void refreshNotificationsOnly();
-
-      // 2. Consultar cambios en el workspace (pagos, reclamos, votos)
-      const knownRev = getStoredLiveRevision();
-      let pullRes = await onlineSyncService.pullWorkspace(knownRev);
-
-      // Si las credenciales locales eran un PIN corto (ej. 1234/admin) y falló el pull del titular, reconectar
-      if (!pullRes?.ok && currentUser?.role === 'admin' && currentUser?.staffRole !== 'asistente') {
-        const healed = await onlineSyncService.staffLogin('16.012.871-2', 'admin123');
-        if (healed?.ok) {
-          void refreshNotificationsOnly();
-          pullRes = await onlineSyncService.pullWorkspace(getStoredLiveRevision());
-        }
-      }
-
-      if (!active) return;
-
-      if (pullRes?.ok) {
-        setCloudSyncStatus('online');
-        if (pullRes.empty) {
-          const initRes = await onlineSyncService.pushWorkspace(0, latestStateRef.current, true);
-          if (active && initRes?.ok && initRes.revision) {
-            setCloudRevision(initRes.revision);
+    try {
+      setCloudSyncStatus('syncing');
+      const start=latestStateRef.current;
+      if(!s.base || sameWorkspace(s.base,start)) {
+        const response=await onlineSyncService.pullWorkspace(s.base?s.rev:0);
+        if(!active())return false;
+        if(!response?.ok)throw new Error('Sin conexión a la cuenta de administración');
+        if(response.upToDate && s.base){setCloudSyncStatus(sameWorkspace(s.base,latestStateRef.current)?'online':'pending');return true;}
+        if(response.empty) {
+          if(s.base || !s.allowInit){setCloudSyncStatus('empty');return false;}
+          // Inclusión explícita del primer espacio. El servidor rechaza una revisión concurrente.
+          s.base={communities:[],certificates:[],companySettings:{}};
+          s.rev=0;
+        } else {
+          if(!hasWorkspace(response.snapshot))throw new Error('Respuesta incompleta');
+          const remote=response.snapshot;
+          const cached=!s.base && cachedWorkspace(localStorage,start);
+          if(cached && !s.saved) {
+            await recoveryCopy(cached);
+            if(!active())return false;
+            s.saved=true;setHasRecovery(true);
           }
-        } else if (!pullRes.upToDate && pullRes.snapshot) {
-          const merged = mergeInitialLocalWithCloud(latestStateRef.current, pullRes.snapshot, knownRev);
-          if (Array.isArray(merged.communities)) {
-            const enriched = ensureMiramarNovember2026Historical(merged.communities);
-            skipNextPushRef.current = enriched === merged.communities && !merged.pendingReceiptPush;
-            setCommunities(enriched);
+          const local=latestStateRef.current;
+          const pending=localStorage.getItem('aranpro_workspace_pending');
+          const legacy=cached && localStorage.getItem('aranpro_workspace_verified')!=='1';
+          const missingDemoDeletion=legacy && remote.communities.some(c=>initialCommunities.some(seed=>seed.id===c.id) && !cached.communities.some(here=>here.id===c.id));
+          if(!s.base && !s.acceptCloud && (missingDemoDeletion || (legacy && localPaymentDifferences(local,remote,initialCommunities).length) ||
+            pending!==null || !sameWorkspace(start,local))) {
+            if(pending!==null && Number(pending)===response.revision && cached && sameWorkspace(start,local)) {
+              s.base=remote;s.rev=response.revision;
+              latestStateRef.current=cached;setCommunities(cached.communities);setCompanySettings(cached.companySettings);setCertificates(cached.certificates);
+            } else {review(remote,local);return false;}
+          } else if(s.base && !sameWorkspace(s.base,local)) {
+            const merged=reconcileWorkspaces(s.base,local,remote);
+            if(!merged){review(remote,local);return false;}
+            s.base=remote;s.rev=response.revision;
+            latestStateRef.current=merged;setCommunities(merged.communities);setCompanySettings(merged.companySettings);setCertificates(merged.certificates);
           } else {
-            skipNextPushRef.current = true;
+            s.acceptCloud=false;install(remote,response.revision);return true;
           }
-          if (merged.companySettings && typeof merged.companySettings === 'object') {
-            setCompanySettings((prev) => ({ ...prev, ...merged.companySettings }));
-          }
-          if (Array.isArray(merged.certificates)) setCertificates(merged.certificates);
-          setStoredLiveRevision(pullRes.revision);
-          setCloudRevision(pullRes.revision);
-        } else if (pullRes.revision) {
-          setCloudRevision(pullRes.revision);
-          setCommunities((prev) => ensureMiramarNovember2026Historical(prev));
         }
-        adminHydratedRef.current = true;
-      } else {
-        setCloudSyncStatus('offline');
       }
-    }
+      const sent=latestStateRef.current;
+      cacheSnapshot(sent,s.rev,true);
+      const res=await onlineSyncService.pushWorkspace(s.rev,sent,false);
+      if(!active())return false;
+      if(res?.conflict && hasWorkspace(res.snapshot)) {
+        const local=latestStateRef.current;
+        const merged=reconcileWorkspaces(s.base,local,res.snapshot);
+        if(!merged){review(res.snapshot,local);return false;}
+        s.base=res.snapshot;s.rev=res.revision;
+        cacheSnapshot(merged,s.rev,true);
+        latestStateRef.current=merged;setCommunities(merged.communities);setCompanySettings(merged.companySettings);setCertificates(merged.certificates);
+        setCloudSyncStatus('pending');return false;
+      }
+      if(!res?.ok || !res.revision)throw new Error('Pendiente de guardar');
+      s.base=sent;s.rev=res.revision;
+      const latest=latestStateRef.current;
+      const pending=!sameWorkspace(sent,latest);
+      cacheSnapshot(latest,s.rev,pending);setCloudRevision(s.rev);
+      setCloudSyncStatus(pending?'pending':'online');return true;
+    } catch {if(active())setCloudSyncStatus('offline');return false;}
+    finally{s.busy=false;}
+  },[]);
 
-    syncFromCloud();
-    const timer = setInterval(syncFromCloud, 8000);
-    const handleFocus = () => {
-      if (document.visibilityState === 'visible') syncFromCloud();
-    };
-    window.addEventListener('focus', syncFromCloud);
-    document.addEventListener('visibilitychange', handleFocus);
+  useEffect(()=>{
+    if(!isAdminOnlineSession)return;
+    const s={base:null,rev:0,busy:false,issue:null,initial:latestStateRef.current};
+    sessionRef.current=s;setSyncIssue(null);setCloudRevision(0);
+    void triggerImmediateCloudSync();
+    const notify=()=>onlineSyncService.fetchAdminNotifications(false).then(rows=>{
+      if(sessionRef.current===s && Array.isArray(rows))setLiveNotifications(rows.filter(n=>n.communityId!=='com-test-online'));
+    });
+    void notify();
+    const poll=()=>{if(document.visibilityState==='visible'){void triggerImmediateCloudSync();void notify();}};
+    const timer=setInterval(poll,8000);
+    window.addEventListener('focus',poll);
+    document.addEventListener('visibilitychange',poll);
+    return ()=>{sessionRef.current=null;clearInterval(timer);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);};
+  },[isAdminOnlineSession,currentUser,triggerImmediateCloudSync]);
 
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener('focus', syncFromCloud);
-      document.removeEventListener('visibilitychange', handleFocus);
-    };
-  }, [isAdminOnlineSession, currentUser]);
-
-  // Auto-Push con debounce cuando el Administrador realiza cambios
-  useEffect(() => {
-    if (!isAdminOnlineSession || !adminHydratedRef.current) return;
-    if (skipNextPushRef.current) {
-      skipNextPushRef.current = false;
+  useEffect(()=>{
+    const s=sessionRef.current;
+    if(!s || sameWorkspace(s.base||s.initial,latestStateRef.current))return;
+    if(s.issue){cacheSnapshot(latestStateRef.current,-1,true);return;}
+    if(!s.base){
+      try {cacheSnapshot(latestStateRef.current,-1,true);}catch{setCloudSyncStatus('offline');}
       return;
     }
+    try{cacheSnapshot(latestStateRef.current,s.rev,true);}catch{setCloudSyncStatus('offline');}
+    setCloudSyncStatus('pending');
+    const timer=setTimeout(()=>void triggerImmediateCloudSync(),1200);
+    return ()=>clearTimeout(timer);
+  },[communities,companySettings,certificates,triggerImmediateCloudSync]);
 
-    const handle = setTimeout(() => {
-      void triggerImmediateCloudSync();
-    }, 1200);
-
-    return () => clearTimeout(handle);
-  }, [communities, companySettings, certificates, isAdminOnlineSession, triggerImmediateCloudSync]);
+  const reviewCloudVersion=async()=>{
+    const s=sessionRef.current;
+    if(!s?.issue || s.busy)return;
+    // El usuario conserva su versión local antes de optar expresamente por abrir la nube.
+    downloadWorkspace(latestStateRef.current,'ARANPRO_Copia_local_antes_de_abrir_nube');
+    s.issue=null;s.base=null;s.acceptCloud=true;setSyncIssue(null);
+    await triggerImmediateCloudSync();
+  };
+  const syncCounts=()=> {
+    const confirmed=sessionRef.current?.base;
+    if(!confirmed)return [];
+    return confirmed.communities.map(c=>({id:c.id,name:c.name,count:(c.paymentReports||[]).length}));
+  };
+  const downloadLocal=()=>downloadWorkspace(latestStateRef.current,'ARANPRO_Copia_local');
+  const downloadRecovery=async()=>{
+    const copy=await recoveryCopy();
+    if(copy?.snapshot)downloadWorkspace(copy.snapshot,'ARANPRO_Respaldo_antes_de_sincronizar');
+  };
+  const initializeEmptyCloud=()=>{
+    const s=sessionRef.current;
+    if(s && cloudSyncStatus==='empty'){s.allowInit=true;void triggerImmediateCloudSync();}
+  };
 
   // Motor de actualización en vivo para Residentes autenticados
   useEffect(() => {
@@ -2373,25 +2326,11 @@ export const CommunityProvider = ({ children }) => {
     }
 
     // Modo 2: Autenticación SaaS en línea contra Supabase RPC (aranpro_staff_login)
-    const knownRevBeforeLogin = getStoredLiveRevision();
+
     try {
       const cloudRes = await onlineSyncService.staffLogin(rutOrPin, passwordInput);
       if (cloudRes.ok && cloudRes.user) {
         const staff = cloudRes.user;
-        if (cloudRes.snapshot && cloudRes.revision > 0) {
-          const merged = mergeInitialLocalWithCloud(latestStateRef.current, cloudRes.snapshot, knownRevBeforeLogin);
-          skipNextPushRef.current = knownRevBeforeLogin > 0;
-          if (Array.isArray(merged.communities) && merged.communities.length > 0) {
-            setCommunities(merged.communities);
-          }
-          if (merged.companySettings && typeof merged.companySettings === 'object') {
-            setCompanySettings(prev => ({ ...prev, ...merged.companySettings }));
-          }
-          if (Array.isArray(merged.certificates)) {
-            setCertificates(merged.certificates);
-          }
-          setCloudRevision(cloudRes.revision);
-        }
         const user = {
           role: staff.role === 'superadmin' ? 'admin' : staff.role,
           staffRole: staff.role,
@@ -2400,7 +2339,7 @@ export const CommunityProvider = ({ children }) => {
           email: staff.email,
           permisos: staff.permisos || {}
         };
-        setCloudSyncStatus('online');
+        setCloudSyncStatus('syncing');
         setCurrentUser(user);
         return { success: true, user };
       }
@@ -2728,7 +2667,7 @@ export const CommunityProvider = ({ children }) => {
 
   return (
     <CommunityContext.Provider value={{
-      communities,
+      communities: currentUser ? communities : [...communities,...directory.filter(p=>!communities.some(c=>c.id===p.id || c.slug===p.slug)).map(p=>({...p,units:[],expenses:[]}))],
       companySettings,
       certificates,
       currentUser,
@@ -2807,9 +2746,9 @@ export const CommunityProvider = ({ children }) => {
       markAllNotificationsRead,
       cloudSyncStatus,
       cloudRevision,
-      triggerImmediateCloudSync,
+      triggerImmediateCloudSync, syncCounts, cacheWarning, syncIssue, reviewCloudVersion, downloadLocal, downloadRecovery, hasRecovery, initializeEmptyCloud,
       restoreCloudSnapshot: ({communities, companySettings, certificates}) => {
-        skipNextPushRef.current = true;
+
         setCommunities(communities);
         setCompanySettings(companySettings);
         setCertificates(certificates);

@@ -3,15 +3,16 @@ import { createPortal } from 'react-dom';
 import { Cloud, RefreshCw, ShieldCheck } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import { useCommunity } from '../../context/CommunityContext';
-import { getStoredLiveRevision } from '../../services/onlineSyncService';
+
 
 export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hiddenIndicator = false }) {
   const {
     cloudSyncStatus = 'online',
     cloudRevision = 0,
-    triggerImmediateCloudSync
+    triggerImmediateCloudSync, syncCounts, cacheWarning, syncIssue, reviewCloudVersion, downloadLocal, downloadRecovery, hasRecovery, initializeEmptyCloud
   } = useCommunity();
 
+  const stateDialog = useRef(null);
   const ownDialog = useRef(null);
   const dialog = dialogRef ?? ownDialog;
   const [user, setUser] = useState(null);
@@ -72,7 +73,8 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
 
   const isSyncing = cloudSyncStatus === 'syncing' || busy;
   const isOffline = cloudSyncStatus === 'offline' || cloudSyncStatus === 'error';
-  const activeRevision = cloudRevision || getStoredLiveRevision() || 1;
+  const statusText = {online:'En línea',idle:'Por conectar',offline:'Sin sincronizar',syncing:'Sincronizando',pending:'Cambios pendientes',review:'Revisar datos',empty:'Nube vacía'}[cloudSyncStatus] || 'Sin sincronizar';
+  const activeRevision = cloudRevision || '—';
   const isDark = theme === 'dark';
 
   return (
@@ -82,6 +84,7 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
           <button
             type="button"
             onClick={() => {
+              stateDialog.current?.showModal();
               if (triggerImmediateCloudSync) void triggerImmediateCloudSync();
             }}
             aria-label="Estado de conexión en la nube"
@@ -95,13 +98,13 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
               {!isOffline && (
                 <span
                   className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                    isSyncing ? 'bg-amber-400' : 'bg-emerald-400'
+                    cloudSyncStatus !== 'online' ? 'bg-amber-400' : 'bg-emerald-400'
                   }`}
                 />
               )}
               <span
                 className={`relative inline-flex rounded-full h-2 w-2 ${
-                  isOffline ? 'bg-rose-500' : isSyncing ? 'bg-amber-400' : 'bg-emerald-400'
+                  isOffline ? 'bg-rose-500' : cloudSyncStatus !== 'online' ? 'bg-amber-400' : 'bg-emerald-400'
                 }`}
               />
             </span>
@@ -112,7 +115,7 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
             )}
             {!compact && (
               <span className="whitespace-nowrap">
-                {isOffline ? 'Sin Red' : isSyncing ? 'Sincronizando' : 'En Línea'}
+                {statusText}
               </span>
             )}
           </button>
@@ -121,7 +124,7 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
           <div className="pointer-events-none opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-150 absolute right-0 top-full mt-2 w-60 rounded-xl bg-[#0A291F] text-white p-2.5 shadow-xl border border-[#D4B895]/50 z-50 text-left">
             <div className="flex items-center justify-between gap-2 mb-0.5">
               <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                ● Nube ARANPRO Activa
+                ● {statusText}
               </span>
               <span className="text-[9.5px] font-mono px-1.5 py-0.2 rounded bg-white/10 text-[#D4B895]">
                 Rev #{activeRevision}
@@ -133,6 +136,22 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
           </div>
         </>
       )}
+
+      {!hiddenIndicator && createPortal(<dialog ref={stateDialog} className="m-auto w-[min(34rem,94vw)] rounded-2xl bg-white p-5 text-slate-800 backdrop:bg-slate-900/50">
+        <div className="flex justify-between items-center"><h2 className="font-bold text-lg">Sincronización de administración</h2><button onClick={()=>stateDialog.current.close()}>Cerrar</button></div>
+        <p className="my-3">{statusText} · Revisión {activeRevision}</p>
+        {cloudSyncStatus==='online' && <ul className="my-3 text-sm">{syncCounts().map(c=><li key={c.id}><b>{c.name}</b> · {c.count} registros de pago sincronizados</li>)}</ul>}
+        {cacheWarning && <p role="alert">El navegador no pudo guardar la copia local completa. Descarga una copia antes de cerrar si hay cambios pendientes.</p>}
+        {syncIssue && <><p>Cambios en este equipo y en Supabase requieren revisión. Se pausó la sincronización para proteger ambas copias.</p>
+          <table className="w-full my-3 text-left text-sm"><caption>Registros de pago por comunidad</caption><thead><tr><th>Comunidad</th><th>Este equipo</th><th>Supabase</th></tr></thead><tbody>{syncIssue.communities.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.here??'Ausente'}</td><td>{c.there??'Ausente'}</td></tr>)}</tbody></table>
+          {syncIssue.payments.length>0 && <p className="text-sm">Pagos que conviene cotejar por folio: {syncIssue.payments.map(p=>p.folio).join(', ')}</p>}
+          <button className="block my-3 underline" onClick={()=>{if(window.confirm('Se descargará una copia local y se abrirán los registros de Supabase en este navegador. ¿Continuar?'))void reviewCloudVersion();}}>Guardar copia local y abrir Supabase</button></>}
+        {cloudSyncStatus==='offline' && <p>Comprueba la conexión e ingresa con tu cuenta de administración para reintentar.</p>}
+        {cloudSyncStatus==='empty' && <button className="underline" onClick={()=>{if(window.confirm('¿Crear el primer espacio en Supabase con las comunidades y pagos de este equipo?'))initializeEmptyCloud();}}>Crear espacio con los datos de este equipo</button>}
+        <button className="block my-2 underline" onClick={downloadLocal}>Descargar copia de este equipo</button>
+        {hasRecovery && <button className="block my-2 underline" onClick={()=>void run(downloadRecovery)}>Descargar copia anterior a la sincronización</button>}
+        {notice && <p role="status">{notice}</p>}
+      </dialog>,document.body)}
 
       {/* Diálogo reservado únicamente cuando un módulo externo requiere invocar firma explícita */}
       {dialogRef &&
