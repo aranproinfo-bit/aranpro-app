@@ -40,6 +40,22 @@
 .receipt-portal a { color: #164c39; font-size: 8pt; }
 .receipt-end .official-seal-box { gap: 1mm; }
 .receipt-end .seal-row { justify-content: center; }
+@media print {
+  .sheet.receipt { min-height: 138mm; padding: 4mm 8mm; gap: 2mm; }
+  .receipt-stub { padding: 4mm 5mm; gap: 2mm; }
+  .receipt-detail { padding: 2.5mm 5mm; }
+  .receipt-detail dl > div { padding-block: .75mm; }
+  .receipt-end { padding-top: 2mm; break-inside: avoid; }
+  .receipt-end .official-seal-box {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2mm;
+    align-items: end;
+  }
+  .receipt-end .seal-row { flex-direction: column; align-self: center; gap: .5mm; text-align: center; }
+  .receipt-end .sig-block img { max-width: 100% !important; }
+  .receipt-portal svg { flex-shrink: 0; }
+}
 @media screen and (max-width: 815px) {
   .sheet.receipt { width: 100%; min-height: auto; padding: 4vw; }
 }
