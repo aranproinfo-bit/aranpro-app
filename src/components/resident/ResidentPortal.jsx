@@ -44,6 +44,9 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
   const [selectedResidentPeriod, setSelectedResidentPeriod] = useState('auto');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
   const [activePaymentReceipt, setActivePaymentReceipt] = useState(null);
   const [activeResidentCert, setActiveResidentCert] = useState(null);
@@ -210,6 +213,60 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
       expenses: activeHistoricalObj.expenses
     };
   }, [community, activeHistoricalObj]);
+
+  const requiresMandatoryPinChange = useMemo(() => {
+    if (!unit || !currentUser || currentUser.role !== 'resident') return false;
+    if (isDemoActive || currentUser.isSimulatedByAdmin) return false;
+    const userRutClean = cleanRut(currentUser.rut || '');
+    const matchedSub =
+      userRutClean &&
+      Array.isArray(unit.additionalUsers) &&
+      cleanRut(unit.rut || '') !== userRutClean
+        ? unit.additionalUsers.find((sub) => sub.rut && cleanRut(sub.rut) === userRutClean)
+        : null;
+    const targetRecord = matchedSub || unit;
+    if (targetRecord.mustChangePassword) return true;
+    const currentPass = String(targetRecord.password || '').trim();
+    const unitNumStr = String(unit.number || '').trim();
+    if (!currentPass) return true;
+    if (currentPass === unitNumStr) return true;
+    if (!/^\d{4}$/.test(currentPass)) return true;
+    return false;
+  }, [unit, currentUser, isDemoActive]);
+
+  const isPasswordModalVisible = Boolean(showPasswordModal || requiresMandatoryPinChange);
+
+  const handleSavePinSubmit = async (e) => {
+    e.preventDefault();
+    setPasswordError('');
+    const pin = newPasswordInput.trim();
+    const confirmPin = confirmPasswordInput.trim();
+    if (!/^\d{4}$/.test(pin)) {
+      setPasswordError('El PIN debe tener exactamente 4 dígitos numéricos (ej.: 4829).');
+      return;
+    }
+    if (pin !== confirmPin) {
+      setPasswordError('Los dos PIN ingresados no coinciden.');
+      return;
+    }
+    if (pin === String(unit?.number || '').trim()) {
+      setPasswordError('Tu nuevo PIN no puede ser igual al número de tu casa o unidad.');
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      await changeResidentPassword(community.id, unit.id, pin);
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      if (requiresMandatoryPinChange && !showPasswordModal) {
+        setPasswordSaved(false);
+      } else {
+        setPasswordSaved(true);
+      }
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
 
   if (!currentUser || currentUser.role !== 'resident') {
     return (
@@ -2196,56 +2253,128 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
         </div>
       )}
 
-      {/* MODAL CAMBIAR MI CLAVE (VECINO) */}
-      {showPasswordModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-[#D4B895] overflow-hidden p-6 space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Cambiar Mi Contraseña</h3>
-              <button onClick={() => setShowPasswordModal(false)} className="text-slate-400 hover:text-slate-600">✕</button>
-            </div>
-            {passwordSaved ? (
-              <div className="py-4 text-center space-y-3">
-                <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-                <p className="text-sm font-bold text-slate-900">¡Contraseña actualizada con éxito!</p>
-                <button
-                  onClick={() => setShowPasswordModal(false)}
-                  className="px-5 py-2 bg-[#0F3D2E] text-white text-xs font-bold rounded-xl"
-                >
-                  Listo
-                </button>
+      {/* MODAL CAMBIAR MI CLAVE / PIN OBLIGATORIO DE 4 DÍGITOS (VECINO) */}
+      {isPasswordModalVisible && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-xs">
+          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-[#D4B895] overflow-hidden">
+            <div className="bg-[#0F3D2E] px-5 py-4 flex items-center justify-between gap-2 border-b border-[#D4B895]/40">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#D4B895] block">
+                  {requiresMandatoryPinChange ? 'Seguridad • Primer Ingreso Obligatorio' : 'Seguridad de tu Cuenta'}
+                </span>
+                <h3 className="text-sm font-black text-white">
+                  {requiresMandatoryPinChange ? 'Crea tu PIN Personal de 4 Dígitos' : 'Cambiar mi PIN de Acceso'}
+                </h3>
               </div>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newPasswordInput.trim()) return;
-                  changeResidentPassword(community.id, unit.id, newPasswordInput.trim());
-                  setPasswordSaved(true);
-                }}
-                className="space-y-4"
-              >
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Nueva Contraseña para Casa {unit.number} *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Escribe tu nueva clave..."
-                    value={newPasswordInput}
-                    onChange={(e) => setNewPasswordInput(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono"
-                  />
-                </div>
+              {!requiresMandatoryPinChange && (
                 <button
-                  type="submit"
-                  className="w-full py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl"
+                  type="button"
+                  onClick={() => {
+                    setShowPasswordModal(false);
+                    setPasswordError('');
+                    setConfirmPasswordInput('');
+                  }}
+                  className="text-white/75 hover:text-white p-1 rounded-lg cursor-pointer"
                 >
-                  Guardar Nueva Contraseña
+                  ✕
                 </button>
-              </form>
-            )}
+              )}
+            </div>
+
+            <div className="p-6 space-y-4">
+              {passwordSaved && !requiresMandatoryPinChange ? (
+                <div className="py-4 text-center space-y-3">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+                  <p className="text-sm font-bold text-slate-900">¡PIN de 4 dígitos actualizado con éxito!</p>
+                  <p className="text-xs text-slate-500">
+                    Usa este nuevo PIN en tu próximo ingreso al portal.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPasswordModal(false);
+                      setPasswordSaved(false);
+                    }}
+                    className="px-5 py-2.5 bg-[#0F3D2E] text-white text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    Listo
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleSavePinSubmit} className="space-y-4">
+                  {requiresMandatoryPinChange && (
+                    <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs leading-relaxed">
+                      <strong>Cambio obligatorio:</strong> Aún tienes la clave inicial de tu vivienda. Crea un <strong>PIN personal de 4 números</strong> para proteger tus datos y continuar.
+                    </div>
+                  )}
+
+                  {passwordError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                      {passwordError}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Nuevo PIN de 4 dígitos (Casa {unit.number}) *
+                    </label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      maxLength={4}
+                      required
+                      autoFocus
+                      placeholder="••••"
+                      value={newPasswordInput}
+                      onChange={(e) => {
+                        setPasswordError('');
+                        setNewPasswordInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center text-xl tracking-[0.6em] font-mono font-black text-[#0F3D2E]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Confirmar PIN de 4 dígitos *
+                    </label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      maxLength={4}
+                      required
+                      placeholder="••••"
+                      value={confirmPasswordInput}
+                      onChange={(e) => {
+                        setPasswordError('');
+                        setConfirmPasswordInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center text-xl tracking-[0.6em] font-mono font-black text-[#0F3D2E]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={passwordSaving}
+                    className="w-full py-3 bg-[#0F3D2E] hover:bg-[#0A291F] disabled:opacity-60 text-white font-black text-xs rounded-xl shadow-xs cursor-pointer"
+                  >
+                    {passwordSaving ? 'Guardando PIN...' : 'Guardar PIN de 4 Dígitos y Continuar'}
+                  </button>
+
+                  {requiresMandatoryPinChange && (
+                    <button
+                      type="button"
+                      onClick={logout}
+                      className="w-full py-1.5 text-[11px] font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+                    >
+                      Cerrar sesión
+                    </button>
+                  )}
+                </form>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -1822,26 +1822,47 @@ export const CommunityProvider = ({ children }) => {
     }));
   };
 
-  // Cambio de contraseña por el propio vecino
-  const changeResidentPassword = (communityId, unitId, newPassword) => {
+  // Cambio de contraseña (PIN de 4 dígitos) por el propio vecino
+  const changeResidentPassword = async (communityId, unitId, newPassword) => {
+    const cleanPin = String(newPassword || '').trim();
+    const userRutClean = cleanRut(currentUser?.rut || '');
     setCommunities(prev => prev.map(c => {
       if (c.id !== communityId) return c;
       return {
         ...c,
-        units: (c.units || []).map(u => u.id === unitId ? { ...u, password: newPassword } : u)
+        units: (c.units || []).map(u => {
+          if (u.id !== unitId) return u;
+          const isAdditionalUser =
+            userRutClean &&
+            Array.isArray(u.additionalUsers) &&
+            u.additionalUsers.some(sub => sub.rut && cleanRut(sub.rut) === userRutClean) &&
+            cleanRut(u.rut || '') !== userRutClean;
+          if (isAdditionalUser) {
+            return {
+              ...u,
+              additionalUsers: u.additionalUsers.map(sub =>
+                sub.rut && cleanRut(sub.rut) === userRutClean
+                  ? { ...sub, password: cleanPin, pinConfigured: true, mustChangePassword: false }
+                  : sub
+              )
+            };
+          }
+          return { ...u, password: cleanPin, pinConfigured: true, mustChangePassword: false };
+        })
       };
     }));
     if (currentUser?.role === 'resident' && !currentUser.isDemo && !currentUser.isSimulatedByAdmin) {
-      void onlineSyncService.residentSubmit('change_password', { newPassword }).then((res) => {
-        if (res?.ok) {
-          const existing = onlineSyncService.getResidentCredentials();
-          if (existing) onlineSyncService.setResidentCredentials({ ...existing, password: newPassword });
-        }
-      });
+      const res = await onlineSyncService.residentSubmit('change_password', { newPassword: cleanPin });
+      if (res?.ok) {
+        const existing = onlineSyncService.getResidentCredentials();
+        if (existing) onlineSyncService.setResidentCredentials({ ...existing, password: cleanPin });
+      }
+      return res;
     }
+    return { ok: true };
   };
 
-  // Restablecer clave del vecino por parte del Administrador (vuelve al número de vivienda)
+  // Restablecer clave del vecino por parte del Administrador (vuelve al número de vivienda y exige nuevo PIN)
   const resetResidentPassword = (communityId, unitId) => {
     let restoredNumber = '';
     setCommunities(prev => prev.map(c => {
@@ -1851,7 +1872,7 @@ export const CommunityProvider = ({ children }) => {
         units: (c.units || []).map(u => {
           if (u.id === unitId) {
             restoredNumber = u.number;
-            const updated = { ...u };
+            const updated = { ...u, pinConfigured: false, mustChangePassword: true };
             delete updated.password;
             return updated;
           }
