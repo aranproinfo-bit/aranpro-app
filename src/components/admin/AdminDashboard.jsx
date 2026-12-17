@@ -2417,7 +2417,7 @@ _Administración ARANPRO_`;
   const prepareStatement = async text => {
     let ledger = [];
     try {
-      ledger = await fundRequestAction(currentCommunity.id,'movements');
+      ledger = await fundRequestAction(currentCommunity.id,'movements',{},{community:currentCommunity});
       setFundLookupWarning('');
     } catch {
       setFundLookupWarning('No se pudo consultar Fondos por rendir. Revisa los cheques y reintegros antes de traspasar movimientos.');
@@ -6373,7 +6373,7 @@ _Administración ARANPRO_`;
 
         {/* TAB 3: GASTOS Y RESPALDOS (LEY N° 21.442) */}
         {activeTab === 'gastos' && currentCommunity && (() => {
-          if (expensesSubTab === 'fondos') return <FundRequestsPanel key={currentCommunity.id} community={currentCommunity} company={companySettings} onNewExpense={request=>{
+          if (expensesSubTab === 'fondos') return <FundRequestsPanel key={currentCommunity.id} community={currentCommunity} company={companySettings} onUpdateCommunity={updateCommunity} onNewExpense={request=>{
             openNewExpenseModal();
             setNewExpenseForm(prev=>({...prev,isRecurring:false,approvedByCommittee:false,paymentMethod:'efectivo',paymentReference:request.delivery.reference,receiptNotes:'Rendición '+request.folio+' · '+request.detail.purpose}));
           }}/>;

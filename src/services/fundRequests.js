@@ -1,17 +1,325 @@
 import { supabase } from './supabase';
 import { onlineSyncService } from './onlineSyncService';
 
-export async function fundRequestAction(communityId, action, data = {}) {
-  const login = onlineSyncService.getStaffCredentials();
-  if (!supabase || !login?.password) throw new Error('Ingresa en línea con tu cuenta de administración.');
-  const { data: result, error } = await supabase.rpc('aranpro_funds', {
-    p_rut: login.rut, p_password: login.password, p_community: communityId, p_action: action, p_data: data
-  });
-  if (error) {
-    if (error.code === 'PGRST202') throw new Error('Falta activar las solicitudes de fondos en Supabase.');
-    if (error.code === '23505') throw new Error('Este comprobante o referencia ya está registrado. Actualiza el listado.');
-    if (error.code === 'P0002') throw new Error('El registro aún no está sincronizado. Actualiza y vuelve a intentar.');
-    throw new Error(error.message);
+const cleanId = (id) => String(id || '').replace(/^hexp-/, '');
+
+const getCommunityExpensePool = (community) => [
+  ...(Array.isArray(community?.expenses) ? community.expenses : []),
+  ...(Array.isArray(community?.historicalExpenses) ? community.historicalExpenses : []),
+];
+
+const nextCorrelativeFolio = (rows, dateStr) => {
+  const year = /^\d{4}/.test(String(dateStr || ''))
+    ? String(dateStr).slice(0, 4)
+    : String(new Date().getFullYear());
+  const maxSeq = (rows || []).reduce((max, row) => {
+    const numSeq = Number(row?.folioSeq);
+    if (Number.isFinite(numSeq) && numSeq > max) return numSeq;
+    const match = String(row?.folio || '').match(/(\d+)\s*$/);
+    const parsed = match ? Number(match[1]) : 0;
+    return parsed > max ? parsed : max;
+  }, 0);
+  const seq = maxSeq + 1;
+  return {
+    folioSeq: seq,
+    folio: `SF-${year}-${String(seq).padStart(3, '0')}`,
+  };
+};
+
+const matchesPoolExpense = (pool, entry) => {
+  const targetId = cleanId(entry?.id);
+  return pool.some((e) => (
+    cleanId(e.id) === targetId &&
+    e.status === 'pagado' &&
+    Number(e.amount) === Number(entry.amount) &&
+    String(e.provider || '') === String(entry.provider || '') &&
+    String(e.date || '') === String(entry.date || '') &&
+    String(e.documentNumber || '') === String(entry.documentNumber || '')
+  ));
+};
+
+function runWorkspaceFundAction(action, data = {}, context = {}) {
+  const community = context?.community;
+  const onSaveRequests = context?.onSaveRequests;
+  if (!community) {
+    throw new Error('Falta activar las solicitudes de fondos en Supabase.');
   }
-  return result;
+
+  const rows = Array.isArray(community.fundRequests) ? community.fundRequests : [];
+  const pool = getCommunityExpensePool(community);
+
+  if (action === 'movements') {
+    const out = [];
+    for (const r of rows) {
+      if (r.delivery) {
+        out.push({
+          folio: r.folio,
+          kind: 'Entrega',
+          reference: r.delivery.reference,
+          amount: Number(r.delivery.amount || 0),
+        });
+      }
+      if (Number(r.settlement?.returned || 0) > 0) {
+        out.push({
+          folio: r.folio,
+          kind: 'Devolución',
+          reference: r.settlement.returnRef,
+          amount: Number(r.settlement.returned || 0),
+        });
+      }
+    }
+    return out;
+  }
+
+  if (action === 'list') {
+    return rows
+      .map((r) => ({
+        ...r,
+        signed: Boolean(r.signed || r.signedPdf),
+        expenses: (r.expenses || []).map((e) => ({
+          ...e,
+          matches: matchesPoolExpense(pool, e),
+        })),
+      }))
+      .sort((a, b) => Number(b.folioSeq || 0) - Number(a.folioSeq || 0));
+  }
+
+  if (action === 'create') {
+    const items = Array.isArray(data.items) ? data.items : [];
+    const purpose = String(data.purpose || '').trim();
+    const responsible = String(data.responsible || '').trim();
+    const date = String(data.date || '').trim();
+    if (!items.length || !purpose || !responsible || !date) {
+      throw new Error('Completa fecha, responsable, motivo y partidas.');
+    }
+    const cleanItems = items.map((item) => {
+      const concept = String(item?.concept || '').trim();
+      const amount = Math.round(Number(item?.amount || 0));
+      if (!concept || !Number.isFinite(amount) || amount <= 0) {
+        throw new Error('Cada partida requiere un concepto y un monto positivo en pesos.');
+      }
+      return { concept, amount };
+    });
+
+    const { folio, folioSeq } = nextCorrelativeFolio(rows, date);
+    const id = data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sf-${Date.now()}`);
+    const newRow = {
+      id,
+      folio,
+      folioSeq,
+      stage: 'solicitada',
+      revision: 1,
+      detail: {
+        date,
+        purpose,
+        responsible,
+        items: cleanItems,
+        actor: context?.actor || responsible,
+      },
+      decision: null,
+      delivery: null,
+      settlement: null,
+      signed: false,
+      signedPdf: '',
+      expenses: [],
+      createdAt: new Date().toISOString(),
+    };
+    const nextRows = [newRow, ...rows];
+    if (typeof onSaveRequests === 'function') onSaveRequests(nextRows);
+    return id;
+  }
+
+  const idx = rows.findIndex((x) => x.id === data.id);
+  if (idx === -1) throw new Error('El registro aún no está sincronizado. Actualiza y vuelve a intentar.');
+  const current = rows[idx];
+
+  if (action === 'proof') {
+    const linked = (current.expenses || []).find((e) => cleanId(e.id) === cleanId(data.expenseId));
+    const live = pool.find((e) => cleanId(e.id) === cleanId(data.expenseId));
+    const url = linked?.receipt?.url || live?.receiptUrl || '';
+    const name = linked?.receipt?.name || live?.fileName || 'Respaldo';
+    if (!url) throw new Error('No se encontró el archivo de respaldo de este gasto.');
+    return { url, name };
+  }
+
+  if (action === 'download') {
+    if (!current.signedPdf) throw new Error('No hay PDF de autorización adjunto.');
+    return current.signedPdf;
+  }
+
+  if (Number(current.revision || 1) !== Number(data.revision || 1)) {
+    throw new Error('La solicitud cambió. Actualiza el listado.');
+  }
+
+  const info = {
+    actor: context?.actor || current.detail?.responsible || 'Administración',
+    recordedAt: new Date().toISOString(),
+  };
+
+  let updated = { ...current };
+
+  if (action === 'decide' && current.stage === 'solicitada') {
+    const outcome = data.decision;
+    const members = String(data.members || '').trim();
+    const date = String(data.date || '').trim();
+    if (!['aprobada', 'modificada', 'rechazada'].includes(outcome) || !members || !date || date < current.detail.date) {
+      throw new Error('Revisa la resolución, su fecha y quién autorizó.');
+    }
+    const requested = (current.detail.items || []).reduce((s, i) => s + Number(i.amount || 0), 0);
+    const amount = outcome === 'rechazada' ? 0 : outcome === 'aprobada' ? requested : Math.round(Number(data.amount || 0));
+    const note = String(data.note || '').trim();
+    if (outcome === 'modificada' && (!Number.isFinite(amount) || amount <= 0 || !note)) {
+      throw new Error('Indica monto y modificaciones aprobadas.');
+    }
+    updated = {
+      ...current,
+      stage: amount === 0 ? 'rechazada' : 'autorizada',
+      signed: Boolean(data.pdf),
+      signedPdf: data.pdf || '',
+      decision: { ...info, date, outcome, amount, members, note },
+      revision: Number(current.revision || 1) + 1,
+    };
+  } else if (action === 'deliver' && current.stage === 'autorizada') {
+    const amount = Math.round(Number(data.amount || 0));
+    const reference = String(data.reference || '').trim();
+    const bank = String(data.bank || '').trim();
+    const method = data.method;
+    const date = String(data.date || '').trim();
+    if (
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      amount > Number(current.decision?.amount || 0) ||
+      !reference ||
+      !bank ||
+      !['Cheque', 'Transferencia'].includes(method) ||
+      !date ||
+      date < current.decision.date
+    ) {
+      throw new Error('Revisa fecha, banco, referencia y monto entregado.');
+    }
+    const dup = rows.some((r) => (
+      r.id !== current.id &&
+      r.delivery &&
+      String(r.delivery.reference || '').trim().toLowerCase() === reference.toLowerCase() &&
+      String(r.delivery.bank || '').trim().toLowerCase() === bank.toLowerCase() &&
+      r.delivery.method === method
+    ));
+    if (dup) throw new Error('Este comprobante o referencia ya está registrado. Actualiza el listado.');
+
+    updated = {
+      ...current,
+      stage: 'por rendir',
+      delivery: { ...info, date, reference, method, bank, amount },
+      revision: Number(current.revision || 1) + 1,
+    };
+  } else if (action === 'link' && current.stage === 'por rendir') {
+    const linkedId = cleanId(data.expenseId);
+    const eligible = pool.find((e) => cleanId(e.id) === linkedId);
+    if (
+      !eligible ||
+      eligible.status !== 'pagado' ||
+      !String(eligible.receiptUrl || '').trim() ||
+      !String(eligible.documentNumber || '').trim() ||
+      !String(eligible.provider || '').trim() ||
+      Number(eligible.amount || 0) <= 0
+    ) {
+      throw new Error('Selecciona un gasto pagado con proveedor, número y respaldo.');
+    }
+    if (!(current.detail.items || []).some((i) => i.concept === data.concept)) {
+      throw new Error('Selecciona una partida solicitada.');
+    }
+    const alreadyUsed = rows.some((r) => (r.expenses || []).some((e) => cleanId(e.id) === linkedId));
+    if (alreadyUsed) {
+      throw new Error('Este comprobante o referencia ya está registrado. Actualiza el listado.');
+    }
+    const spent = (current.expenses || []).reduce((s, e) => s + Number(e.amount || 0), 0);
+    if (spent + Number(eligible.amount) > Number(current.delivery?.amount || 0)) {
+      throw new Error('El gasto supera el saldo por rendir.');
+    }
+    const entry = {
+      ...info,
+      id: linkedId,
+      concept: data.concept,
+      amount: Number(eligible.amount),
+      description: eligible.description || '',
+      documentNumber: eligible.documentNumber,
+      date: eligible.date,
+      provider: eligible.provider,
+      receipt: { url: eligible.receiptUrl, name: eligible.fileName || 'Respaldo' },
+      matches: true,
+    };
+    updated = {
+      ...current,
+      expenses: [...(current.expenses || []), entry],
+      revision: Number(current.revision || 1) + 1,
+    };
+  } else if (action === 'unlink' && current.stage === 'por rendir') {
+    const targetId = cleanId(data.expenseId);
+    const nextExpenses = (current.expenses || []).filter((e) => cleanId(e.id) !== targetId);
+    if (nextExpenses.length === (current.expenses || []).length) {
+      throw new Error('El gasto no está vinculado.');
+    }
+    updated = {
+      ...current,
+      expenses: nextExpenses,
+      revision: Number(current.revision || 1) + 1,
+    };
+  } else if (action === 'close' && current.stage === 'por rendir') {
+    const spent = (current.expenses || []).reduce((s, e) => s + Number(e.amount || 0), 0);
+    const mismatch = (current.expenses || []).some((e) => !matchesPoolExpense(pool, e));
+    if (mismatch) {
+      throw new Error('Un comprobante cambió en la nómina. Revisa la rendición antes de cerrar.');
+    }
+    const expectedReturn = Number(current.delivery?.amount || 0) - spent;
+    const returned = Math.round(Number(data.returned ?? -1));
+    const returnRef = String(data.returnRef || '').trim();
+    const statement = String(data.statement || '').trim();
+    const date = String(data.date || '').trim();
+    if (
+      returned !== expectedReturn ||
+      (expectedReturn > 0 && !returnRef) ||
+      !statement ||
+      !date ||
+      date < current.delivery.date
+    ) {
+      throw new Error('Coteja la cartola y registra la devolución exacta del saldo antes del cierre.');
+    }
+    updated = {
+      ...current,
+      stage: 'rendida',
+      settlement: { ...info, date, returned: expectedReturn, returnRef, statement },
+      revision: Number(current.revision || 1) + 1,
+    };
+  } else {
+    throw new Error('Esta operación no corresponde al estado actual de la solicitud.');
+  }
+
+  const nextRows = rows.map((r, i) => (i === idx ? updated : r));
+  if (typeof onSaveRequests === 'function') onSaveRequests(nextRows);
+  return current.id;
+}
+
+export async function fundRequestAction(communityId, action, data = {}, context = null) {
+  const login = onlineSyncService.getStaffCredentials();
+  if (supabase && login?.password) {
+    const { data: result, error } = await supabase.rpc('aranpro_funds', {
+      p_rut: login.rut,
+      p_password: login.password,
+      p_community: communityId,
+      p_action: action,
+      p_data: data,
+    });
+    if (!error) return result;
+    const isMissingBackend =
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      error.code === '42P01' ||
+      /aranpro_funds|schema cache|fund_requests/i.test(String(error.message || ''));
+    if (!isMissingBackend) {
+      if (error.code === '23505') throw new Error('Este comprobante o referencia ya está registrado. Actualiza el listado.');
+      if (error.code === 'P0002') throw new Error('El registro aún no está sincronizado. Actualiza y vuelve a intentar.');
+      throw new Error(error.message);
+    }
+  }
+  return runWorkspaceFundAction(action, data, context || {});
 }

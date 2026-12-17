@@ -76,11 +76,21 @@ function ProcessRequest({r,community,used,onSave,onNewExpense,onDownload,onProof
       {outstanding>0 && <Field label="N.º de operación del reintegro" name="returnRef"/>}<button className={primary}>Cerrar rendición</button></form></details></>}
   </div>;
 }
-export default function FundRequestsPanel({community,company,onNewExpense}) {
+export default function FundRequestsPanel({community,company,onNewExpense,onUpdateCommunity}) {
   const [rows,setRows]=useState([]),[active,setActive]=useState(''),[creating,setCreating]=useState(false);
   const [error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[preview,setPreview]=useState('');
   const locked=useRef(false);
-  const refresh=useCallback(async()=>{setLoading(true);try{setRows(await fundRequestAction(community.id,'list'));setError('');}catch(e){setError(e.message);}finally{setLoading(false);}},[community.id]);
+  const communityRef=useRef(community);
+  communityRef.current=community;
+  const makeContext=useCallback(()=>({
+    community:communityRef.current,
+    actor:company?.adminName || 'Administración',
+    onSaveRequests:(nextList)=>{
+      communityRef.current={...communityRef.current,fundRequests:nextList};
+      if(typeof onUpdateCommunity==='function') onUpdateCommunity(communityRef.current.id,{fundRequests:nextList});
+    }
+  }),[company?.adminName,onUpdateCommunity]);
+  const refresh=useCallback(async()=>{setLoading(true);try{setRows(await fundRequestAction(community.id,'list',{},makeContext()));setError('');}catch(e){setError(e.message);}finally{setLoading(false);}},[community.id,makeContext]);
   useEffect(()=>{void refresh();},[refresh]);
   const r=rows.find(x=>x.id===active);
   async function save(action,data) {
@@ -88,13 +98,13 @@ export default function FundRequestsPanel({community,company,onNewExpense}) {
     locked.current=true;setBusy(true);setError('');
     try {
       if(data.pdf instanceof File){if(data.pdf.size>5242880)throw new Error('Elige un PDF de hasta 5 MB.');data.pdf=data.pdf.size?await readPDF(data.pdf):'';}
-      const id=await fundRequestAction(community.id,action,action==='create'?data:{...data,id:r.id,revision:r.revision});
-      setCreating(false);setActive(id);await refresh();
+      const id=await fundRequestAction(community.id,action,action==='create'?data:{...data,id:r.id,revision:r.revision},makeContext());
+      setCreating(false);setActive(id);if(action==='create')setPreview('request');await refresh();
     } catch(e){setError(e.message);}finally{locked.current=false;setBusy(false);}
   }
   async function proof(expenseId) {
     try {
-      const file=await fundRequestAction(community.id,'proof',{id:r.id,expenseId});
+      const file=await fundRequestAction(community.id,'proof',{id:r.id,expenseId},makeContext());
       const url=new URL(file.url);
       const anchor=document.createElement('a');
       if (url.protocol==='https:') {anchor.href=url.href;anchor.target='_blank';anchor.rel='noopener noreferrer';}
@@ -105,7 +115,7 @@ export default function FundRequestsPanel({community,company,onNewExpense}) {
     } catch(e){setError(e.message);}
   }
   async function download() {
-    try{const content=await fundRequestAction(community.id,'download',{id:r.id});
+    try{const content=await fundRequestAction(community.id,'download',{id:r.id},makeContext());
       const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(content),c=>c.charCodeAt(0))],{type:'application/pdf'}));
       const a=document.createElement('a');a.href=url;a.download=r.folio+'_Autorizacion.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
     }catch(e){setError(e.message);}
