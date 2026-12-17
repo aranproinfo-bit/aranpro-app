@@ -338,7 +338,7 @@ export const INITIAL_COMMITTEE_MEETINGS = [
       { name: 'Carlos Morales Rojas', role: 'Presidente del Comité', unit: 'Casa 1', rut: '15.428.312-4', status: 'PRESENTE' },
       { name: 'Marcela Castillo Gómez', role: 'Tesorera / Secretaria', unit: 'Casa 4', rut: '13.784.512-8', status: 'PRESENTE' },
       { name: 'Claudia Herrera Soto', role: 'Vocal Comité', unit: 'Casa 7', rut: '14.225.890-3', status: 'PRESENTE' },
-      { name: 'Administración ARANPRO', role: 'Administrador Titular (RNAC N° 48.912)', unit: 'Administración', rut: '76.999.888-1', status: 'PRESENTE' }
+      { name: 'Administración ARANPRO', role: 'Administrador Titular (RNAC MINVU N° 2026121713)', unit: 'Administración', rut: '16.012.871-2', status: 'PRESENTE' }
     ],
     agendaTopics: [
       '1. Revisión de balance, rendición de gastos comunes de Septiembre y conciliación bancaria.',
@@ -379,7 +379,7 @@ export const INITIAL_COMMITTEE_MEETINGS = [
     attendees: [
       { name: 'Carlos Morales Rojas', role: 'Presidente del Comité', unit: 'Casa 1', rut: '15.428.312-4', status: 'PRESENTE' },
       { name: 'Marcela Castillo Gómez', role: 'Tesorera / Secretaria', unit: 'Casa 4', rut: '13.784.512-8', status: 'PRESENTE' },
-      { name: 'Administración ARANPRO', role: 'Administrador Titular (RNAC N° 48.912)', unit: 'Administración', rut: '76.999.888-1', status: 'PRESENTE' }
+      { name: 'Administración ARANPRO', role: 'Administrador Titular (RNAC MINVU N° 2026121713)', unit: 'Administración', rut: '16.012.871-2', status: 'PRESENTE' }
     ],
     agendaTopics: [
       '1. Planificación de mantención preventiva trimestral de bombas de agua hidroneumáticas.',

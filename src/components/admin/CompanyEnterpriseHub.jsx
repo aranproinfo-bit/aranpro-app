@@ -955,7 +955,7 @@ export const CompanyEnterpriseHub = ({
               {activeHubTabObj.label}
             </span>
             <span className="hidden xl:inline-block px-2 py-0.5 text-[10px] font-mono bg-white/10 text-[#D4B895] border border-[#D4B895]/30 rounded-md shrink-0">
-              RNAC MINVU N° {companySettings?.rnacNumber || '48.912'}
+              RNAC MINVU Vigente • N° {companySettings?.rnacNumber && companySettings.rnacNumber !== '48.912' ? companySettings.rnacNumber : '2026121713'}
             </span>
           </div>
 

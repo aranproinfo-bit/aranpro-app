@@ -146,13 +146,47 @@ export const CommunityProvider = ({ children }) => {
     }));
   });
 
+  const upgradeRnacCompanySettings = (raw = {}) => {
+    const s = raw || {};
+    const staleRnac =
+      !s.rnacNumber ||
+      s.rnacNumber === '48.912' ||
+      /tr[aá]mite|pn-27583/i.test(String(s.rnacNumber));
+    const staleCat = !s.rnacCategory || /tr[aá]mite/i.test(String(s.rnacCategory));
+    const nextDocs = Array.isArray(s.accreditationFiles)
+      ? s.accreditationFiles.map((d) =>
+          d?.id === 'acc-1' && /tr[aá]mite/i.test(`${d.status || ''} ${d.folio || ''} ${d.name || ''}`)
+            ? {
+                ...d,
+                name: 'Certificado de Inscripción Vigente — Registro Nacional de Administradores de Condominios (MINVU)',
+                issuer: 'Ministerio de Vivienda y Urbanismo (MINVU) • Secretaría Ejecutiva de Condominios',
+                folio: 'Folio 2026121713 • Timbre EBUB2ULUUUCLBEU',
+                issueDate: '2026-12-17',
+                expiryDate: 'Vigente • A Título Oneroso (Inscripción Dic. 2026)',
+                status: 'Vigente',
+                notes:
+                  'Inscripción vigente en el Registro Nacional de Administradores de Condominios (RNAC MINVU) a Título Oneroso, RUT 16.012.871-2, sin sanciones registradas. Validable en www.minvu.cl.',
+              }
+            : d
+        )
+      : s.accreditationFiles;
+    return {
+      ...s,
+      rnacNumber: staleRnac ? '2026121713' : s.rnacNumber,
+      rnacCategory: staleCat ? 'Persona Natural • A Título Oneroso (Vigente)' : s.rnacCategory,
+      rnacTimbre: s.rnacTimbre || 'EBUB2ULUUUCLBEU',
+      rnacIssueDate: s.rnacIssueDate || '2026-12-17',
+      ...(nextDocs !== undefined ? { accreditationFiles: nextDocs } : {}),
+    };
+  };
+
   // 2. Configuración de empresa / marca ARANPRO
   const [companySettings, setCompanySettings] = useState(() => {
     const saved = localStorage.getItem('condo_company_settings');
     if (saved) {
       try { 
         const parsed = JSON.parse(saved);
-        return { 
+        return upgradeRnacCompanySettings({ 
           ...initialCompanySettings, 
           ...parsed,
           brandName: initialCompanySettings.brandName,
@@ -167,7 +201,6 @@ export const CommunityProvider = ({ children }) => {
           adminName: parsed.adminName || parsed.administratorName || initialCompanySettings.administratorName,
           adminRut: (parsed.adminRut && parsed.adminRut !== '14.882.140-K') ? parsed.adminRut : '16.012.871-2',
           adminRole: (parsed.adminRole && !/técnico/i.test(parsed.adminRole)) ? parsed.adminRole : 'Representante Legal y Administrador Titular',
-          rnacNumber: (parsed.rnacNumber && parsed.rnacNumber !== '48.912') ? parsed.rnacNumber : '',
           companyRut: (parsed.companyRut && !String(parsed.companyRut).includes('76.999.888')) ? parsed.companyRut : '',
           phone: (parsed.phone && parsed.phone !== '+56 9 4183 2711') ? parsed.phone : '+56958118504',
           signatureDataUrl: parsed.signatureDataUrl || parsed.signature || parsed.digitalSignature || '',
@@ -178,10 +211,10 @@ export const CommunityProvider = ({ children }) => {
           accreditationFiles: Array.isArray(parsed.accreditationFiles) ? parsed.accreditationFiles : undefined,
           experienceSince: parsed.experienceSince || initialCompanySettings.experienceSince,
           accreditations: parsed.accreditations || initialCompanySettings.accreditations
-        };
+        });
       } catch (e) { console.error(e); }
     }
-    return initialCompanySettings;
+    return upgradeRnacCompanySettings(initialCompanySettings);
   });
 
 
@@ -260,13 +293,15 @@ export const CommunityProvider = ({ children }) => {
       setCloudSyncStatus('review');
     }
     function install(snapshot,revision) {
-      cacheSnapshot(snapshot,revision,false);
+      const upgradedCompany=upgradeRnacCompanySettings(snapshot.companySettings);
+      const nextSnapshot={...snapshot,companySettings:upgradedCompany};
+      cacheSnapshot(nextSnapshot,revision,false);
       s.base=snapshot;
       s.rev=revision;
-      latestStateRef.current=snapshot;
-      setCommunities(snapshot.communities);
-      setCompanySettings(snapshot.companySettings);
-      setCertificates(snapshot.certificates);
+      latestStateRef.current=nextSnapshot;
+      setCommunities(nextSnapshot.communities);
+      setCompanySettings(upgradedCompany);
+      setCertificates(nextSnapshot.certificates);
       setCloudRevision(revision);
       setCloudSyncStatus('online');
     }
@@ -300,13 +335,15 @@ export const CommunityProvider = ({ children }) => {
             pending!==null || !sameWorkspace(start,local))) {
             if(pending!==null && Number(pending)===response.revision && cached && sameWorkspace(start,local)) {
               s.base=remote;s.rev=response.revision;
-              latestStateRef.current=cached;setCommunities(cached.communities);setCompanySettings(cached.companySettings);setCertificates(cached.certificates);
+              const nextCompany=upgradeRnacCompanySettings(cached.companySettings);
+              latestStateRef.current={...cached,companySettings:nextCompany};setCommunities(cached.communities);setCompanySettings(nextCompany);setCertificates(cached.certificates);
             } else {review(remote,local);return false;}
           } else if(s.base && !sameWorkspace(s.base,local)) {
             const merged=reconcileWorkspaces(s.base,local,remote);
             if(!merged){review(remote,local);return false;}
             s.base=remote;s.rev=response.revision;
-            latestStateRef.current=merged;setCommunities(merged.communities);setCompanySettings(merged.companySettings);setCertificates(merged.certificates);
+            const nextCompany=upgradeRnacCompanySettings(merged.companySettings);
+            latestStateRef.current={...merged,companySettings:nextCompany};setCommunities(merged.communities);setCompanySettings(nextCompany);setCertificates(merged.certificates);
           } else {
             s.acceptCloud=false;install(remote,response.revision);return true;
           }
@@ -321,8 +358,10 @@ export const CommunityProvider = ({ children }) => {
         const merged=reconcileWorkspaces(s.base,local,res.snapshot);
         if(!merged){review(res.snapshot,local);return false;}
         s.base=res.snapshot;s.rev=res.revision;
-        cacheSnapshot(merged,s.rev,true);
-        latestStateRef.current=merged;setCommunities(merged.communities);setCompanySettings(merged.companySettings);setCertificates(merged.certificates);
+        const nextCompany=upgradeRnacCompanySettings(merged.companySettings);
+        const nextMerged={...merged,companySettings:nextCompany};
+        cacheSnapshot(nextMerged,s.rev,true);
+        latestStateRef.current=nextMerged;setCommunities(nextMerged.communities);setCompanySettings(nextCompany);setCertificates(nextMerged.certificates);
         setCloudSyncStatus('pending');return false;
       }
       if(!res?.ok || !res.revision)throw new Error('Pendiente de guardar');
@@ -2439,7 +2478,7 @@ export const CommunityProvider = ({ children }) => {
           return ensureMiramarNovember2026Historical(updated);
         });
         if (cloudRes.companySettings) {
-          setCompanySettings((prev) => ({ ...prev, ...cloudRes.companySettings }));
+          setCompanySettings((prev) => upgradeRnacCompanySettings({ ...prev, ...cloudRes.companySettings }));
         }
         if (Array.isArray(cloudRes.certificates)) {
           setCertificates((prev) => {
@@ -2559,7 +2598,7 @@ export const CommunityProvider = ({ children }) => {
           return ensureMiramarNovember2026Historical(updated);
         });
         if (cloudRes.companySettings) {
-          setCompanySettings((prev) => ({ ...prev, ...cloudRes.companySettings }));
+          setCompanySettings((prev) => upgradeRnacCompanySettings({ ...prev, ...cloudRes.companySettings }));
         }
         if (Array.isArray(cloudRes.certificates)) {
           setCertificates((prev) => {

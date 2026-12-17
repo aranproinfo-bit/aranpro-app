@@ -209,7 +209,7 @@ export const LegalAspectsModal = ({ isOpen, onClose, initialTab = 'terminos' }) 
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
                   <h5 className="font-bold text-slate-900 text-xs mb-1">Acreditación RNAC MINVU</h5>
                   <p className="text-[11px] text-slate-600 leading-normal">
-                    Administración profesional inscrita en el Registro Nacional de Administradores de Condominios del Ministerio de Vivienda y Urbanismo: <strong>Reg. N° 48.912</strong>.
+                    Administración profesional con inscripción vigente a Título Oneroso en el Registro Nacional de Administradores de Condominios del Ministerio de Vivienda y Urbanismo: <strong>RUT 16.012.871-2 • Folio MINVU 2026121713 (Timbre EBUB2ULUUUCLBEU)</strong>.
                   </p>
                 </div>
               </div>

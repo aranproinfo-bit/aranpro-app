@@ -17773,7 +17773,7 @@ _Administración ARANPRO_`;
               `Atentamente,\n\n` +
               `${companySettings.administratorName}\n` +
               `${companySettings.title} • ${companySettings.brandName}\n` +
-              `Inscripción en Registro Nacional de Administradores MINVU\n` +
+              `Inscripción Vigente Registro Nacional de Administradores MINVU (Folio ${companySettings.rnacNumber || '2026121713'})\n` +
               `Fono: ${companySettings.phone} • Email: ${companySettings.email}`
           },
           convenio: {

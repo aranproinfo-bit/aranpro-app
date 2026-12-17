@@ -152,7 +152,7 @@ export const EmailDispatchTrackingModule = ({
                 <tr>
                   <td>
                     <h1 style="color: #ffffff; margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.5px;">${community.name}</h1>
-                    <p style="color: #D4B895; margin: 4px 0 0 0; font-size: 12px; font-weight: 600;">Administración Certificada • Reg. RNAC Minvu N° 48.912</p>
+                    <p style="color: #D4B895; margin: 4px 0 0 0; font-size: 12px; font-weight: 600;">Administración Certificada • RNAC MINVU Vigente N° ${companySettings?.rnacNumber || '2026121713'}</p>
                   </td>
                   <td align="right">
                     <span style="background-color: rgba(212, 184, 149, 0.2); color: #D4B895; font-size: 11px; font-weight: 700; padding: 6px 12px; border-radius: 9999px; border: 1px solid rgba(212, 184, 149, 0.4);">
@@ -221,7 +221,7 @@ export const EmailDispatchTrackingModule = ({
           <tr>
             <td style="background-color: #f1f5f9; padding: 16px 24px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 10px; color: #64748b;">
               Administración de Condominios ARANPRO • John Andrés Arancibia Maureira<br>
-              Inscripción Registro Nacional de Administradores de Condominios (RNAC) MINVU N° 48.912<br>
+              Inscripción Vigente Registro Nacional de Administradores de Condominios (RNAC) MINVU • Folio ${companySettings?.rnacNumber || '2026121713'}<br>
               Correo Oficial: ${officialSenderEmail}
             </td>
           </tr>
@@ -760,7 +760,7 @@ export const EmailDispatchTrackingModule = ({
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 text-[10px] text-slate-400 text-center">
-                  Administración ARANPRO • John Andrés Arancibia Maureira • Reg. RNAC Minvu N° 48.912
+                  Administración ARANPRO • John Andrés Arancibia Maureira • RNAC MINVU Vigente N° {companySettings?.rnacNumber || '2026121713'}
                 </div>
               </div>
             </div>

@@ -460,7 +460,7 @@ _Comité de Administración & Administración ARANPRO_`;
       { name: newMeetingForm.presidentName, role: 'Presidente del Comité', unit: 'Casa 1', rut: newMeetingForm.presidentRut, status: 'PRESENTE' },
       { name: newMeetingForm.secretaryName, role: 'Secretaria / Tesorera', unit: 'Casa 4', rut: newMeetingForm.secretaryRut, status: 'PRESENTE' },
       { name: 'Claudia Herrera Soto', role: 'Vocal Comité', unit: 'Casa 7', rut: '14.225.890-3', status: 'PRESENTE' },
-      { name: 'Administración ARANPRO', role: 'Administrador Titular (RNAC N° 48.912)', unit: 'Administración', rut: '76.999.888-1', status: 'PRESENTE' }
+      { name: companySettings?.adminName || 'Administración ARANPRO', role: `Administrador Titular (RNAC MINVU N° ${companySettings?.rnacNumber || '2026121713'})`, unit: 'Administración', rut: companySettings?.adminRut || '16.012.871-2', status: 'PRESENTE' }
     ];
 
     addCommitteeMeeting(currentCommunity.id, {

@@ -33,8 +33,11 @@ const getOriginPrefix = () => {
 const resolveAdminMeta = (company = {}) => {
   const adminName = company?.adminName || company?.administratorName || 'John Andrés Arancibia Maureira';
   const rawAdminRut = company?.adminRut;
-  const adminRut = rawAdminRut && !String(rawAdminRut).includes('14.882.140') ? rawAdminRut : '15.222.333-4';
-  const rnacNumber = company?.rnacNumber || '48.912';
+  const adminRut = rawAdminRut && !String(rawAdminRut).includes('14.882.140') ? rawAdminRut : '16.012.871-2';
+  const rnacNumber =
+    company?.rnacNumber && company.rnacNumber !== '48.912' && !/tr[aá]mite/i.test(String(company.rnacNumber))
+      ? company.rnacNumber
+      : '2026121713';
   const phone = company?.phone || '+56 9 5811 8504';
   const websiteRaw = company?.website || 'aranpro.cl';
   const website = String(websiteRaw).replace(/^https?:\/\//, '');

@@ -113,7 +113,7 @@ export function ManagementContract({ proposalConfig = {}, empresaForm = {}, sign
               <div><div className="contract-signature-space" /><strong>{representative}</strong><br />Por la Comunidad, según personería<br />RUT: {d('committeeRut')}</div>
               <div><div className="contract-signature-space">{signature && <img src={signature} alt="Firma del administrador" />}</div><strong>{admin}</strong><br />Por el prestador, según calidad declarada<br />RUT: {rut}</div>
             </div>
-            <div className="contract-seal"><AranproOfficialSeal size="sm" companyRut={empresaForm.companyRut || ''} rnacNumber="" showCaption={true} /><span><strong>Contacto:</strong> {phone}<br />{email} • {website}</span></div>
+            <div className="contract-seal"><AranproOfficialSeal size="sm" companyRut={empresaForm.companyRut || ''} rnacNumber={empresaForm.rnacNumber || '2026121713'} showCaption={true} /><span><strong>Contacto:</strong> {phone}<br />{email} • {website}</span></div>
           </> : <div className="contract-next"><span>{pages[index + 1].title}</span><b>Continúa en página {index + 2} →</b></div>}
           <CanonicalPdfPageFooter website={website} label="Contrato de administración" page={index + 1} totalPages={pages.length} city={city} />
         </div>

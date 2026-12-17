@@ -53,10 +53,10 @@ export function CanonicalPdfPageFooter({ website, label, page, totalPages, city 
 }
 
 /** Pie institucional final; la firma siempre procede de la configuración de la empresa. */
-export function CanonicalPdfFinalSignature({ companyRut, phone, email, website, signature, signatureScale = 1, adminName, adminRut }) {
+export function CanonicalPdfFinalSignature({ companyRut, rnacNumber = '2026121713', phone, email, website, signature, signatureScale = 1, adminName, adminRut }) {
   return <div className="transition-final-footer pt-1.5 border-t border-slate-200 flex items-end justify-between gap-4">
     <div className="transition-footer-details flex items-center gap-3">
-      <AranproOfficialSeal className="transition-footer-seal" size="sm" companyRut={companyRut || ''} rnacNumber="" showCaption={true} />
+      <AranproOfficialSeal className="transition-footer-seal" size="sm" companyRut={companyRut || ''} rnacNumber={rnacNumber || '2026121713'} showCaption={true} />
       <div className="transition-footer-contact text-[9px] text-slate-600 border-l border-slate-200 pl-3 space-y-0.5">
         <p><strong>Contacto Directo:</strong> <span className="font-mono font-bold text-[#0F3D2E]">{phone}</span></p>
         <p><strong>Correo:</strong> <span className="font-mono">{email}</span></p>
