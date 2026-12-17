@@ -38,6 +38,42 @@ const matchesPoolExpense = (pool, entry) => {
   ));
 };
 
+function buildRequestDetail(data, actor) {
+  const items = Array.isArray(data.items) ? data.items : [];
+  const purpose = String(data.purpose || '').trim();
+  const responsible = String(data.responsible || '').trim();
+  const date = String(data.date || '').trim();
+  if (!items.length || !purpose || !responsible || !date) {
+    throw new Error('Completa fecha, responsable, materia y partidas.');
+  }
+  const cleanItems = items.map((item) => {
+    const concept = String(item?.concept || '').trim();
+    const amount = Math.round(Number(item?.amount || 0));
+    if (!concept || !Number.isFinite(amount) || amount <= 0) {
+      throw new Error('Cada partida requiere un concepto y un monto positivo en pesos.');
+    }
+    return { concept, amount };
+  });
+
+  const rawProposedAmount = String(data.proposedAmount ?? '').trim();
+  const proposedAmount = rawProposedAmount ? Math.max(0, Math.round(Number(rawProposedAmount) || 0)) : 0;
+
+  return {
+    date,
+    purpose,
+    responsible,
+    salutation: String(data.salutation || '').trim(),
+    argument: String(data.argument || '').trim(),
+    conditions: String(data.conditions || '').trim(),
+    proposedAmount: proposedAmount > 0 ? proposedAmount : null,
+    proposedCheque: String(data.proposedCheque || '').trim(),
+    proposedDate: String(data.proposedDate || '').trim(),
+    proposedNote: String(data.proposedNote || '').trim(),
+    items: cleanItems,
+    actor: actor || responsible,
+  };
+}
+
 function runWorkspaceFundAction(action, data = {}, context = {}) {
   const community = context?.community;
   const onSaveRequests = context?.onSaveRequests;
@@ -85,23 +121,8 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
   }
 
   if (action === 'create') {
-    const items = Array.isArray(data.items) ? data.items : [];
-    const purpose = String(data.purpose || '').trim();
-    const responsible = String(data.responsible || '').trim();
-    const date = String(data.date || '').trim();
-    if (!items.length || !purpose || !responsible || !date) {
-      throw new Error('Completa fecha, responsable, motivo y partidas.');
-    }
-    const cleanItems = items.map((item) => {
-      const concept = String(item?.concept || '').trim();
-      const amount = Math.round(Number(item?.amount || 0));
-      if (!concept || !Number.isFinite(amount) || amount <= 0) {
-        throw new Error('Cada partida requiere un concepto y un monto positivo en pesos.');
-      }
-      return { concept, amount };
-    });
-
-    const { folio, folioSeq } = nextCorrelativeFolio(rows, date);
+    const detail = buildRequestDetail(data, context?.actor);
+    const { folio, folioSeq } = nextCorrelativeFolio(rows, detail.date);
     const id = data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sf-${Date.now()}`);
     const newRow = {
       id,
@@ -109,13 +130,7 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
       folioSeq,
       stage: 'solicitada',
       revision: 1,
-      detail: {
-        date,
-        purpose,
-        responsible,
-        items: cleanItems,
-        actor: context?.actor || responsible,
-      },
+      detail,
       decision: null,
       delivery: null,
       settlement: null,
@@ -151,6 +166,15 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
     throw new Error('La solicitud cambió. Actualiza el listado.');
   }
 
+  if (action === 'delete') {
+    if (current.stage !== 'solicitada') {
+      throw new Error('Solo se pueden eliminar solicitudes en borrador antes de ser resueltas por el comité.');
+    }
+    const nextRows = rows.filter((r) => r.id !== current.id);
+    if (typeof onSaveRequests === 'function') onSaveRequests(nextRows);
+    return '';
+  }
+
   const info = {
     actor: context?.actor || current.detail?.responsible || 'Administración',
     recordedAt: new Date().toISOString(),
@@ -158,7 +182,14 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
 
   let updated = { ...current };
 
-  if (action === 'decide' && current.stage === 'solicitada') {
+  if (action === 'update' && current.stage === 'solicitada') {
+    const detail = buildRequestDetail(data, context?.actor);
+    updated = {
+      ...current,
+      detail,
+      revision: Number(current.revision || 1) + 1,
+    };
+  } else if (action === 'decide' && current.stage === 'solicitada') {
     const outcome = data.decision;
     const members = String(data.members || '').trim();
     const date = String(data.date || '').trim();

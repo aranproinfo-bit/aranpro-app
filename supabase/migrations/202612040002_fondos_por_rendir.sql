@@ -68,15 +68,37 @@ begin
      if nullif(trim(item->>'concept'),'') is null or coalesce(item->>'amount','') !~ '^[1-9][0-9]{0,11}$' then raise exception 'Cada partida requiere un concepto y un monto positivo en pesos.'; end if;
    end loop;
    insert into aranpro_private.fund_requests(id,community_id,detail) values(rid,p_community,jsonb_build_object(
-     'date',p_data->>'date','purpose',p_data->>'purpose','responsible',p_data->>'responsible','items',items,'actor',staff.nombre));
+     'date',p_data->>'date','purpose',p_data->>'purpose','responsible',p_data->>'responsible',
+     'salutation',coalesce(p_data->>'salutation',''),'argument',coalesce(p_data->>'argument',''),
+     'conditions',coalesce(p_data->>'conditions',''),'proposedAmount',nullif(p_data->>'proposedAmount','')::bigint,
+     'proposedCheque',coalesce(p_data->>'proposedCheque',''),'proposedDate',coalesce(p_data->>'proposedDate',''),
+     'proposedNote',coalesce(p_data->>'proposedNote',''),'items',items,'actor',staff.nombre));
    return to_jsonb(rid);
  end if;
  select * into strict r from aranpro_private.fund_requests where id=rid and community_id=p_community for update;
  if p_action='proof' then select detail->'receipt' into strict info from aranpro_private.fund_expenses where request_id=rid and expense_id=p_data->>'expenseId'; return info; end if;
  if p_action='download' then return to_jsonb(encode(r.signed_pdf,'base64')); end if;
  if r.revision is distinct from (p_data->>'revision')::int then raise exception 'La solicitud cambió. Actualiza el listado.'; end if;
+ if p_action='delete' and r.stage='solicitada' then
+   delete from aranpro_private.fund_requests where id=rid;
+   return to_jsonb(''::text);
+ end if;
  info:=jsonb_build_object('actor',staff.nombre,'recordedAt',now());
- if p_action='decide' and r.stage='solicitada' then
+ if p_action='update' and r.stage='solicitada' then
+   items:=p_data->'items';
+   if jsonb_typeof(items) is distinct from 'array' or jsonb_array_length(items) not between 1 and 100 or
+     nullif(trim(p_data->>'purpose'),'') is null or nullif(trim(p_data->>'responsible'),'') is null or (p_data->>'date')::date is null then
+     raise exception 'Completa fecha, responsable, motivo y partidas.'; end if;
+   for item in select value from jsonb_array_elements(items) loop
+     if nullif(trim(item->>'concept'),'') is null or coalesce(item->>'amount','') !~ '^[1-9][0-9]{0,11}$' then raise exception 'Cada partida requiere un concepto y un monto positivo en pesos.'; end if;
+   end loop;
+   update aranpro_private.fund_requests set detail=jsonb_build_object(
+     'date',p_data->>'date','purpose',p_data->>'purpose','responsible',p_data->>'responsible',
+     'salutation',coalesce(p_data->>'salutation',''),'argument',coalesce(p_data->>'argument',''),
+     'conditions',coalesce(p_data->>'conditions',''),'proposedAmount',nullif(p_data->>'proposedAmount','')::bigint,
+     'proposedCheque',coalesce(p_data->>'proposedCheque',''),'proposedDate',coalesce(p_data->>'proposedDate',''),
+     'proposedNote',coalesce(p_data->>'proposedNote',''),'items',items,'actor',staff.nombre) where id=rid;
+ elsif p_action='decide' and r.stage='solicitada' then
    if p_data->>'decision' not in ('aprobada','modificada','rechazada') or p_data->>'decision' is null or
       nullif(trim(p_data->>'members'),'') is null or (p_data->>'date')::date < (r.detail->>'date')::date or (p_data->>'date')::date is null then raise exception 'Revisa la resolución, su fecha y quién autorizó.'; end if;
    select sum((value->>'amount')::bigint) into total from jsonb_array_elements(r.detail->'items');
