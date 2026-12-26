@@ -109,6 +109,11 @@ export default function UnitDebtEvidenceDialog({
         ? task.changes.creditBalance
         : Number(liveUnit.creditBalance || 0)
     ),
+    paidAmount: String(
+      task.changes?.paidAmount !== undefined
+        ? task.changes.paidAmount
+        : Number(liveUnit.paidAmount || 0)
+    ),
   }));
 
   const [remoteHistory, setRemoteHistory] = useState([]);
@@ -144,11 +149,16 @@ export default function UnitDebtEvidenceDialog({
     };
   }, [communityId, liveUnit.id]);
 
-  // Calcula dinámicamente qué campos de deuda están cambiando respecto al estado actual de la unidad
+  // Calcula dinámicamente qué campos de deuda o pago están cambiando respecto al estado actual de la unidad
+  const allEditableFields = useMemo(
+    () => ({ ...debtFields, paidAmount: 'Pagado este mes' }),
+    []
+  );
+
   const { activeBefore, activeChanges } = useMemo(() => {
     const beforeObj = {};
     const changesObj = {};
-    for (const field of Object.keys(debtFields)) {
+    for (const field of Object.keys(allEditableFields)) {
       const currentVal = Math.max(0, Math.round(Number(liveUnit[field] || 0)));
       const nextVal = Math.max(0, Math.round(Number(draftBalances[field] || 0)));
       if (nextVal !== currentVal) {
@@ -157,7 +167,70 @@ export default function UnitDebtEvidenceDialog({
       }
     }
     return { activeBefore: beforeObj, activeChanges: changesObj };
+  }, [liveUnit, draftBalances, allEditableFields]);
+
+  // Simulación financiera en tiempo real de cómo quedará la unidad al guardar
+  const simulatedFinancials = useMemo(() => {
+    return getUnitFinancials({
+      ...liveUnit,
+      previousDebt: Math.max(0, Math.round(Number(draftBalances.previousDebt || 0))),
+      currentCharge: Math.max(0, Math.round(Number(draftBalances.currentCharge || 0))),
+      extraCharge: Math.max(0, Math.round(Number(draftBalances.extraCharge || 0))),
+      creditBalance: Math.max(0, Math.round(Number(draftBalances.creditBalance || 0))),
+      paidAmount: Math.max(0, Math.round(Number(draftBalances.paidAmount || 0))),
+    });
   }, [liveUnit, draftBalances]);
+
+  // Acción en 1 clic para cuadrar y dejar la unidad exactamente Al Día ($0 deuda y $0 a favor)
+  const applyLeaveUpToDate = (mode = 'match_payment') => {
+    const cur = Math.max(0, Math.round(Number(draftBalances.currentCharge || 0)));
+    const ext = Math.max(0, Math.round(Number(draftBalances.extraCharge || 0)));
+    const repactInstallment = Number(simulatedFinancials.repactedInstallment || 0);
+    const paid = Math.max(0, Math.round(Number(draftBalances.paidAmount || 0)));
+    const baseWithoutPrev = cur + ext + repactInstallment;
+
+    if (mode === 'match_payment' && paid >= baseWithoutPrev) {
+      // Restaura/ajusta Saldo Anterior para que (Cobro del mes + Saldo Anterior) calce exacto con lo ya pagado ($0 a favor y $0 deuda)
+      const neededPrevDebt = paid - baseWithoutPrev;
+      setDraftBalances((prev) => ({
+        ...prev,
+        previousDebt: String(neededPrevDebt),
+        creditBalance: '0',
+      }));
+      if (!reason.trim()) {
+        setReason(
+          `Regularización de saldo anterior (${formatCLP(neededPrevDebt)}) para cuadrar con el pago registrado de ${formatCLP(paid)} y dejar la unidad al día ($0 deuda y $0 saldo a favor).`
+        );
+      }
+      setKind('Regularización por conciliación');
+    } else if (mode === 'zero_debt_match_charge') {
+      // Deja Saldo Anterior en $0, Saldo a Favor en $0 y ajusta Pagado al cobro del mes
+      setDraftBalances((prev) => ({
+        ...prev,
+        previousDebt: '0',
+        creditBalance: '0',
+        paidAmount: String(baseWithoutPrev),
+      }));
+      if (!reason.trim()) {
+        setReason(
+          'Ajuste de cuadratura para dejar la unidad al día ($0 deuda y $0 saldo a favor).'
+        );
+      }
+      setKind('Corrección de cobro');
+    } else {
+      // Si tenía deuda pendiente y no pagó todo, condona/ajusta Saldo Anterior para cuadrar con lo pagado
+      setDraftBalances((prev) => ({
+        ...prev,
+        previousDebt: '0',
+        extraCharge: '0',
+        creditBalance: String(Math.max(0, cur + repactInstallment - paid)),
+      }));
+      if (!reason.trim()) {
+        setReason('Ajuste para dejar la unidad al día sin saldo pendiente.');
+      }
+      setKind('Regularización por conciliación');
+    }
+  };
 
   const hasBalanceChanges = Object.keys(activeChanges).length > 0;
 
@@ -254,7 +327,20 @@ export default function UnitDebtEvidenceDialog({
     setError('');
   }
 
-  function handleDeleteEntry(entryId) {
+  function AmountsDisplay({ before = {}, after = {} }) {
+    const entries = Object.entries(after || {});
+    if (!entries.length) return null;
+    return entries.map(([field, val]) => (
+      <p key={field}>
+        {allEditableFields[field] || debtFields[field] || field} ·{' '}
+        {formatCLP(Number(before?.[field] || 0))} →{' '}
+        <strong>{formatCLP(Number(val || 0))}</strong>
+      </p>
+    ));
+  }
+
+  function handleDeleteEntry(entry, revertBalances = false) {
+    const entryId = entry.id;
     const nextOverrides = {
       ...(liveUnit.debtEvidenceOverrides || {}),
       [entryId]: {
@@ -266,16 +352,46 @@ export default function UnitDebtEvidenceDialog({
     const nextLocalLog = (liveUnit.debtEvidenceLog || []).filter(
       (x) => x.id !== entryId
     );
+
+    let balanceRevertUpdates = {};
+    if (revertBalances && entry.before && Object.keys(entry.before).length > 0) {
+      const restoredFields = {};
+      for (const [k, v] of Object.entries(entry.before)) {
+        if (allEditableFields[k]) {
+          restoredFields[k] = Math.max(0, Math.round(Number(v || 0)));
+        }
+      }
+      const nextRev =
+        Math.max(Number(liveUnit.debtAdjustmentRevision || 0), remoteHistory.length) + 1;
+      const fin = getUnitFinancials({ ...liveUnit, ...restoredFields });
+      balanceRevertUpdates = {
+        ...restoredFields,
+        paid: fin.isFullyPaid,
+        debtAdjustmentRevision: nextRev,
+      };
+      setDraftBalances((prev) => ({
+        ...prev,
+        ...Object.fromEntries(
+          Object.entries(restoredFields).map(([k, v]) => [k, String(v)])
+        ),
+      }));
+    }
+
     setConfirmDeleteId('');
     if (editingEntryId === entryId) cancelEditEntry();
     onSaved({
       keepOpen: true,
       unitUpdates: {
+        ...balanceRevertUpdates,
         debtEvidenceOverrides: nextOverrides,
         debtEvidenceLog: nextLocalLog,
       },
     });
-    setNotice('Registro eliminado del historial de la unidad.');
+    setNotice(
+      revertBalances
+        ? 'Registro eliminado y saldos restaurados a su valor anterior.'
+        : 'Registro eliminado del historial de la unidad.'
+    );
   }
 
   async function save(e) {
@@ -313,7 +429,7 @@ export default function UnitDebtEvidenceDialog({
         ...(task.pendingUnitChanges || {}),
       };
       delete baseUnitChanges.paid;
-      for (const f of Object.keys(debtFields)) {
+      for (const f of Object.keys(allEditableFields)) {
         delete baseUnitChanges[f];
       }
 
@@ -400,11 +516,11 @@ export default function UnitDebtEvidenceDialog({
       }
 
       // CASO B: Nuevo ajuste o respaldo
-      // Si adjuntó archivo, intentamos guardar también en la tabla de evidencia de Supabase;
-      // si no adjuntó archivo (corrección rápida de monto) o si hay desfase de revisión en nube,
-      // guardamos de inmediato en el expediente sincronizado del workspace sin bloquear al administrador.
+      // Si adjuntó archivo y solo cambió debtFields soportados por RPC, intentamos guardar en Supabase;
+      // si cambió paidAmount o no adjuntó archivo, guardamos directo en el workspace sincronizado.
+      const onlyRpcFields = !('paidAmount' in activeChanges);
       let savedViaRpc = false;
-      if (file) {
+      if (file && onlyRpcFields) {
         try {
           const contentBase64 = await readAttachment(file);
           const expected = Object.fromEntries(
@@ -544,25 +660,7 @@ export default function UnitDebtEvidenceDialog({
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div>
-                  <label className="font-bold text-rose-700 block mb-1">
-                    Saldo Anterior ($)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={draftBalances.previousDebt}
-                    onChange={(e) =>
-                      setDraftBalances({
-                        ...draftBalances,
-                        previousDebt: e.target.value,
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-rose-300 bg-white font-mono font-black text-rose-700"
-                  />
-                </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">
                     Gasto del Mes ($)
@@ -579,6 +677,24 @@ export default function UnitDebtEvidenceDialog({
                       })
                     }
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-rose-700 block mb-1">
+                    Saldo Anterior ($)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={draftBalances.previousDebt}
+                    onChange={(e) =>
+                      setDraftBalances({
+                        ...draftBalances,
+                        previousDebt: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-rose-300 bg-white font-mono font-black text-rose-700"
                   />
                 </div>
                 <div>
@@ -601,7 +717,25 @@ export default function UnitDebtEvidenceDialog({
                 </div>
                 <div>
                   <label className="font-bold text-emerald-800 block mb-1">
-                    Saldo a Favor ($)
+                    Pagado Mes ($)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={draftBalances.paidAmount}
+                    onChange={(e) =>
+                      setDraftBalances({
+                        ...draftBalances,
+                        paidAmount: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border-2 border-emerald-400 bg-emerald-50/40 font-mono font-black text-emerald-900"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">
+                    A Favor Ant. ($)
                   </label>
                   <input
                     type="number"
@@ -614,27 +748,102 @@ export default function UnitDebtEvidenceDialog({
                         creditBalance: e.target.value,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono font-bold text-emerald-800"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono font-bold text-slate-700"
                   />
                 </div>
               </div>
 
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200/80 p-3 text-xs text-emerald-950">
-                {hasBalanceChanges ? (
-                  <div className="space-y-0.5">
-                    <strong className="block text-[#0F3D2E] mb-1">
-                      Cambio que se aplicará al guardar:
-                    </strong>
-                    <Amounts before={activeBefore} after={activeChanges} />
+              {/* RESUMEN EN VIVO DE CÓMO QUEDARÁ LA VIVIENDA EN LA NÓMINA */}
+              <div className="rounded-xl bg-white border border-slate-200 p-3 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-x-2">
+                    <span className="text-slate-600">
+                      Total a Cobrar: <strong className="text-slate-900">{formatCLP(simulatedFinancials.totalBilledThisPeriod)}</strong>
+                    </span>
+                    <span className="text-slate-300">|</span>
+                    <span className="text-slate-600">
+                      Pagado este Mes: <strong className="text-emerald-800">{formatCLP(simulatedFinancials.paidAmount)}</strong>
+                    </span>
                   </div>
-                ) : (
-                  <p>
-                    {editingEntryId
-                      ? 'Estás editando un registro del historial. Si también necesitas corregir el Saldo Anterior u otro monto vigente de la unidad, cámbialo arriba.'
-                      : 'Si deseas corregir el Saldo Anterior u otro monto de la unidad, edítalo directamente en las casillas superiores.'}
-                  </p>
+
+                  <div>
+                    {simulatedFinancials.pendingDebt > 0 ? (
+                      <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 font-black">
+                        Queda con Deuda: {formatCLP(simulatedFinancials.pendingDebt)}
+                      </span>
+                    ) : simulatedFinancials.favorBalance > 0 ? (
+                      <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-black">
+                        Queda con Saldo a Favor: + {formatCLP(simulatedFinancials.favorBalance)}
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-black">
+                        ✓ Queda AL DÍA ($0 deuda · $0 a favor)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Asistente rápido en 1 clic si hay Saldo a Favor o Deuda que se desea cuadrar Al Día */}
+                {(simulatedFinancials.favorBalance > 0 || simulatedFinancials.pendingDebt > 0) && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-600">
+                      {simulatedFinancials.favorBalance > 0
+                        ? `Aparece +${formatCLP(simulatedFinancials.favorBalance)} a favor porque lo pagado (${formatCLP(simulatedFinancials.paidAmount)}) supera al Total a Cobrar (${formatCLP(simulatedFinancials.totalBilledThisPeriod)}).`
+                        : `Faltan ${formatCLP(simulatedFinancials.pendingDebt)} para que la unidad quede Al Día.`}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {simulatedFinancials.favorBalance > 0 &&
+                      simulatedFinancials.paidAmount >
+                        simulatedFinancials.currentCharge +
+                          simulatedFinancials.extraCharge +
+                          simulatedFinancials.repactedInstallment ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => applyLeaveUpToDate('match_payment')}
+                            className="px-3 py-1.5 rounded-lg bg-[#0F3D2E] hover:bg-[#0A291F] text-[#D4B895] font-black text-[11px] cursor-pointer"
+                          >
+                            ✓ Cuadrar Saldo Anterior ({formatCLP(
+                              simulatedFinancials.paidAmount -
+                                (simulatedFinancials.currentCharge +
+                                  simulatedFinancials.extraCharge +
+                                  simulatedFinancials.repactedInstallment)
+                            )}) con lo Pagado y dejar Al Día
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applyLeaveUpToDate('zero_debt_match_charge')}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-[11px] cursor-pointer"
+                          >
+                            Ajustar Pagado a {formatCLP(
+                              simulatedFinancials.currentCharge +
+                                simulatedFinancials.extraCharge +
+                                simulatedFinancials.repactedInstallment
+                            )}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => applyLeaveUpToDate('other')}
+                          className="px-3 py-1.5 rounded-lg bg-[#0F3D2E] hover:bg-[#0A291F] text-[#D4B895] font-black text-[11px] cursor-pointer"
+                        >
+                          ✓ Ajustar para dejar Unidad Al Día ($0)
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
+
+              {hasBalanceChanges && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200/80 p-3 text-xs text-emerald-950">
+                  <strong className="block text-[#0F3D2E] mb-1">
+                    Cambio que se aplicará al guardar:
+                  </strong>
+                  <AmountsDisplay before={activeBefore} after={activeChanges} />
+                </div>
+              )}
             </div>
 
             {/* BLOQUE 2: DATOS DEL AJUSTE / CORRECCIÓN Y RESPALDO OPCIONAL */}
@@ -807,7 +1016,7 @@ export default function UnitDebtEvidenceDialog({
                   </div>
                 </div>
 
-                <Amounts before={entry.before} after={entry.after} />
+                <AmountsDisplay before={entry.before} after={entry.after} />
 
                 {entry.amount != null && (
                   <p className="font-semibold text-[#0F3D2E]">
@@ -828,17 +1037,26 @@ export default function UnitDebtEvidenceDialog({
                 )}
 
                 {confirmDeleteId === entry.id && (
-                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-between gap-2">
+                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-amber-950">
-                      ¿Eliminar este registro del historial?
+                      ¿Cómo deseas eliminar este registro?
                     </span>
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {entry.before && Object.keys(entry.before).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEntry(entry, true)}
+                          className="px-2.5 py-1 rounded-lg bg-[#0F3D2E] text-[#D4B895] font-black cursor-pointer"
+                        >
+                          Revertir saldo anterior y eliminar
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => handleDeleteEntry(entry.id)}
+                        onClick={() => handleDeleteEntry(entry, false)}
                         className="px-2.5 py-1 rounded-lg bg-rose-700 text-white font-bold cursor-pointer"
                       >
-                        Sí, eliminar
+                        Solo borrar del historial
                       </button>
                       <button
                         type="button"
