@@ -397,6 +397,15 @@ export function ClosingRecord({ community, history, totals, getFinancials, compa
       : source.grandTotal - source.reserveFundAmount;
   const pending = units?.reduce((sum, unit) => sum + (unit.pendingDebt || 0), 0);
   const credit = units?.reduce((sum, unit) => sum + (unit.favorBalance || 0), 0);
+  const directReserveExpenses = history
+    ? (history.directReserveExpenses || [])
+    : (community.expenses || []).filter(
+        (e) => e.fundSource === 'fondo_reserva' && !e.isFundRecovery && !e.reimburseFund
+      );
+  const directReserveTotal = directReserveExpenses.reduce(
+    (sum, e) => sum + (Number(e.amount) || 0),
+    0
+  );
   const pages = [balances?.slice(0, 6)];
   for (let i = 6; i < (balances?.length || 0); i += 18) pages.push(balances.slice(i, i + 18));
 
@@ -434,6 +443,14 @@ export function ClosingRecord({ community, history, totals, getFinancials, compa
             <tbody>
               {[
                 ['Gastos ordinarios registrados', source.totalExpenses],
+                ...(directReserveTotal > 0
+                  ? [
+                      [
+                        'Gastos informados con cargo al Fondo de Reserva (sin cobro en cuota mensual)',
+                        directReserveTotal
+                      ]
+                    ]
+                  : []),
                 ['Base que corresponde cobrar en el período', base],
                 ['Aporte al fondo de reserva', source.reserveFundAmount],
                 ['Total a distribuir entre las unidades', source.grandTotal]

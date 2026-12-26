@@ -210,6 +210,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [showNewUnitModal, setShowNewUnitModal] = useState(false);
   const [editingUnit, setEditingUnit] = useState(null);
   const [debtEvidenceTask, setDebtEvidenceTask] = useState(null);
+  const [autoSeedPendingFundReq, setAutoSeedPendingFundReq] = useState(false);
   const registeredOwnerEmails = [...new Set([editingUnit?.email, editingUnit?.ownerEmail, ...(editingUnit?.ownerEmailAlternatives || [])]
     .filter(Boolean).flatMap(value => String(value).trim().split(/[,;\s]+/)).map(value => value.toLowerCase())
     .filter(value => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(value)))];
@@ -6373,7 +6374,7 @@ _Administración ARANPRO_`;
 
         {/* TAB 3: GASTOS Y RESPALDOS (LEY N° 21.442) */}
         {activeTab === 'gastos' && currentCommunity && (() => {
-          if (expensesSubTab === 'fondos') return <FundRequestsPanel key={currentCommunity.id} community={currentCommunity} company={companySettings} onUpdateCommunity={updateCommunity} onNewExpense={request=>{
+          if (expensesSubTab === 'fondos') return <FundRequestsPanel key={currentCommunity.id} community={currentCommunity} company={companySettings} onUpdateCommunity={updateCommunity} autoCreateFromPending={autoSeedPendingFundReq} onConsumedAutoCreate={()=>setAutoSeedPendingFundReq(false)} onNewExpense={request=>{
             openNewExpenseModal();
             setNewExpenseForm(prev=>({...prev,isRecurring:false,approvedByCommittee:false,paymentMethod:'efectivo',paymentReference:request.delivery.reference,receiptNotes:'Rendición '+request.folio+' · '+request.detail.purpose}));
           }}/>;
@@ -6734,6 +6735,20 @@ _Administración ARANPRO_`;
                 <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
                   {expensesSubTab === 'gastos' ? (
                     <>
+                      {allExpenses.some(e => e.status !== 'pagado') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAutoSeedPendingFundReq(true);
+                            setExpensesSubTab('fondos');
+                          }}
+                          className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-[#0F3D2E] border border-emerald-300 font-bold text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                          title="Generar una Solicitud de Autorización de Egresos con los gastos pendientes por pagar del mes y agregar partidas al Fondo de Reserva"
+                        >
+                          <FileText className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                          Solicitar Fondos Pendientes ({allExpenses.filter(e => e.status !== 'pagado').length})
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setTransferModalMode('cobro_traspaso')}
@@ -7210,13 +7225,27 @@ _Administración ARANPRO_`;
                                     {/* Tipo / Imputación */}
                                     <td className="px-4 py-3.5 space-y-1 whitespace-nowrap">
                                       <div className="flex flex-col gap-1">
-                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded text-center inline-block ${
-                                          isReserve
-                                            ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                                            : 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                                        }`}>
-                                          {isReserve ? 'Fondo Reserva' : 'Gasto Ordinario'}
-                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateExpense(currentCommunity.id, exp.id, {
+                                              fundSource: isReserve ? 'ordinario' : 'fondo_reserva'
+                                            })
+                                          }
+                                          title={
+                                            isReserve
+                                              ? 'Imputado a Fondo de Reserva (se informa en la rendición sin cobrarse en el gasto común). Clic para pasar a Gasto Ordinario.'
+                                              : 'Imputado a Gasto Ordinario (se prorratea en el gasto común). Clic para pasar a Fondo de Reserva (informar sin cobrar en GC).'
+                                          }
+                                          className={`text-[10px] font-bold px-2 py-0.5 rounded text-center inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                                            isReserve
+                                              ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
+                                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                                          }`}
+                                        >
+                                          <span>{isReserve ? 'Fondo Reserva (Sin cobro GC)' : 'Gasto Ordinario'}</span>
+                                          <span className="opacity-60">⇄</span>
+                                        </button>
                                         {exp.isRecurring && (
                                           <span className="text-[9.5px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium border border-slate-200 text-center" title="Gasto fijo mensual repetible">
                                             Fijo Mensual

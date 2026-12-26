@@ -11,6 +11,17 @@ export const DEFAULT_CONDITIONS =
 export const requestedTotal = (r) =>
   (r?.detail?.items || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
 
+export const requestedByFund = (r) => {
+  const items = r?.detail?.items || [];
+  const reserve = items
+    .filter((i) => i.fundSource === 'fondo_reserva')
+    .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const ordinary = items
+    .filter((i) => i.fundSource !== 'fondo_reserva')
+    .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  return { ordinary, reserve, total: ordinary + reserve };
+};
+
 export const renderedTotal = (r) =>
   (r?.expenses || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
 
@@ -127,6 +138,7 @@ const formatDate = (value) => {
 
 export function FundRequestSheet({ community, company, request: r, report = false }) {
   const requested = requestedTotal(r);
+  const fundSplit = requestedByFund(r);
   const spent = renderedTotal(r);
   const delivered = Number(r.delivery?.amount || 0);
   const detail = r.detail || {};
@@ -269,32 +281,67 @@ export function FundRequestSheet({ community, company, request: r, report = fals
             <tr>
               <th className="py-2 px-2.5 w-11">N.º</th>
               <th className="py-2 px-2.5">Concepto y destino de los fondos</th>
+              <th className="py-2 px-2.5 w-36">Imputación</th>
               {report && <th className="py-2 px-2.5">Fecha · Proveedor · Documento</th>}
               <th className="py-2 px-2.5 text-right whitespace-nowrap">Monto (CLP)</th>
             </tr>
           </thead>
           <tbody>
-            {(report ? r.expenses : detail.items || []).map((row, i) => (
-              <tr
-                key={row.id || i}
-                className={i % 2 === 1 ? 'bg-slate-50/70 border-b border-slate-200' : 'border-b border-slate-200'}
-              >
-                <td className="py-1.5 px-2.5 font-bold text-slate-600">{String(i + 1).padStart(2, '0')}</td>
-                <td className="py-1.5 px-2.5 text-slate-900">{row.concept}</td>
-                {report && (
-                  <td className="py-1.5 px-2.5 text-slate-600">
-                    {formatDate(row.date)} · {row.provider} · {row.documentNumber}
+            {(report ? r.expenses : detail.items || []).map((row, i) => {
+              const isRes = row.fundSource === 'fondo_reserva';
+              return (
+                <tr
+                  key={row.id || i}
+                  className={i % 2 === 1 ? 'bg-slate-50/70 border-b border-slate-200' : 'border-b border-slate-200'}
+                >
+                  <td className="py-1.5 px-2.5 font-bold text-slate-600">{String(i + 1).padStart(2, '0')}</td>
+                  <td className="py-1.5 px-2.5 text-slate-900">{row.concept}</td>
+                  <td className="py-1.5 px-2.5">
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                        isRes
+                          ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                          : 'bg-emerald-50 text-[#0f3d2e] border border-emerald-200'
+                      }`}
+                    >
+                      {isRes ? 'Fondo de Reserva' : 'Gasto Común'}
+                    </span>
                   </td>
-                )}
-                <td className="py-1.5 px-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
-                  {formatCLP(row.amount)}
-                </td>
-              </tr>
-            ))}
+                  {report && (
+                    <td className="py-1.5 px-2.5 text-slate-600">
+                      {formatDate(row.date)} · {row.provider} · {row.documentNumber}
+                    </td>
+                  )}
+                  <td className="py-1.5 px-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
+                    {formatCLP(row.amount)}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
           <tfoot>
+            {!report && fundSplit.reserve > 0 && (
+              <>
+                <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                  <td className="py-1.5 px-2.5" colSpan={3}>
+                    Subtotal con cargo a Gasto Común Ordinario del mes
+                  </td>
+                  <td className="py-1.5 px-2.5 text-right whitespace-nowrap">
+                    {formatCLP(fundSplit.ordinary)}
+                  </td>
+                </tr>
+                <tr className="bg-amber-50 text-amber-950 font-semibold border-b border-amber-200">
+                  <td className="py-1.5 px-2.5" colSpan={3}>
+                    Subtotal con cargo a Fondo de Reserva (No se prorratea en cobro de Gasto Común)
+                  </td>
+                  <td className="py-1.5 px-2.5 text-right whitespace-nowrap">
+                    {formatCLP(fundSplit.reserve)}
+                  </td>
+                </tr>
+              </>
+            )}
             <tr className="bg-[#0f3d2e] text-white font-bold">
-              <td className="py-2 px-2.5" colSpan={report ? 3 : 2}>
+              <td className="py-2 px-2.5" colSpan={report ? 4 : 3}>
                 {report
                   ? `TOTAL RENDIDO CON RESPALDO • ${numberToSpanishPesos(spent)}`
                   : `TOTAL SOLICITADO • ${numberToSpanishPesos(requested)}`}

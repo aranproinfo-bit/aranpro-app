@@ -30,11 +30,8 @@ const matchesPoolExpense = (pool, entry) => {
   const targetId = cleanId(entry?.id);
   return pool.some((e) => (
     cleanId(e.id) === targetId &&
-    e.status === 'pagado' &&
     Number(e.amount) === Number(entry.amount) &&
-    String(e.provider || '') === String(entry.provider || '') &&
-    String(e.date || '') === String(entry.date || '') &&
-    String(e.documentNumber || '') === String(entry.documentNumber || '')
+    String(e.provider || 'Comunidad') === String(entry.provider || 'Comunidad')
   ));
 };
 
@@ -52,7 +49,20 @@ function buildRequestDetail(data, actor) {
     if (!concept || !Number.isFinite(amount) || amount <= 0) {
       throw new Error('Cada partida requiere un concepto y un monto positivo en pesos.');
     }
-    return { concept, amount };
+    const fundSource = item?.fundSource === 'fondo_reserva' ? 'fondo_reserva' : 'ordinario';
+    const sourceExpenseId = item?.sourceExpenseId ? String(item.sourceExpenseId) : '';
+    const category = item?.category ? String(item.category) : '';
+    const provider = item?.provider ? String(item.provider) : '';
+    const documentNumber = item?.documentNumber ? String(item.documentNumber) : '';
+    return {
+      concept,
+      amount,
+      fundSource,
+      ...(sourceExpenseId ? { sourceExpenseId } : {}),
+      ...(category ? { category } : {}),
+      ...(provider ? { provider } : {}),
+      ...(documentNumber ? { documentNumber } : {}),
+    };
   });
 
   const rawProposedAmount = String(data.proposedAmount ?? '').trim();
@@ -246,37 +256,32 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
   } else if (action === 'link' && current.stage === 'por rendir') {
     const linkedId = cleanId(data.expenseId);
     const eligible = pool.find((e) => cleanId(e.id) === linkedId);
-    if (
-      !eligible ||
-      eligible.status !== 'pagado' ||
-      !String(eligible.receiptUrl || '').trim() ||
-      !String(eligible.documentNumber || '').trim() ||
-      !String(eligible.provider || '').trim() ||
-      Number(eligible.amount || 0) <= 0
-    ) {
-      throw new Error('Selecciona un gasto pagado con proveedor, número y respaldo.');
+    if (!eligible || Number(eligible.amount || 0) <= 0) {
+      throw new Error('Selecciona un gasto válido de la nómina o del histórico.');
     }
     if (!(current.detail.items || []).some((i) => i.concept === data.concept)) {
       throw new Error('Selecciona una partida solicitada.');
     }
     const alreadyUsed = rows.some((r) => (r.expenses || []).some((e) => cleanId(e.id) === linkedId));
     if (alreadyUsed) {
-      throw new Error('Este comprobante o referencia ya está registrado. Actualiza el listado.');
+      throw new Error('Este comprobante o gasto ya está vinculado a una solicitud. Actualiza el listado.');
     }
     const spent = (current.expenses || []).reduce((s, e) => s + Number(e.amount || 0), 0);
     if (spent + Number(eligible.amount) > Number(current.delivery?.amount || 0)) {
-      throw new Error('El gasto supera el saldo por rendir.');
+      throw new Error('El gasto supera el saldo entregado disponible en esta solicitud.');
     }
     const entry = {
       ...info,
       id: linkedId,
       concept: data.concept,
       amount: Number(eligible.amount),
+      fundSource: eligible.fundSource === 'fondo_reserva' ? 'fondo_reserva' : 'ordinario',
+      periodOrigin: eligible.period || 'activo',
       description: eligible.description || '',
-      documentNumber: eligible.documentNumber,
-      date: eligible.date,
-      provider: eligible.provider,
-      receipt: { url: eligible.receiptUrl, name: eligible.fileName || 'Respaldo' },
+      documentNumber: eligible.documentNumber || 'S/N',
+      date: eligible.date || current.detail.date,
+      provider: eligible.provider || 'Comunidad',
+      receipt: { url: eligible.receiptUrl || '', name: eligible.fileName || 'Respaldo' },
       matches: true,
     };
     updated = {

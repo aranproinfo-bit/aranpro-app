@@ -43,17 +43,33 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
     community.reportClosedAt ||
     new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago' }).format(new Date());
   const expenses = community.expenses || [];
-  const groups = new Map();
+  const ordinaryGroups = new Map();
+  const reserveDirectItems = [];
 
   for (const expense of expenses) {
+    const isDirectReserve =
+      expense.fundSource === 'fondo_reserva' &&
+      !expense.isFundRecovery &&
+      !expense.reimburseFund;
+    if (isDirectReserve) {
+      reserveDirectItems.push(expense);
+      continue;
+    }
     const category = expense.isFundRecovery
       ? 'Reposición Fondo de Reserva (Trabajos Mayores)'
-      : expense.fundSource === 'fondo_reserva'
-      ? 'Fondo de reserva'
       : expense.category?.trim() || 'Gastos operacionales generales';
-    if (!groups.has(category)) groups.set(category, []);
-    groups.get(category).push(expense);
+    if (!ordinaryGroups.has(category)) ordinaryGroups.set(category, []);
+    ordinaryGroups.get(category).push(expense);
   }
+
+  const groups = new Map(ordinaryGroups);
+  if (reserveDirectItems.length > 0) {
+    groups.set(
+      'Fondo de Reserva (Informados a la comunidad · Sin cobro en Gasto Común)',
+      reserveDirectItems
+    );
+  }
+  const reserveDirectTotal = total(reserveDirectItems, (e) => e.amount);
 
   const charges = periodCharges(community);
   const chargesByExpense = new Map(charges.map((charge) => [charge.expense, charge]));
@@ -212,7 +228,10 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
                       </td>
                       <td>
                         {!charge ? (
-                          'Con cargo al fondo'
+                          <>
+                            <b>Fondo de Reserva</b>
+                            <small>No se cobra en GC</small>
+                          </>
                         ) : charge.count > 1 ? (
                           <>
                             {'Cuota 1 de ' + charge.count}
@@ -265,12 +284,22 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
 
         <div className="bank">
           <h2>¿Qué se distribuye entre las unidades?</h2>
+          {reserveDirectTotal > 0 && (
+            <>
+              <Line label="Total egresos informados del período" value={spent} />
+              <div className="line">
+                <span>Asumidos por Fondo de Reserva (no se cobran)</span>
+                <span>- {money(reserveDirectTotal)}</span>
+              </div>
+            </>
+          )}
           <Line label="Cobros ordinarios del mes" value={base} />
           <Line label={'Aporte al fondo de reserva · ' + reserveRate + ' %'} value={contribution} />
           <Line strong label="Total a prorratear" value={base + contribution} />
           <p>
-            Se incluye la cuota que corresponde al mes. Los gastos financiados con el fondo de reserva
-            se detallan por separado.
+            {reserveDirectTotal > 0
+              ? `Los egresos financiados con el Fondo de Reserva (${money(reserveDirectTotal)}) se informan para total transparencia comunitaria y NO se cobran en la cuota mensual de gasto común.`
+              : 'Se incluye la cuota que corresponde al mes. Los gastos financiados con el fondo de reserva se detallan por separado.'}
           </p>
         </div>
       </section>
