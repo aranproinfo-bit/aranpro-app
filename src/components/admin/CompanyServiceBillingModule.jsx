@@ -164,7 +164,7 @@ export function AranproServiceBillSheet({ bill, community, company }) {
 
       <div className="space-y-4">
         {/* ENCABEZADO CORPORATIVO ARANPRO + RECUADRO FOLIO CORRELATIVO */}
-        <header className="flex items-start justify-between gap-4 pb-3.5 border-b-2 border-[#0F3D2E]">
+        <div className="service-bill-header flex items-start justify-between gap-4 pb-3.5 border-b-2 border-[#0F3D2E]">
           <div className="space-y-1.5">
             <img
               src="/brand/ARANPRO_logo_horizontal_transparente_trimmed.png"
@@ -228,7 +228,7 @@ export function AranproServiceBillSheet({ bill, community, company }) {
               </span>
             </div>
           </div>
-        </header>
+        </div>
 
         {/* FICHA DEL RECEPTOR (COMUNIDAD FACTURADA) Y PERÍODO */}
         <section className="rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 text-xs grid grid-cols-12 gap-y-2 gap-x-4">
@@ -428,7 +428,7 @@ export function AranproServiceBillSheet({ bill, community, company }) {
       </div>
 
       {/* PIE DE PÁGINA CON SELLO OFICIAL ARANPRO Y FIRMA PROPORCIONAL */}
-      <footer className="pt-3 border-t-2 border-slate-200 space-y-2.5">
+      <div className="service-bill-footer pt-3 border-t-2 border-slate-200 space-y-2.5">
         <div className="flex items-end justify-between gap-6">
           <div className="flex items-center gap-3">
             <img
@@ -474,7 +474,7 @@ export function AranproServiceBillSheet({ bill, community, company }) {
           </strong>
           <span>{company?.phone || '+56 9 5811 8504'}</span>
         </div>
-      </footer>
+      </div>
     </article>
   );
 }
@@ -1910,7 +1910,7 @@ export function CompanyServiceBillingModule({
                         pageSize: 'letter portrait',
                         margin: '7mm 9mm',
                         extraStyles:
-                          '.service-bill-sheet{min-height:256mm!important;max-height:262mm;box-sizing:border-box}',
+                          '#aranpro-service-bill-printable{border:none!important;border-radius:0!important;box-shadow:none!important;max-width:100%!important;width:100%!important;margin:0!important;padding:0!important}.service-bill-sheet{min-height:256mm!important;box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}',
                       }
                     )
                   }
