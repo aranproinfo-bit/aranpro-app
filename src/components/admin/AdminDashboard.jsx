@@ -297,6 +297,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [splitMode, setSplitMode] = useState('equal'); // 'equal' | 'prorated'
   const [billingMonth, setBillingMonth] = useState(12);
   const [billingYear, setBillingYear] = useState(2026);
+  const [reservePctDraft, setReservePctDraft] = useState(null); // { commId, pct } ajuste rápido de fondo de reserva (solo este mes)
   const [editCommForm, setEditCommForm] = useState(null);
   const [activeUnitBill, setActiveUnitBill] = useState(null);
   const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
@@ -832,6 +833,47 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     ...currentCommunity.closingSignoffs,[signoffPeriod]:typeof next==='function'?next(committeeClosingSignoff):next
   }});
   const metrics = currentCommunity ? calculateCommunityTotals(currentCommunity) : null;
+
+  // Simulador en tiempo real del % de Fondo de Reserva (aplica solo al mes que se emite)
+  const savedReservePct = currentCommunity?.reserveFundPercentage ?? 5;
+  const draftReservePct = reservePctDraft && currentCommunity && reservePctDraft.commId === currentCommunity.id
+    ? reservePctDraft.pct
+    : null;
+  const effectiveReservePct = draftReservePct ?? savedReservePct;
+  const reserveSim = (() => {
+    if (!metrics || !currentCommunity) return null;
+    const billingBase = metrics.grandTotal - metrics.reserveFundAmount;
+    const pct = Math.max(0, Math.min(100, Number(effectiveReservePct) || 0));
+    const reserveAmount = Math.round(billingBase * (pct / 100));
+    const grand = billingBase + reserveAmount;
+    const units = currentCommunity.units || [];
+    const n = units.length;
+    const chargeFor = (u, total) => {
+      if (splitMode === 'equal' && n > 0) return Math.round(total / n);
+      if (u.sharePercentage && u.sharePercentage > 0) return Math.round(total * (u.sharePercentage / 100));
+      return n > 0 ? Math.round(total / n) : 0;
+    };
+    const rows = units.map(u => {
+      const before = chargeFor(u, metrics.grandTotal);
+      const after = chargeFor(u, grand);
+      return { id: u.id, number: u.number, owner: u.owner, before, after, diff: after - before };
+    });
+    const amounts = rows.map(r => r.after);
+    return {
+      pct,
+      billingBase,
+      reserveAmount,
+      grand,
+      baseReserve: metrics.reserveFundAmount,
+      baseGrand: metrics.grandTotal,
+      rows,
+      avg: n > 0 ? Math.round(grand / n) : 0,
+      baseAvg: n > 0 ? Math.round(metrics.grandTotal / n) : 0,
+      min: amounts.length ? Math.min(...amounts) : 0,
+      max: amounts.length ? Math.max(...amounts) : 0,
+      changed: Math.abs(pct - savedReservePct) > 0.0001
+    };
+  })();
   const paidExpenses = (currentCommunity?.expenses || []).reduce((sum,e)=>sum+paidToSupplier(e),0);
 
   // Auditoría Pre-Cierre Inteligente & Reloj Calendario (Countdown)
@@ -11051,8 +11093,8 @@ _Administración ARANPRO_`;
                     <span className="font-bold text-slate-900">{formatCLP(metrics.totalExpenses)}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-200/60">
-                    <span className="text-slate-600 font-medium">Fondo de Reserva ({metrics.reserveFundPercentage}%):</span>
-                    <span className="font-bold text-slate-900">{formatCLP(metrics.reserveFundAmount)}</span>
+                    <span className="text-slate-600 font-medium">Fondo de Reserva ({reserveSim ? reserveSim.pct : metrics.reserveFundPercentage}%):</span>
+                    <span className="font-bold text-slate-900">{formatCLP(reserveSim ? reserveSim.reserveAmount : metrics.reserveFundAmount)}</span>
                   </div>
                   {metrics.reserveFundExpenses > 0 && (
                     <div className="flex justify-between py-1 border-b border-slate-200/60 text-amber-800">
@@ -11062,16 +11104,181 @@ _Administración ARANPRO_`;
                   )}
                   <div className="flex justify-between py-1 text-sm font-black text-[#0F3D2E]">
                     <span>Total a Cobrar a la Comunidad:</span>
-                    <span>{formatCLP(metrics.grandTotal)}</span>
+                    <span>{formatCLP(reserveSim ? reserveSim.grand : metrics.grandTotal)}</span>
                   </div>
                   <div className="flex justify-between py-1 text-slate-600 pt-2 border-t border-slate-200/60">
                     <span>Cuota base por casa ({metrics.unitsCount} unidades • {splitMode === 'equal' ? 'Partes iguales' : 'Según % alícuota'}):</span>
                     <span className="font-black text-[#0F3D2E] text-sm">
-                      {formatCLP(metrics.unitsCount > 0 ? Math.round(metrics.grandTotal / metrics.unitsCount) : 0)}
+                      {formatCLP(reserveSim ? reserveSim.avg : (metrics.unitsCount > 0 ? Math.round(metrics.grandTotal / metrics.unitsCount) : 0))}
                     </span>
                   </div>
                 </div>
               </div>
+
+              {/* AJUSTE RÁPIDO DEL FONDO DE RESERVA SOLO PARA ESTE MES, CON VISOR EN TIEMPO REAL */}
+              {reserveSim && (
+                <div className="rounded-2xl border-2 border-[#D4B895] bg-gradient-to-br from-[#FDFBF7] to-[#F5F4EF] p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-[#0F3D2E] bg-[#D4B895]/40 px-2.5 py-0.5 rounded-full">
+                        Ajuste rápido • Solo este mes
+                      </span>
+                      <h4 className="text-base font-black text-slate-900 mt-1.5">
+                        Fondo de Reserva del mes: {reserveSim.pct}%
+                        <span className="text-xs font-semibold text-slate-500 ml-2">
+                          (programado automáticamente: {savedReservePct}%)
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-slate-600 mt-0.5 max-w-xl">
+                        Si el mes lo amerita, sube o baja el aporte al Fondo de Reserva y mira en vivo cómo cambia el total del gasto y la cuota de cada vivienda. Al cerrar el período el porcentaje vuelve automáticamente a {savedReservePct}%.
+                      </p>
+                    </div>
+                    {reserveSim.changed && (
+                      <button
+                        type="button"
+                        onClick={() => setReservePctDraft(null)}
+                        className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                      >
+                        ↺ Volver al {savedReservePct}% programado
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Controles: botones rápidos + deslizador + valor exacto */}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[5, 7.5, 10, 12.5, 15].map(p => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setReservePctDraft({ commId: currentCommunity.id, pct: p })}
+                          className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                            Math.abs(reserveSim.pct - p) < 0.0001
+                              ? 'bg-[#0F3D2E] text-[#D4B895] border-[#0F3D2E] shadow-xs'
+                              : 'bg-white text-[#0F3D2E] border-slate-300 hover:border-[#0F3D2E]'
+                          }`}
+                        >
+                          {p}%
+                        </button>
+                      ))}
+                      <div className="flex items-center gap-1.5 ml-auto">
+                        <label className="text-[11px] font-bold text-slate-600">Valor exacto</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="50"
+                          step="0.1"
+                          value={reserveSim.pct}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            setReservePctDraft({
+                              commId: currentCommunity.id,
+                              pct: Number.isFinite(v) ? Math.max(0, Math.min(50, v)) : 0
+                            });
+                          }}
+                          className="w-20 px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-black text-right bg-white"
+                        />
+                        <span className="text-xs font-bold text-slate-600">%</span>
+                      </div>
+                    </div>
+
+                    <input
+                      type="range"
+                      min="0"
+                      max="20"
+                      step="0.5"
+                      value={Math.min(20, reserveSim.pct)}
+                      onChange={(e) => setReservePctDraft({ commId: currentCommunity.id, pct: parseFloat(e.target.value) })}
+                      className="w-full accent-[#0F3D2E] cursor-pointer"
+                      aria-label="Porcentaje de fondo de reserva"
+                    />
+                    <div className="flex justify-between text-[10px] font-bold text-slate-400 -mt-1.5">
+                      <span>0%</span><span>5%</span><span>10%</span><span>15%</span><span>20%</span>
+                    </div>
+                  </div>
+
+                  {/* Visor en tiempo real */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                    <div className="rounded-xl bg-white border border-slate-200 p-3">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Gastos ordinarios del mes</span>
+                      <strong className="text-base font-black text-slate-900">{formatCLP(reserveSim.billingBase)}</strong>
+                    </div>
+                    <div className="rounded-xl bg-white border border-amber-300 p-3">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 block">Aporte Fondo de Reserva</span>
+                      <strong className="text-base font-black text-amber-900">{formatCLP(reserveSim.reserveAmount)}</strong>
+                      {reserveSim.changed && (
+                        <span className={`block text-[11px] font-bold ${reserveSim.reserveAmount - reserveSim.baseReserve >= 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          {reserveSim.reserveAmount - reserveSim.baseReserve >= 0 ? '+' : '−'}{formatCLP(Math.abs(reserveSim.reserveAmount - reserveSim.baseReserve))} vs {savedReservePct}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="rounded-xl bg-[#0F3D2E] text-white p-3">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4B895] block">Total gasto del mes a cobrar</span>
+                      <strong className="text-base font-black">{formatCLP(reserveSim.grand)}</strong>
+                      {reserveSim.changed && (
+                        <span className="block text-[11px] font-bold text-[#D4B895]">
+                          {reserveSim.grand - reserveSim.baseGrand >= 0 ? '+' : '−'}{formatCLP(Math.abs(reserveSim.grand - reserveSim.baseGrand))} vs {savedReservePct}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block">
+                        Cuota {splitMode === 'equal' ? 'por casa' : 'promedio por casa'}
+                      </span>
+                      <strong className="text-base font-black text-emerald-950">{formatCLP(reserveSim.avg)}</strong>
+                      {reserveSim.changed && (
+                        <span className={`block text-[11px] font-bold ${reserveSim.avg - reserveSim.baseAvg >= 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          antes {formatCLP(reserveSim.baseAvg)} ({reserveSim.avg - reserveSim.baseAvg >= 0 ? '+' : '−'}{formatCLP(Math.abs(reserveSim.avg - reserveSim.baseAvg))})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {splitMode === 'prorated' && reserveSim.rows.length > 0 && (
+                    <p className="text-[11px] text-slate-600">
+                      Con reparto por alícuota las cuotas van desde <b>{formatCLP(reserveSim.min)}</b> hasta <b>{formatCLP(reserveSim.max)}</b>.
+                    </p>
+                  )}
+
+                  <details className="rounded-xl border border-slate-200 bg-white">
+                    <summary className="cursor-pointer px-3 py-2 text-xs font-black text-[#0F3D2E]">
+                      Ver cuota de cada vivienda con {reserveSim.pct}% ({reserveSim.rows.length} unidades)
+                    </summary>
+                    <div className="max-h-64 overflow-y-auto border-t border-slate-100">
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
+                          <tr>
+                            <th className="px-3 py-1.5 text-left">Unidad</th>
+                            <th className="px-3 py-1.5 text-left">Titular</th>
+                            <th className="px-3 py-1.5 text-right">Con {savedReservePct}%</th>
+                            <th className="px-3 py-1.5 text-right">Con {reserveSim.pct}%</th>
+                            <th className="px-3 py-1.5 text-right">Diferencia</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {reserveSim.rows.map(row => (
+                            <tr key={row.id}>
+                              <td className="px-3 py-1.5 font-bold text-slate-800">{row.number}</td>
+                              <td className="px-3 py-1.5 text-slate-600 truncate max-w-[180px]">{row.owner}</td>
+                              <td className="px-3 py-1.5 text-right font-mono text-slate-500">{formatCLP(row.before)}</td>
+                              <td className="px-3 py-1.5 text-right font-mono font-black text-[#0F3D2E]">{formatCLP(row.after)}</td>
+                              <td className={`px-3 py-1.5 text-right font-mono font-bold ${row.diff > 0 ? 'text-rose-700' : row.diff < 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                {row.diff === 0 ? '—' : (row.diff > 0 ? '+' : '−') + formatCLP(Math.abs(row.diff))}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
+
+                  {currentCommunity.reserveFundOverride && (
+                    <p className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                      Este mes ya fue emitido con {currentCommunity.reserveFundOverride.pct}% (base {currentCommunity.reserveFundOverride.base}%). Se restituye al {currentCommunity.reserveFundOverride.base}% al cerrar el período.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -11122,13 +11329,19 @@ _Administración ARANPRO_`;
                   type="button"
                   onClick={() => {
                     const input = document.getElementById('dueDateInput');
+                  const anyPaymentsRegistered = (currentCommunity.units || []).some(u => (parseFloat(u.paidAmount) || 0) > 0);
                     issueMonthlyBilling(currentCommunity.id, {
                       dueDate: input ? input.value : null,
                       splitMode,
                       month: billingMonth,
-                      year: billingYear
+                      year: billingYear,
+                      reserveFundPercentage: effectiveReservePct,
+                      preservePayments: anyPaymentsRegistered
                     });
-                    alert('¡Cobro del mes emitido con éxito! Se calculó la cuota para cada unidad y el portal de vecinos ya está actualizado.');
+                    setReservePctDraft(null);
+                    alert(anyPaymentsRegistered
+                      ? `Cobro del mes recalculado con Fondo de Reserva ${effectiveReservePct}%. Se conservaron los pagos ya registrados de cada vivienda y no se reenviaron avisos a los vecinos.`
+                      : `¡Cobro del mes emitido con éxito! Fondo de Reserva del mes: ${effectiveReservePct}%. Se calculó la cuota para cada unidad y el portal de vecinos ya está actualizado.`);
                   }}
                   className="w-full py-3.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-sm rounded-xl shadow-md transition-colors flex items-center justify-center cursor-pointer"
                 >

@@ -1552,12 +1552,25 @@ export const CommunityProvider = ({ children }) => {
     const nextReservePct = typeof options === 'object' && options.reserveFundPercentage !== undefined
       ? parseFloat(options.reserveFundPercentage)
       : null;
+    const preservePayments = typeof options === 'object' && options.preservePayments === true;
 
     setCommunities(prev => prev.map(c => {
       if (c.id !== communityId) return c;
+      const savedPct = c.reserveFundPercentage ?? 5;
+      const hasNewPct = nextReservePct !== null && !isNaN(nextReservePct);
+      const targetPct = hasNewPct ? Math.max(0, Math.min(100, nextReservePct)) : savedPct;
+      const periodMonth = nextMonth || c.activePeriod?.month;
+      const periodYear = nextYear || c.activePeriod?.year;
+      const periodKey = `${periodYear}-${String(periodMonth).padStart(2, '0')}`;
+      // El ajuste rapido rige solo para este mes: se recuerda el % base para restituirlo al cerrar el período
+      const baselinePct = c.reserveFundOverride?.base ?? savedPct;
+      const reserveFundOverride = targetPct !== baselinePct
+        ? { period: periodKey, base: baselinePct, pct: targetPct }
+        : undefined;
       const updatedComm = {
         ...c,
-        reserveFundPercentage: nextReservePct !== null && !isNaN(nextReservePct) ? nextReservePct : c.reserveFundPercentage
+        reserveFundPercentage: targetPct,
+        reserveFundOverride
       };
       const { grandTotal, unitsCount } = calculateCommunityTotals(updatedComm);
       
@@ -1570,6 +1583,10 @@ export const CommunityProvider = ({ children }) => {
           charge = Math.round(grandTotal * (u.sharePercentage / 100));
         } else if (unitsCount > 0) {
           charge = Math.round(grandTotal / unitsCount);
+        }
+        if (preservePayments) {
+          const recalculated = { ...u, currentCharge: charge };
+          return { ...recalculated, paid: getUnitFinancials(recalculated).isFullyPaid };
         }
         return {
           ...u,
@@ -1592,10 +1609,12 @@ export const CommunityProvider = ({ children }) => {
         }
       };
 
-      void notificationService.notifyMonthlyBillingIssued({
-        community: issuedCommunity,
-        getUnitFinancials
-      });
+      if (!preservePayments) {
+        void notificationService.notifyMonthlyBillingIssued({
+          community: issuedCommunity,
+          getUnitFinancials
+        });
+      }
 
       return issuedCommunity;
     }));
@@ -1698,8 +1717,13 @@ export const CommunityProvider = ({ children }) => {
       // Para el nuevo mes abierto, comenzar con nómina de gastos limpia
       const nextExpenses = [];
 
+      // El % de fondo de reserva ajustado para un solo mes vuelve a su valor base al cerrar el período
+      const restoredReservePct = c.reserveFundOverride?.base ?? c.reserveFundPercentage;
+
       return {
         ...c,
+        reserveFundPercentage: restoredReservePct,
+        reserveFundOverride: undefined,
         initialBankBalance: totals.realBankBalance,
         accumulatedReserveFund: totals.accumulatedReserveFund,
         periodHistory: [archiveEntry, ...(c.periodHistory || [])],
