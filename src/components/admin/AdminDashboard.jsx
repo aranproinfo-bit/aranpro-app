@@ -15672,15 +15672,18 @@ _Administración ARANPRO_`;
       })()}
 
       {/* MODAL CONFIGURAR UNIDAD (DUEÑO VS PAGADOR / MÚLTIPLES USUARIOS + DEUDA HISTÓRICA REPACTADA) */}
-      {debtEvidenceTask && <UnitDebtEvidenceDialog community={currentCommunity} task={debtEvidenceTask} onClose={()=>setDebtEvidenceTask(null)}
+      {debtEvidenceTask && <UnitDebtEvidenceDialog community={currentCommunity} company={companySettings} task={debtEvidenceTask} onClose={()=>setDebtEvidenceTask(null)}
         onSaved={saved=>{
-          if(debtEvidenceTask.pendingUnitChanges){
+          if(saved?.unitUpdates && Object.keys(saved.unitUpdates).length > 0){
+            updateUnit(debtEvidenceTask.communityId,debtEvidenceTask.unit.id,saved.unitUpdates);
+          } else if(debtEvidenceTask.pendingUnitChanges && saved?.unit){
             const fields=[...Object.keys(debtEvidenceTask.pendingUnitChanges),'debtAdjustmentRevision'];
             updateUnit(debtEvidenceTask.communityId,debtEvidenceTask.unit.id,Object.fromEntries(fields.map(field=>[field,saved.unit[field]])));
-            setEditingUnit(null);
           }
-          setDebtEvidenceTask(null);
-          alert('Respaldo guardado en el expediente de la unidad.');
+          if(!saved?.keepOpen){
+            if(debtEvidenceTask.pendingUnitChanges) setEditingUnit(null);
+            setDebtEvidenceTask(null);
+          }
         }}/>}
       {editingUnit && currentCommunity && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75 backdrop-blur-xs">

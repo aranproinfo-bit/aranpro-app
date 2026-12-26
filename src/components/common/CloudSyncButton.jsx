@@ -9,7 +9,7 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
   const {
     cloudSyncStatus = 'online',
     cloudRevision = 0,
-    triggerImmediateCloudSync, syncCounts, cacheWarning, syncIssue, reviewCloudVersion, downloadLocal, downloadRecovery, hasRecovery, initializeEmptyCloud
+    triggerImmediateCloudSync, syncCounts, cacheWarning, syncIssue, reviewCloudVersion, keepLocalAndSyncCloud, downloadLocal, downloadRecovery, hasRecovery, initializeEmptyCloud
   } = useCommunity();
 
   const stateDialog = useRef(null);
@@ -145,7 +145,8 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
         {syncIssue && <><p>Cambios en este equipo y en Supabase requieren revisión. Se pausó la sincronización para proteger ambas copias.</p>
           <table className="w-full my-3 text-left text-sm"><caption>Registros de pago por comunidad</caption><thead><tr><th>Comunidad</th><th>Este equipo</th><th>Supabase</th></tr></thead><tbody>{syncIssue.communities.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.here??'Ausente'}</td><td>{c.there??'Ausente'}</td></tr>)}</tbody></table>
           {syncIssue.payments.length>0 && <p className="text-sm">Pagos que conviene cotejar por folio: {syncIssue.payments.map(p=>p.folio).join(', ')}</p>}
-          <button className="block my-3 underline" onClick={()=>{if(window.confirm('Se descargará una copia local y se abrirán los registros de Supabase en este navegador. ¿Continuar?'))void reviewCloudVersion();}}>Guardar copia local y abrir Supabase</button></>}
+          {keepLocalAndSyncCloud && <button className="block w-full my-3 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold px-4 py-2.5 text-sm cursor-pointer" onClick={()=>void run(keepLocalAndSyncCloud)}>Conservar el avance actual de este equipo y sincronizar a Supabase</button>}
+          <button className="block my-3 underline text-xs text-slate-600 cursor-pointer" onClick={()=>{if(window.confirm('Se descargará una copia local y se abrirán los registros de Supabase en este navegador. ¿Continuar?'))void reviewCloudVersion();}}>Guardar copia local y reemplazar por versión anterior de Supabase</button></>}
         {cloudSyncStatus==='offline' && <p>Comprueba la conexión e ingresa con tu cuenta de administración para reintentar.</p>}
         {cloudSyncStatus==='empty' && <button className="underline" onClick={()=>{if(window.confirm('¿Crear el primer espacio en Supabase con las comunidades y pagos de este equipo?'))initializeEmptyCloud();}}>Crear espacio con los datos de este equipo</button>}
         <button className="block my-2 underline" onClick={downloadLocal}>Descargar copia de este equipo</button>

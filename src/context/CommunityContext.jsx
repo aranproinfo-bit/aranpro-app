@@ -17,7 +17,7 @@ import {
   INITIAL_COMMITTEE_TASKS
 } from '../data/governanceAndMaintenanceData';
 import { cleanRut } from '../utils/formatters';
-import { onlineSyncService, setStoredLiveRevision } from '../services/onlineSyncService';
+import { mergeServerResidentUpdates, onlineSyncService, setStoredLiveRevision } from '../services/onlineSyncService';
 import { notificationService } from '../services/notificationService';
 
 import { cachedWorkspace, hasWorkspace, localPaymentDifferences, reconcileWorkspaces, recoveryCopy, sameWorkspace } from '../utils/workspaceSync.js';
@@ -411,6 +411,42 @@ export const CommunityProvider = ({ children }) => {
     downloadWorkspace(latestStateRef.current,'ARANPRO_Copia_local_antes_de_abrir_nube');
     s.issue=null;s.base=null;s.acceptCloud=true;setSyncIssue(null);
     await triggerImmediateCloudSync();
+  };
+  const keepLocalAndSyncCloud=async()=>{
+    const s=sessionRef.current;
+    if(!s || s.busy)return;
+    s.busy=true;
+    try {
+      setCloudSyncStatus('syncing');
+      const remoteRes=await onlineSyncService.pullWorkspace(0);
+      let toPush=latestStateRef.current;
+      let rev=0;
+      if(remoteRes?.ok && !remoteRes.empty && hasWorkspace(remoteRes.snapshot)){
+        rev=remoteRes.revision||0;
+        toPush=mergeServerResidentUpdates(latestStateRef.current,remoteRes.snapshot);
+        toPush={...toPush,companySettings:upgradeRnacCompanySettings(toPush.companySettings)};
+      }
+      const pushRes=await onlineSyncService.pushWorkspace(rev,toPush,true);
+      if(pushRes?.ok && pushRes.revision){
+        s.issue=null;
+        s.base=toPush;
+        s.rev=pushRes.revision;
+        latestStateRef.current=toPush;
+        cacheSnapshot(toPush,pushRes.revision,false);
+        setCommunities(toPush.communities);
+        setCompanySettings(toPush.companySettings);
+        setCertificates(toPush.certificates);
+        setSyncIssue(null);
+        setCloudRevision(pushRes.revision);
+        setCloudSyncStatus('online');
+      } else {
+        setCloudSyncStatus('review');
+      }
+    } catch {
+      setCloudSyncStatus('review');
+    } finally {
+      s.busy=false;
+    }
   };
   const syncCounts=()=> {
     const confirmed=sessionRef.current?.base;
@@ -2806,7 +2842,7 @@ export const CommunityProvider = ({ children }) => {
       markAllNotificationsRead,
       cloudSyncStatus,
       cloudRevision,
-      triggerImmediateCloudSync, syncCounts, cacheWarning, syncIssue, reviewCloudVersion, downloadLocal, downloadRecovery, hasRecovery, initializeEmptyCloud,
+      triggerImmediateCloudSync, syncCounts, cacheWarning, syncIssue, reviewCloudVersion, keepLocalAndSyncCloud, downloadLocal, downloadRecovery, hasRecovery, initializeEmptyCloud,
       restoreCloudSnapshot: ({communities, companySettings, certificates}) => {
 
         setCommunities(communities);
