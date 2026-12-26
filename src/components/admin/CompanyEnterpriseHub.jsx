@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useCommunity } from '../../context/CommunityContext';
 import { CompanySettingsAndBackupModule } from './CompanySettingsAndBackupModule';
+import { CompanyServiceBillingModule } from './CompanyServiceBillingModule';
 import { LegalLibraryModule } from './LegalLibraryModule';
 import { OfficePayrollAndStaffModule } from './OfficePayrollAndStaffModule';
 import { AranproLogo, AranproOfficialSeal, AranproPdfStyleSelector, useAranproPdfStyle } from '../common/MauranLogo';
@@ -151,6 +152,7 @@ export const CompanyEnterpriseHub = ({
   // Navegación modular limpia sin duplicados:
   // 'comunidades' | 'postulaciones' | 'rrhh_oficina' | 'firma' | 'empresa' | 'alianzas' | 'respaldos'
   const [activeHubTab, setActiveHubTab] = useState('comunidades');
+  const [billingTargetCommId, setBillingTargetCommId] = useState('');
   const [collapsedHubTabs, setCollapsedHubTabs] = useState({});
   useEffect(() => { setCollapsedHubTabs((prev) => (prev[activeHubTab] ? { ...prev, [activeHubTab]: false } : prev)); }, [activeHubTab]);
   const [empresaSubSection, setEmpresaSubSection] = useState('empresa'); // 'empresa' | 'acreditacion'
@@ -403,43 +405,50 @@ export const CompanyEnterpriseHub = ({
       badge: `${totalCommunities}`
     },
     {
+      id: 'boletas_servicios',
+      label: '2. Boletas de Servicios',
+      shortLabel: 'Boletas Servicios',
+      icon: DollarSign,
+      badge: `${(companySettings?.serviceInvoices || []).length || 'Cobros'}`
+    },
+    {
       id: 'empresa',
-      label: '2. Datos Empresa, Firma & MINVU',
+      label: '3. Datos Empresa, Firma & MINVU',
       shortLabel: 'Datos Empresa',
       icon: ShieldCheck,
       badge: 'MINVU'
     },
     {
       id: 'postulaciones',
-      label: '3. Postulaciones & CRM',
+      label: '4. Postulaciones & CRM',
       shortLabel: 'Postulaciones',
       icon: Target,
       badge: 'Licitaciones'
     },
     {
       id: 'rrhh_oficina',
-      label: '4. Mi Oficina (RR.HH.)',
+      label: '5. Mi Oficina (RR.HH.)',
       shortLabel: 'Mi Oficina',
       icon: Users,
       badge: `${officeWorkers.length}`
     },
     {
       id: 'alianzas',
-      label: '5. Convenios & Proveedores',
+      label: '6. Convenios & Proveedores',
       shortLabel: 'Proveedores',
       icon: Handshake,
       badge: `${trustedProviders.length}`
     },
     {
       id: 'biblioteca_legal',
-      label: '6. Biblioteca Legal',
+      label: '7. Biblioteca Legal',
       shortLabel: 'Biblioteca Legal',
       icon: Scale,
       badge: 'Leyes'
     },
     {
       id: 'respaldos',
-      label: '7. Respaldos & Seguridad',
+      label: '8. Respaldos & Seguridad',
       shortLabel: 'Respaldos',
       icon: Database,
       badge: 'Backup'
@@ -1181,14 +1190,27 @@ export const CompanyEnterpriseHub = ({
                               </button>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => onSelectCommunityToManage(c.id, 'traspaso')}
-                            className="w-full py-1.5 px-3 rounded-xl border border-[#D4B895]/60 bg-[#D4B895]/15 hover:bg-[#D4B895]/30 text-[#0F3D2E] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                          >
-                            <Briefcase className="w-3.5 h-3.5 text-[#0F3D2E]" />
-                            <span>Rendición & Traspaso (Ley 21.442)</span>
-                          </button>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBillingTargetCommId(c.id);
+                                setActiveHubTab('boletas_servicios');
+                              }}
+                              className="w-full py-1.5 px-2.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[#0F3D2E] text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
+                            >
+                              <DollarSign className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                              <span className="truncate">Emitir Boleta</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onSelectCommunityToManage(c.id, 'traspaso')}
+                              className="w-full py-1.5 px-2.5 rounded-xl border border-[#D4B895]/60 bg-[#D4B895]/15 hover:bg-[#D4B895]/30 text-[#0F3D2E] text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
+                            >
+                              <Briefcase className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                              <span className="truncate">Traspaso</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -1216,7 +1238,18 @@ export const CompanyEnterpriseHub = ({
             </div>
           )}
 
-          {/* ==================== MÓDULO 2: DATOS EMPRESA, FIRMA & MINVU ==================== */}
+          {/* ==================== MÓDULO 2: BOLETAS CORRELATIVAS DE SERVICIOS ARANPRO ==================== */}
+          {activeHubTab === 'boletas_servicios' && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <CompanyServiceBillingModule
+                initialCommunityId={billingTargetCommId}
+                onClearInitialCommunity={() => setBillingTargetCommId('')}
+                onSelectCommunityToManage={onSelectCommunityToManage}
+              />
+            </div>
+          )}
+
+          {/* ==================== MÓDULO 3: DATOS EMPRESA, FIRMA & MINVU ==================== */}
           {activeHubTab === 'empresa' && (
             <div className="space-y-6 animate-in fade-in duration-200">
               <CompanySettingsAndBackupModule
