@@ -21,6 +21,7 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
   const [otpSent, setOtpSent] = useState(false);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null); // 'replace_cloud' | 'init_empty' | null
 
   useEffect(() => {
     if (!supabase) return;
@@ -142,13 +143,37 @@ export function CloudSyncButton({ theme = 'dark', compact = false, dialogRef, hi
         <p className="my-3">{statusText} · Revisión {activeRevision}</p>
         {cloudSyncStatus==='online' && <ul className="my-3 text-sm">{syncCounts().map(c=><li key={c.id}><b>{c.name}</b> · {c.count} registros de pago sincronizados</li>)}</ul>}
         {cacheWarning && <p role="alert">El navegador no pudo guardar la copia local completa. Descarga una copia antes de cerrar si hay cambios pendientes.</p>}
-        {syncIssue && <><p>Cambios en este equipo y en Supabase requieren revisión. Se pausó la sincronización para proteger ambas copias.</p>
-          <table className="w-full my-3 text-left text-sm"><caption>Registros de pago por comunidad</caption><thead><tr><th>Comunidad</th><th>Este equipo</th><th>Supabase</th></tr></thead><tbody>{syncIssue.communities.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.here??'Ausente'}</td><td>{c.there??'Ausente'}</td></tr>)}</tbody></table>
-          {syncIssue.payments.length>0 && <p className="text-sm">Pagos que conviene cotejar por folio: {syncIssue.payments.map(p=>p.folio).join(', ')}</p>}
-          {keepLocalAndSyncCloud && <button className="block w-full my-3 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold px-4 py-2.5 text-sm cursor-pointer" onClick={()=>void run(keepLocalAndSyncCloud)}>Conservar el avance actual de este equipo y sincronizar a Supabase</button>}
-          <button className="block my-3 underline text-xs text-slate-600 cursor-pointer" onClick={()=>{if(window.confirm('Se descargará una copia local y se abrirán los registros de Supabase en este navegador. ¿Continuar?'))void reviewCloudVersion();}}>Guardar copia local y reemplazar por versión anterior de Supabase</button></>}
+        {syncIssue && <div className="my-3 rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-2.5">
+          <p className="text-xs font-bold text-amber-950">Cambios en este equipo y en Supabase requieren confirmación. Se pausó el envío automático para proteger ambas copias.</p>
+          <table className="w-full my-2 text-left text-xs"><caption>Registros de pago por comunidad</caption><thead><tr><th>Comunidad</th><th>Este equipo</th><th>Supabase</th></tr></thead><tbody>{syncIssue.communities.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.here??'Ausente'}</td><td>{c.there??'Ausente'}</td></tr>)}</tbody></table>
+          {syncIssue.payments.length>0 && <p className="text-xs">Pagos que conviene cotejar por folio: {syncIssue.payments.map(p=>p.folio).join(', ')}</p>}
+          {keepLocalAndSyncCloud && <button type="button" className="block w-full rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold px-4 py-2.5 text-xs cursor-pointer" onClick={()=>void run(keepLocalAndSyncCloud)}>Conservar el avance actual de este equipo y sincronizar a Supabase</button>}
+          {confirmAction === 'replace_cloud' ? (
+            <div className="rounded-xl border border-rose-200 bg-white p-2.5 space-y-2">
+              <p className="text-xs text-rose-800 font-semibold">Se descargará primero un respaldo JSON de este equipo y luego se cargará la versión de Supabase. ¿Confirmas continuar?</p>
+              <div className="flex gap-2">
+                <button type="button" className="px-3 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-bold cursor-pointer" onClick={()=>{setConfirmAction(null); void reviewCloudVersion();}}>Sí, descargar respaldo y cargar nube</button>
+                <button type="button" className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold cursor-pointer" onClick={()=>setConfirmAction(null)}>Cancelar</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="block underline text-xs text-slate-600 cursor-pointer" onClick={()=>setConfirmAction('replace_cloud')}>Guardar copia local y reemplazar por versión anterior de Supabase</button>
+          )}
+        </div>}
         {cloudSyncStatus==='offline' && <p>Comprueba la conexión e ingresa con tu cuenta de administración para reintentar.</p>}
-        {cloudSyncStatus==='empty' && <button className="underline" onClick={()=>{if(window.confirm('¿Crear el primer espacio en Supabase con las comunidades y pagos de este equipo?'))initializeEmptyCloud();}}>Crear espacio con los datos de este equipo</button>}
+        {cloudSyncStatus==='empty' && (
+          confirmAction === 'init_empty' ? (
+            <div className="my-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2">
+              <p className="text-xs font-semibold text-[#0F3D2E]">¿Crear el espacio en Supabase con las comunidades y pagos actuales de este equipo?</p>
+              <div className="flex gap-2">
+                <button type="button" className="px-3 py-1.5 rounded-lg bg-[#0F3D2E] text-white text-xs font-bold cursor-pointer" onClick={()=>{setConfirmAction(null); initializeEmptyCloud();}}>Confirmar creación</button>
+                <button type="button" className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold cursor-pointer" onClick={()=>setConfirmAction(null)}>Cancelar</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="underline text-xs font-bold text-[#0F3D2E] cursor-pointer" onClick={()=>setConfirmAction('init_empty')}>Crear espacio con los datos de este equipo</button>
+          )
+        )}
         <button className="block my-2 underline" onClick={downloadLocal}>Descargar copia de este equipo</button>
         {hasRecovery && <button className="block my-2 underline" onClick={()=>void run(downloadRecovery)}>Descargar copia anterior a la sincronización</button>}
         {notice && <p role="status">{notice}</p>}

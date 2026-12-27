@@ -54,13 +54,104 @@ export function cachedWorkspace(storage, fallback) {
   return snapshot;
 }
 
-export async function recoveryCopy(snapshot) {
-  const db=await new Promise((resolve,reject)=>{
-    const open=indexedDB.open('aranpro-workspace-recovery',1);
-    open.onupgradeneeded=()=>open.result.createObjectStore('copies');
-    open.onsuccess=()=>resolve(open.result);
-    open.onerror=()=>reject(open.error);
+const IDB_LIVE_RECEIPT_MARKER = '__IDB_LIVE__';
+
+function openWorkspaceRecoveryDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB no disponible'));
+      return;
+    }
+    const open = indexedDB.open('aranpro-workspace-recovery', 1);
+    open.onupgradeneeded = () => {
+      if (!open.result.objectStoreNames.contains('copies')) {
+        open.result.createObjectStore('copies');
+      }
+    };
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
   });
+}
+
+export async function saveLiveWorkspaceIdb(entry) {
+  const db = await openWorkspaceRecoveryDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('copies', 'readwrite');
+      tx.objectStore('copies').put(entry, 'live-workspace');
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function loadLiveWorkspaceIdb() {
+  const db = await openWorkspaceRecoveryDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('copies', 'readonly');
+      const req = tx.objectStore('copies').get('live-workspace');
+      let result = null;
+      req.onsuccess = () => { result = req.result || null; };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Compacta adjuntos base64 pesados (> 24 KB) únicamente para caber en el límite de 5 MB de localStorage,
+ * mientras IndexedDB ('live-workspace') y Supabase conservan el 100% de los PDFs e imágenes originales.
+ */
+export function stripHeavyInlineDataForLocalStorage(communities) {
+  if (!Array.isArray(communities)) return communities;
+  const compactStr = (val) =>
+    typeof val === 'string' && val.startsWith('data:') && val.length > 24000
+      ? IDB_LIVE_RECEIPT_MARKER
+      : val;
+  return communities.map((c) => ({
+    ...c,
+    expenses: Array.isArray(c.expenses)
+      ? c.expenses.map((e) =>
+          typeof e?.receiptUrl === 'string' && e.receiptUrl.startsWith('data:') && e.receiptUrl.length > 24000
+            ? { ...e, receiptUrl: IDB_LIVE_RECEIPT_MARKER, _hasIdbReceipt: true }
+            : e
+        )
+      : c.expenses,
+    documents: Array.isArray(c.documents)
+      ? c.documents.map((d) =>
+          typeof d?.fileUrl === 'string' && d.fileUrl.startsWith('data:') && d.fileUrl.length > 24000
+            ? { ...d, fileUrl: IDB_LIVE_RECEIPT_MARKER }
+            : d
+        )
+      : c.documents,
+    fundRequests: Array.isArray(c.fundRequests)
+      ? c.fundRequests.map((fr) => ({
+          ...fr,
+          attachmentUrl: compactStr(fr.attachmentUrl),
+          voucherUrl: compactStr(fr.voucherUrl)
+        }))
+      : c.fundRequests
+  }));
+}
+
+export function hasCompactedIdbMarkers(communities) {
+  if (!Array.isArray(communities)) return false;
+  return communities.some((c) =>
+    (c.expenses || []).some((e) => e?.receiptUrl === IDB_LIVE_RECEIPT_MARKER) ||
+    (c.documents || []).some((d) => d?.fileUrl === IDB_LIVE_RECEIPT_MARKER) ||
+    (c.fundRequests || []).some((fr) => fr?.attachmentUrl === IDB_LIVE_RECEIPT_MARKER || fr?.voucherUrl === IDB_LIVE_RECEIPT_MARKER)
+  );
+}
+
+export async function recoveryCopy(snapshot) {
+  const db = await openWorkspaceRecoveryDb();
   try {
     return await new Promise((resolve,reject)=>{
       const tx=db.transaction('copies',snapshot?'readwrite':'readonly');

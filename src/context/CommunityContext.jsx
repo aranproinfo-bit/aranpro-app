@@ -20,7 +20,18 @@ import { cleanRut } from '../utils/formatters';
 import { mergeServerResidentUpdates, onlineSyncService, setStoredLiveRevision } from '../services/onlineSyncService';
 import { notificationService } from '../services/notificationService';
 
-import { cachedWorkspace, hasWorkspace, localPaymentDifferences, reconcileWorkspaces, recoveryCopy, sameWorkspace } from '../utils/workspaceSync.js';
+import {
+  cachedWorkspace,
+  hasCompactedIdbMarkers,
+  hasWorkspace,
+  loadLiveWorkspaceIdb,
+  localPaymentDifferences,
+  reconcileWorkspaces,
+  recoveryCopy,
+  sameWorkspace,
+  saveLiveWorkspaceIdb,
+  stripHeavyInlineDataForLocalStorage
+} from '../utils/workspaceSync.js';
 
 function downloadWorkspace(snapshot,name) {
   const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:'application/json'}));
@@ -251,7 +262,36 @@ export const CommunityProvider = ({ children }) => {
   const [directory,setDirectory] = useState([]);
   const [hasRecovery,setHasRecovery] = useState(false);
   const [cacheWarning,setCacheWarning] = useState(false);
+  const [idbHydrated,setIdbHydrated] = useState(false);
   const isAdminOnlineSession = Boolean(currentUser && (currentUser.role==='admin'||currentUser.staffRole) && !currentUser.isSimulatedByAdmin);
+
+  // Hidratación inmediata desde IndexedDB para respaldos pesados (>5 MB) sin pérdida al recargar
+  useEffect(()=>{
+    let active=true;
+    (async()=>{
+      try {
+        const entry=await loadLiveWorkspaceIdb();
+        if(!active || !entry || !hasWorkspace(entry.snapshot)) return;
+        const lsTs=Number(localStorage.getItem('aranpro_idb_live_ts')||0);
+        const currentComms=latestStateRef.current?.communities;
+        const needsFullReceipts=hasCompactedIdbMarkers(currentComms);
+        const idbIsNewer=Number(entry.savedAt||0)>0 && Number(entry.savedAt||0)>=lsTs && lsTs>0;
+        if(needsFullReceipts || idbIsNewer) {
+          const nextCompany=upgradeRnacCompanySettings(entry.snapshot.companySettings);
+          const restored={...entry.snapshot,companySettings:nextCompany};
+          latestStateRef.current=restored;
+          setCommunities(restored.communities);
+          setCompanySettings(nextCompany);
+          setCertificates(restored.certificates);
+        }
+      } catch {
+        // Ignorar si IndexedDB no está disponible en modo restringido
+      } finally {
+        if(active)setIdbHydrated(true);
+      }
+    })();
+    return ()=>{active=false;};
+  },[]);
 
   useEffect(()=>{
     if(currentUser) sessionStorage.setItem('condo_auth_user',JSON.stringify(currentUser));
@@ -266,16 +306,28 @@ export const CommunityProvider = ({ children }) => {
   },[currentUser]);
 
   function cacheSnapshot(snapshot,revision,pending) {
+    const savedAt = Date.now();
+    // 1. Guardar SIEMPRE la copia íntegra (incluyendo PDFs/imágenes pesadas) en IndexedDB sin límite de 5 MB
+    void saveLiveWorkspaceIdb({ snapshot, revision, pending: Boolean(pending), savedAt }).catch(() => {});
     try {
-    localStorage.setItem('aranpro_workspace_pending','-1');
-    localStorage.setItem('condo_communities',JSON.stringify(snapshot.communities));
-    localStorage.setItem('condo_company_settings',JSON.stringify(snapshot.companySettings));
-    localStorage.setItem('condo_certificates',JSON.stringify(snapshot.certificates));
-    setStoredLiveRevision(revision);
-    if(pending)localStorage.setItem('aranpro_workspace_pending',String(revision));
-    else {localStorage.setItem('aranpro_workspace_verified','1');localStorage.removeItem('aranpro_workspace_pending');}
-    setCacheWarning(false);
-    } catch {setCacheWarning(true);}
+      try {
+        localStorage.setItem('condo_communities',JSON.stringify(snapshot.communities));
+      } catch {
+        // Si los respaldos PDF/PNG superan los 5 MB de localStorage, guardar la estructura compacta y recuperar binarios desde IndexedDB
+        const compactComms = stripHeavyInlineDataForLocalStorage(snapshot.communities);
+        localStorage.setItem('condo_communities',JSON.stringify(compactComms));
+      }
+      localStorage.setItem('condo_company_settings',JSON.stringify(snapshot.companySettings));
+      localStorage.setItem('condo_certificates',JSON.stringify(snapshot.certificates));
+      localStorage.setItem('aranpro_idb_live_ts',String(savedAt));
+      setStoredLiveRevision(revision);
+      if(pending)localStorage.setItem('aranpro_workspace_pending',String(revision));
+      else {localStorage.setItem('aranpro_workspace_verified','1');localStorage.removeItem('aranpro_workspace_pending');}
+      setCacheWarning(false);
+    } catch {
+      localStorage.setItem('aranpro_idb_live_ts',String(savedAt));
+      setCacheWarning(true);
+    }
   }
 
   const triggerImmediateCloudSync = useCallback(async ()=>{
@@ -333,10 +385,24 @@ export const CommunityProvider = ({ children }) => {
           const missingDemoDeletion=legacy && remote.communities.some(c=>initialCommunities.some(seed=>seed.id===c.id) && !cached.communities.some(here=>here.id===c.id));
           if(!s.base && !s.acceptCloud && (missingDemoDeletion || (legacy && localPaymentDifferences(local,remote,initialCommunities).length) ||
             pending!==null || !sameWorkspace(start,local))) {
+            const nonDemoMissingLocally = remote.communities.some(
+              rc => !initialCommunities.some(seed => seed.id === rc.id) && !local.communities.some(lc => lc.id === rc.id)
+            );
             if(pending!==null && Number(pending)===response.revision && cached && sameWorkspace(start,local)) {
               s.base=remote;s.rev=response.revision;
               const nextCompany=upgradeRnacCompanySettings(cached.companySettings);
               latestStateRef.current={...cached,companySettings:nextCompany};setCommunities(cached.communities);setCompanySettings(nextCompany);setCertificates(cached.certificates);
+            } else if (!missingDemoDeletion && !nonDemoMissingLocally && (pending !== null || !sameWorkspace(start, local))) {
+              // Auto-reconciliar avances locales del administrador con novedades de residentes en Supabase para no pausar el guardado en la nube
+              const mergedLocal = mergeServerResidentUpdates(local, remote);
+              const nextCompany = upgradeRnacCompanySettings(mergedLocal.companySettings);
+              const nextSnap = { ...mergedLocal, companySettings: nextCompany };
+              s.base = remote;
+              s.rev = response.revision;
+              latestStateRef.current = nextSnap;
+              setCommunities(nextSnap.communities);
+              setCompanySettings(nextCompany);
+              setCertificates(nextSnap.certificates);
             } else {review(remote,local);return false;}
           } else if(s.base && !sameWorkspace(s.base,local)) {
             const merged=reconcileWorkspaces(s.base,local,remote);
@@ -375,7 +441,7 @@ export const CommunityProvider = ({ children }) => {
   },[]);
 
   useEffect(()=>{
-    if(!isAdminOnlineSession)return;
+    if(!isAdminOnlineSession || !idbHydrated)return;
     const s={base:null,rev:0,busy:false,issue:null,initial:latestStateRef.current};
     sessionRef.current=s;setSyncIssue(null);setCloudRevision(0);
     void triggerImmediateCloudSync();
@@ -388,7 +454,7 @@ export const CommunityProvider = ({ children }) => {
     window.addEventListener('focus',poll);
     document.addEventListener('visibilitychange',poll);
     return ()=>{sessionRef.current=null;clearInterval(timer);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);};
-  },[isAdminOnlineSession,currentUser,triggerImmediateCloudSync]);
+  },[isAdminOnlineSession,idbHydrated,currentUser,triggerImmediateCloudSync]);
 
   useEffect(()=>{
     const s=sessionRef.current;
@@ -1542,6 +1608,29 @@ export const CommunityProvider = ({ children }) => {
       realBankBalance,
       accumulatedReserveFund
     };
+  };
+
+  // Ajuste rápido del % de Fondo de Reserva que rige solo para el mes en curso (se restituye al base al cerrar el período)
+  const setMonthlyReserveFundOverride = (communityId, targetPctRaw) => {
+    const parsed = parseFloat(targetPctRaw);
+    if (isNaN(parsed)) return;
+    const targetPct = Math.max(0, Math.min(100, parsed));
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      const savedPct = c.reserveFundPercentage ?? 5;
+      const baselinePct = c.reserveFundOverride?.base ?? savedPct;
+      const periodMonth = c.activePeriod?.month || 12;
+      const periodYear = c.activePeriod?.year || 2026;
+      const periodKey = `${periodYear}-${String(periodMonth).padStart(2, '0')}`;
+      const isOverridden = Math.abs(targetPct - baselinePct) > 0.0001;
+      return {
+        ...c,
+        reserveFundPercentage: isOverridden ? targetPct : baselinePct,
+        reserveFundOverride: isOverridden
+          ? { period: periodKey, base: baselinePct, pct: targetPct }
+          : undefined
+      };
+    }));
   };
 
   const issueMonthlyBilling = (communityId, options = {}) => {
@@ -2824,6 +2913,7 @@ export const CommunityProvider = ({ children }) => {
       setupInheritedActiveBilling,
       saveHistoricalPeriodsTransfer,
       calculateCommunityTotals,
+      setMonthlyReserveFundOverride,
       issueMonthlyBilling,
       closeAndArchivePeriod,
       reportPayment,
