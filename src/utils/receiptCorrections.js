@@ -83,6 +83,26 @@ export function mergeReceiptCorrections(base, incoming) {
     const applied = correctReceipt(result, existing, incomingPayment, incomingPayment.correctedAt);
     if (applied.community) result = applied.community;
   }
+  for (const incomingPayment of incoming.paymentReports || []) {
+    if (!incomingPayment.resolvedAt || incomingPayment.status === 'APROBADO') continue;
+    const existing = result.paymentReports?.find(p => p.id === incomingPayment.id);
+    if (!existing || existing.status === 'APROBADO' || (existing.resolvedAt || '') >= incomingPayment.resolvedAt) continue;
+    const reports = (result.paymentReports || []).map(p =>
+      p.id === incomingPayment.id
+        ? {
+            ...p,
+            status: incomingPayment.status,
+            resolutionType: incomingPayment.resolutionType,
+            resolutionNote: incomingPayment.resolutionNote,
+            linkedReceiptFolio: incomingPayment.linkedReceiptFolio,
+            notifiedResident: incomingPayment.notifiedResident,
+            notifiedEmails: incomingPayment.notifiedEmails,
+            resolvedAt: incomingPayment.resolvedAt
+          }
+        : p
+    );
+    result = { ...result, paymentReports: reports };
+  }
   const sent = new Map((incoming.paymentReports || []).filter(p => p.receiptMailLog?.length).map(p => [p.id, p.receiptMailLog]));
   if (sent.size) {
     const reports = (result.paymentReports || []).map(p => mergeReceiptMailLog(p, sent.get(p.id)));

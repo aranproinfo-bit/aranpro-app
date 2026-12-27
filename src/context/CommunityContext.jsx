@@ -1930,6 +1930,112 @@ export const CommunityProvider = ({ children }) => {
     }));
   };
 
+  // Resolver comprobantes pendientes sin duplicar abonos:
+  // mode: 'imagen_no_corresponde' (notifica al vecino) | 'ya_registrado' (sin sumar ni notificar) | 'rechazar_silencioso' (sin notificar)
+  const resolvePendingPaymentReport = async (communityId, paymentId, options = {}) => {
+    const mode = options.mode || 'rechazar_silencioso';
+    const stamp = new Date().toISOString();
+    const targetComm = latestStateRef.current.communities.find(c => c.id === communityId);
+    const payment = (targetComm?.paymentReports || []).find(p => p.id === paymentId);
+    if (!targetComm || !payment || payment.status === 'APROBADO') {
+      return { ok: false, error: 'El comprobante no está disponible o ya fue aprobado.' };
+    }
+    const matches = (targetComm.units || []).filter(u =>
+      payment.unitId ? u.id === payment.unitId : String(u.number) === String(payment.unitNumber)
+    );
+    const targetUnit = matches.length === 1 ? matches[0] : null;
+
+    let nextStatus = 'RECHAZADO';
+    let resolutionType = 'RECHAZADO_SILENCIOSO';
+    let defaultReason = 'Comprobante descartado internamente por administración.';
+    let shouldNotify = false;
+
+    if (mode === 'imagen_no_corresponde') {
+      nextStatus = 'NO_CONSIDERADO';
+      resolutionType = 'IMAGEN_NO_CORRESPONDE';
+      defaultReason = 'Este respaldo no fue tomado en cuenta porque la imagen adjunta no corresponde a un comprobante de transferencia válido.';
+      shouldNotify = true;
+    } else if (mode === 'ya_registrado') {
+      nextStatus = 'YA_REGISTRADO';
+      resolutionType = 'YA_REGISTRADO_MANUAL';
+      defaultReason = 'Pago ya registrado previamente de forma manual (verificado por cartola bancaria o WhatsApp).';
+      shouldNotify = false;
+    }
+
+    const cleanNote = (options.reason && String(options.reason).trim()) || defaultReason;
+    const linkedReceiptFolio = options.linkedReceiptFolio ? String(options.linkedReceiptFolio).trim() : '';
+
+    let mailResult = null;
+    if (shouldNotify) {
+      try {
+        mailResult = await notificationService.notifyUnitPaymentRejected({
+          community: targetComm,
+          unit: targetUnit,
+          payment,
+          reason: cleanNote
+        });
+      } catch (err) {
+        mailResult = { success: false, error: err?.message || 'No se pudo despachar el correo', recipients: [] };
+      }
+    }
+
+    const notifiedEmails = Array.isArray(mailResult?.recipients) ? mailResult.recipients : [];
+
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      return {
+        ...c,
+        paymentReports: (c.paymentReports || []).map(p =>
+          p.id === paymentId && p.status !== 'APROBADO'
+            ? {
+                ...p,
+                unitId: p.unitId || targetUnit?.id,
+                status: nextStatus,
+                resolutionType,
+                resolutionNote: cleanNote,
+                linkedReceiptFolio: linkedReceiptFolio || undefined,
+                notifiedResident: shouldNotify,
+                notifiedEmails,
+                resolvedAt: stamp
+              }
+            : p
+        )
+      };
+    }));
+
+    return {
+      ok: true,
+      status: nextStatus,
+      notifiedResident: shouldNotify,
+      notifiedEmails,
+      mailSent: Boolean(mailResult?.success && !mailResult?.skipped && notifiedEmails.length > 0),
+      mailSkippedNoEmail: Boolean(shouldNotify && notifiedEmails.length === 0)
+    };
+  };
+
+  const reopenResolvedPaymentReport = (communityId, paymentId) => {
+    const stamp = new Date().toISOString();
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      return {
+        ...c,
+        paymentReports: (c.paymentReports || []).map(p =>
+          p.id === paymentId && p.status !== 'APROBADO'
+            ? {
+                ...p,
+                status: 'PENDIENTE',
+                resolutionType: undefined,
+                resolutionNote: undefined,
+                linkedReceiptFolio: undefined,
+                notifiedResident: false,
+                resolvedAt: stamp
+              }
+            : p
+        )
+      };
+    }));
+  };
+
   // --- Mural de Avisos y Carpeta de Documentos ---
   const addAnnouncement = (communityId, annData) => {
     const newAnn = {
@@ -2918,6 +3024,8 @@ export const CommunityProvider = ({ children }) => {
       closeAndArchivePeriod,
       reportPayment,
       approvePayment,
+      resolvePendingPaymentReport,
+      reopenResolvedPaymentReport,
       addAnnouncement,
       deleteAnnouncement,
       togglePinAnnouncement,

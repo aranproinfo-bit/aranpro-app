@@ -392,6 +392,52 @@ export const notificationService = {
     });
   },
 
+  async notifyUnitPaymentRejected({ community, unit, payment, reason }) {
+    if (!community) return { success: false, skipped: true, recipients: [] };
+    const portalUrl = DOMAIN_CONFIG.getResidentLoginUrl(community.slug);
+    const amountFmt = formatCLP(payment?.amount || 0);
+    const cleanReason = (reason && String(reason).trim()) ||
+      'El respaldo adjunto no fue considerado porque la imagen o archivo enviado no corresponde a un comprobante de pago válido.';
+
+    const recipients = getUnitEmails(unit);
+    if (recipients.length === 0) {
+      return { success: true, skipped: true, recipients: [] };
+    }
+
+    const [communityEmail, bankEmail] = [community.email, community.bankInfo?.email]
+      .map(email => isValidEmail(email) && !/[,;<>]/.test(email) ? email.trim() : '');
+    const sender = [communityEmail, bankEmail].find(email => /@aranpro\.cl$/i.test(email))
+      || generateCommunityEmailProposal(community.name) || 'contacto@aranpro.cl';
+
+    const html = buildInstitutionalEmailHtml({
+      badge: 'ARANPRO · Revisión de Comprobante Informado',
+      title: `Observación en respaldo de pago · Unidad N° ${unit?.number || payment?.unitNumber}`,
+      communityName: community.name,
+      intro: `Estimado(a) ${unit?.owner || payment?.owner || 'Copropietario(a)'}, junto con saludar, le informamos que revisamos el respaldo subido al portal y este no pudo ser tomado en cuenta por el motivo indicado a continuación:`,
+      details: [
+        ['Comunidad', community.name],
+        ['Unidad', `Casa / Depto N° ${unit?.number || payment?.unitNumber}`],
+        ['Monto Informado', amountFmt],
+        ['Fecha Informada', formatDate(payment?.date)],
+        ['N° Operación Informado', payment?.transferNumber || 'S/N'],
+        ['Motivo de Observación', cleanReason]
+      ],
+      ctaLabel: 'Subir Comprobante Correcto en el Portal',
+      ctaUrl: portalUrl,
+      footerNote: 'Si usted ya envió el comprobante correcto por otro medio o su pago ya fue conciliado por cartola, puede verificar el estado actualizado de su vivienda directamente en el portal.'
+    });
+
+    const res = await resendMailService.sendSingleEmail({
+      from: `Administración ${community.name} <${sender}>`,
+      to: recipients,
+      replyTo: bankEmail || communityEmail || 'contacto@aranpro.cl',
+      subject: `[Observación de Comprobante] ${community.name} · Unidad N° ${unit?.number || payment?.unitNumber}`,
+      html,
+      text: `Observación en respaldo de pago (${community.name} - Unidad ${unit?.number || payment?.unitNumber} por ${amountFmt}): ${cleanReason}. Ingrese el comprobante correcto en: ${portalUrl}`
+    });
+    return { ...res, recipients };
+  },
+
   async emailPaymentReceipt({ community, payment, to, pdf }) {
     if (payment.status !== 'APROBADO' || !payment.receiptFolio || !isValidEmail(to) || !pdf) {
       throw new Error('Se requiere un pago aprobado con folio, PDF y correo válido.');

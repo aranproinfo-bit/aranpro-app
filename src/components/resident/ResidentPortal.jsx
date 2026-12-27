@@ -297,8 +297,10 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
   const favorBalance = fin.favorBalance;
   const isUpToDate = fin.isFullyPaid;
 
-  // Historial de pagos de esta casa
-  const unitPayments = (community.paymentReports || []).filter(p => (p.unitId ? p.unitId === unit.id : p.unitNumber === unit.number));
+  // Historial de pagos de esta casa (los descartes silenciosos de administración no se muestran ni notifican al vecino)
+  const unitPayments = (community.paymentReports || []).filter(
+    p => (p.unitId ? p.unitId === unit.id : p.unitNumber === unit.number) && p.resolutionType !== 'RECHAZADO_SILENCIOSO' && p.status !== 'RECHAZADO'
+  );
 
   // Configuración de datos bancarios con aislamiento total para la Demostración
   const demoBankInfo = {
@@ -1496,24 +1498,37 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                     {unitPayments.map((pay) => (
                       <tr key={pay.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="px-5 py-3.5 font-mono font-bold text-[#0F3D2E]">
-                          {pay.receiptFolio || 'EN REVISIÓN'}
+                          {pay.receiptFolio || (pay.status === 'YA_REGISTRADO' ? (pay.linkedReceiptFolio || 'CONCILIADO') : pay.status === 'NO_CONSIDERADO' ? 'OBSERVADO' : 'EN REVISIÓN')}
                         </td>
                         <td className="px-5 py-3.5 text-slate-600">
                           {formatDate(pay.date)}
                         </td>
                         <td className="px-5 py-3.5 font-mono text-slate-500">
-                          {pay.transferNumber}
+                          <div>{pay.transferNumber}</div>
+                          {pay.status === 'NO_CONSIDERADO' && pay.resolutionNote && (
+                            <div className="mt-1 p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-sans text-amber-950 max-w-xs leading-snug">
+                              <strong>Mensaje de Administración:</strong> {pay.resolutionNote}
+                            </div>
+                          )}
                         </td>
-                        <td className="px-5 py-3.5 text-right font-black text-emerald-700 text-sm">
+                        <td className={`px-5 py-3.5 text-right font-black text-sm ${pay.status === 'NO_CONSIDERADO' ? 'text-slate-400 line-through' : 'text-emerald-700'}`}>
                           {formatCLP(pay.amount)}
                         </td>
                         <td className="px-5 py-3.5 text-center">
                           <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
                             pay.status === 'APROBADO'
                               ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
+                              : pay.status === 'YA_REGISTRADO'
+                                ? 'bg-sky-100 text-sky-900'
+                                : pay.status === 'NO_CONSIDERADO'
+                                  ? 'bg-orange-100 text-orange-900'
+                                  : 'bg-amber-100 text-amber-800'
                           }`}>
-                            {pay.status}
+                            {pay.status === 'YA_REGISTRADO'
+                              ? 'YA REGISTRADO'
+                              : pay.status === 'NO_CONSIDERADO'
+                                ? 'IMAGEN NO CORRESPONDE'
+                                : pay.status}
                           </span>
                         </td>
                         <td className="px-5 py-3.5 text-center">
@@ -1525,6 +1540,32 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                               <Printer className="w-3.5 h-3.5 mr-1.5" />
                               Ver Recibo Oficial
                             </button>
+                          ) : pay.status === 'NO_CONSIDERADO' ? (
+                            <button
+                              type="button"
+                              onClick={() => { setPaymentSubmitted(false); setShowPayModal(true); }}
+                              className="inline-flex items-center px-3 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl"
+                            >
+                              + Subir Comprobante Correcto
+                            </button>
+                          ) : pay.status === 'YA_REGISTRADO' ? (
+                            (() => {
+                              const linked = pay.linkedReceiptFolio
+                                ? (community.paymentReports || []).find(r => r.receiptFolio === pay.linkedReceiptFolio && r.status === 'APROBADO')
+                                : null;
+                              return linked ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setActivePaymentReceipt({ ...linked, communityName: displayCommunityName })}
+                                  className="inline-flex items-center px-3 py-1.5 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] font-bold text-xs rounded-xl border border-[#D4B895]"
+                                >
+                                  <Printer className="w-3.5 h-3.5 mr-1.5" />
+                                  Ver Recibo {linked.receiptFolio}
+                                </button>
+                              ) : (
+                                <span className="text-sky-800 font-semibold text-[11px]">Contabilizado en su cuenta</span>
+                              );
+                            })()
                           ) : (
                             <span className="text-slate-400 italic">Pendiente validación</span>
                           )}

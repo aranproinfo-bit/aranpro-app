@@ -155,6 +155,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     setupInheritedActiveBilling, saveHistoricalPeriodsTransfer,
     calculateCommunityTotals, setMonthlyReserveFundOverride,
     issueMonthlyBilling, closeAndArchivePeriod, approvePayment,
+    resolvePendingPaymentReport, reopenResolvedPaymentReport,
     addAnnouncement, deleteAnnouncement, addDocument, deleteDocument,
     certificates, updateCertificateStatus,
     companySettings, setCompanySettings, setActiveReceipt, logout,
@@ -273,6 +274,12 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [showCommitteeReportModal, setShowCommitteeReportModal] = useState(false);
   const [activePaymentReceipt, setActivePaymentReceipt] = useState(null);
   const [receiptCorrection, setReceiptCorrection] = useState(null);
+  const [paymentResolutionModal, setPaymentResolutionModal] = useState(null); // { payment, mode }
+  const [paymentResolutionReason, setPaymentResolutionReason] = useState('');
+  const [paymentResolutionLinkedFolio, setPaymentResolutionLinkedFolio] = useState('');
+  const [paymentResolutionBusy, setPaymentResolutionBusy] = useState(false);
+  const [paymentResolutionFeedback, setPaymentResolutionFeedback] = useState(null); // { text, whatsappUrl }
+  const [validarPagosFilter, setValidarPagosFilter] = useState('ALL'); // 'ALL' | 'PENDIENTE' | 'APROBADO' | 'RESUELTO'
   const receiptCorrectionButtons = pay => currentUser?.role === 'admin' && pay.status === 'APROBADO' && pay.receiptFolio && (
     <>
       <button type="button" title="Editar recibo" aria-label={`Editar recibo ${pay.receiptFolio}`}
@@ -2409,6 +2416,117 @@ _Administración ARANPRO_`;
   const handleApproveNeighborColilla = (reportId) => {
     approvePayment(currentCommunity.id, reportId);
     showSavedPayment(reportId);
+  };
+
+  const getDefaultResolutionReason = (mode, payment) => {
+    if (mode === 'imagen_no_corresponde') {
+      return `Estimado(a) vecino(a), revisamos su notificación de pago por ${formatCLP(payment?.amount || 0)}, pero este respaldo no fue tomado en cuenta porque la imagen adjunta no corresponde a un comprobante de transferencia válido. Por favor suba el comprobante correcto en el portal o envíelo a la administración.`;
+    }
+    if (mode === 'ya_registrado') {
+      return 'Pago ya registrado previamente de forma manual (verificado por cartola bancaria o WhatsApp).';
+    }
+    return 'Comprobante descartado internamente sin enviar notificación al vecino.';
+  };
+
+  const generateRejectedPaymentWhatsAppUrl = (payment, customReason) => {
+    if (!payment || !currentCommunity) return '';
+    const matches = (currentCommunity.units || []).filter(u =>
+      payment.unitId ? u.id === payment.unitId : String(u.number) === String(payment.unitNumber)
+    );
+    const unit = matches.length === 1 ? matches[0] : null;
+    const cleanPhone = String(unit?.phone || '').replace(/[^0-9]/g, '');
+    const unitLabel = `${getUnitLabel(currentCommunity.type, false)} ${payment.unitNumber}`;
+    const reasonText = (customReason && String(customReason).trim()) ||
+      'Este respaldo no fue tomado en cuenta porque la imagen adjunta no corresponde a un comprobante de pago válido.';
+    const msg =
+      `*OBSERVACIÓN EN RESPALDO DE PAGO — ${currentCommunity.name.toUpperCase()}*\n\n` +
+      `Estimado(a) *${payment.owner || unit?.owner || 'Copropietario(a)'}* (${unitLabel}):\n` +
+      `Junto con saludar, le informamos sobre el respaldo subido al portal el *${formatDate(payment.date)}* por *${formatCLP(payment.amount)}* (Operación: ${payment.transferNumber || 'S/N'}):\n\n` +
+      `⚠️ *Observación:* ${reasonText}\n\n` +
+      `_Administración ${currentCommunity.name} • ARANPRO Gestión Integral_`;
+    return cleanPhone
+      ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  };
+
+  const openPaymentResolutionModal = (payment, initialMode = 'imagen_no_corresponde') => {
+    if (!payment || !currentCommunity) return;
+    const sameUnitApproved = (currentCommunity.paymentReports || []).filter(
+      p => p.status === 'APROBADO' && p.receiptFolio &&
+        (payment.unitId && p.unitId ? p.unitId === payment.unitId : String(p.unitNumber) === String(payment.unitNumber))
+    );
+    setPaymentResolutionModal({ payment, mode: initialMode });
+    setPaymentResolutionReason(getDefaultResolutionReason(initialMode, payment));
+    setPaymentResolutionLinkedFolio(initialMode === 'ya_registrado' ? (sameUnitApproved[0]?.receiptFolio || '') : '');
+  };
+
+  const handleConfirmPaymentResolution = async () => {
+    if (!paymentResolutionModal || !currentCommunity || paymentResolutionBusy) return;
+    const { payment, mode } = paymentResolutionModal;
+    setPaymentResolutionBusy(true);
+    try {
+      const res = await resolvePendingPaymentReport(currentCommunity.id, payment.id, {
+        mode,
+        reason: paymentResolutionReason,
+        linkedReceiptFolio: mode === 'ya_registrado' ? paymentResolutionLinkedFolio : ''
+      });
+      if (res?.ok) {
+        let feedbackText = 'Comprobante actualizado correctamente.';
+        let whatsappUrl = '';
+        if (mode === 'imagen_no_corresponde') {
+          whatsappUrl = generateRejectedPaymentWhatsAppUrl(payment, paymentResolutionReason);
+          feedbackText = res.mailSent
+            ? `Respaldo marcado como "Imagen no corresponde". Se envió aviso por correo a: ${res.notifiedEmails.join(', ')}.`
+            : res.mailSkippedNoEmail
+              ? 'Respaldo marcado como "Imagen no corresponde" en el portal del vecino (la unidad no tiene correo registrado; puedes avisarle por WhatsApp en 1 clic).'
+              : 'Respaldo marcado como "Imagen no corresponde" en el portal del vecino (puedes reforzar el aviso por WhatsApp en 1 clic).';
+        } else if (mode === 'ya_registrado') {
+          feedbackText = `Respaldo conciliado como "Ya registrado manualmente"${paymentResolutionLinkedFolio ? ` (vinculado a ${paymentResolutionLinkedFolio})` : ''}. No se sumó saldo duplicado ni se envió alerta de rechazo.`;
+        } else {
+          feedbackText = 'Comprobante rechazado internamente sin enviar notificación al vecino.';
+        }
+        setPaymentResolutionFeedback({ text: feedbackText, whatsappUrl });
+        setPaymentResolutionModal(null);
+      }
+    } finally {
+      setPaymentResolutionBusy(false);
+    }
+  };
+
+  const renderPaymentFolioLabel = (pay) => {
+    if (pay.receiptFolio) return pay.receiptFolio;
+    if (pay.status === 'YA_REGISTRADO') return pay.linkedReceiptFolio ? `VINC. ${pay.linkedReceiptFolio}` : 'REG. MANUAL';
+    if (pay.status === 'NO_CONSIDERADO') return 'NO CONSIDERADO';
+    if (pay.status === 'RECHAZADO') return 'DESCARTADO';
+    return 'PENDIENTE';
+  };
+
+  const renderPaymentStatusBadge = (pay) => {
+    if (pay.status === 'APROBADO') {
+      return <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">APROBADO</span>;
+    }
+    if (pay.status === 'YA_REGISTRADO') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-100 text-sky-900 border border-sky-200 inline-block">
+          YA REGISTRADO (MANUAL)
+        </span>
+      );
+    }
+    if (pay.status === 'NO_CONSIDERADO') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-orange-100 text-orange-900 border border-orange-300 inline-block">
+          IMAGEN NO CORRESPONDE
+        </span>
+      );
+    }
+    if (pay.status === 'RECHAZADO') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700 border border-slate-300 inline-block">
+          RECHAZADO (SIN AVISO)
+        </span>
+      );
+    }
+    return <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">PENDIENTE</span>;
   };
 
   // Registro y conciliación de pago manual de cartola bancaria
@@ -6314,16 +6432,35 @@ _Administración ARANPRO_`;
 
             {/* TABLA DE TRANSFERENCIAS Y ABONOS NOTIFICADOS */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div>
                   <h4 className="text-sm font-black text-slate-900 tracking-tight">
                     Comprobantes Notificados por Vecinos desde el Portal
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Soporta pagos totales y parciales. Al aprobar un abono, se rebaja automáticamente el saldo en la Nómina de Unidades y se emite su Recibo Oficial Foliado (REC-2026-...).
+                    Aprueba el abono o elige una alternativa si la imagen adjunta no corresponde, si el pago ya fue ingresado por cartola/WhatsApp, o si deseas rechazarlo sin notificar.
                   </p>
                 </div>
-                <div className="flex items-center space-x-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold">
+                    {[
+                      { key: 'ALL', label: `Todos (${(currentCommunity.paymentReports || []).length})` },
+                      { key: 'PENDIENTE', label: `Pendientes (${(currentCommunity.paymentReports || []).filter(p => p.status === 'PENDIENTE').length})` },
+                      { key: 'APROBADO', label: `Aprobados (${(currentCommunity.paymentReports || []).filter(p => p.status === 'APROBADO').length})` },
+                      { key: 'RESUELTO', label: `Observados / Manual (${(currentCommunity.paymentReports || []).filter(p => p.status !== 'PENDIENTE' && p.status !== 'APROBADO').length})` }
+                    ].map(tab => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setValidarPagosFilter(tab.key)}
+                        className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                          validarPagosFilter === tab.key ? 'bg-[#0F3D2E] text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setUnitsSubTab('registro_pagos')}
@@ -6334,6 +6471,36 @@ _Administración ARANPRO_`;
                   </button>
                 </div>
               </div>
+
+              {paymentResolutionFeedback && (
+                <div className="mx-4 mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 font-bold text-[#0F3D2E]">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>{paymentResolutionFeedback.text}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {paymentResolutionFeedback.whatsappUrl && (
+                      <a
+                        href={paymentResolutionFeedback.whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs inline-flex items-center gap-1.5"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Enviar aviso por WhatsApp</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPaymentResolutionFeedback(null)}
+                      className="p-1 rounded-lg text-slate-500 hover:bg-emerald-100 cursor-pointer"
+                      aria-label="Cerrar aviso"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -6349,19 +6516,33 @@ _Administración ARANPRO_`;
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {currentCommunity.paymentReports?.map(pay => (
-                      <tr key={pay.id} className="hover:bg-slate-50/80 transition-colors">
+                    {(currentCommunity.paymentReports || [])
+                      .filter(pay => {
+                        if (validarPagosFilter === 'PENDIENTE') return pay.status === 'PENDIENTE';
+                        if (validarPagosFilter === 'APROBADO') return pay.status === 'APROBADO';
+                        if (validarPagosFilter === 'RESUELTO') return pay.status !== 'PENDIENTE' && pay.status !== 'APROBADO';
+                        return true;
+                      })
+                      .map(pay => (
+                      <tr key={pay.id} className={`hover:bg-slate-50/80 transition-colors ${pay.status === 'RECHAZADO' || pay.status === 'NO_CONSIDERADO' ? 'bg-slate-50/50' : ''}`}>
                         <td className="px-5 py-3.5">
-                          <div className="font-mono font-bold text-[#0F3D2E]">{pay.receiptFolio || 'PENDIENTE'}</div>
+                          <div className={`font-mono font-bold ${pay.status === 'NO_CONSIDERADO' || pay.status === 'RECHAZADO' ? 'text-slate-500' : 'text-[#0F3D2E]'}`}>
+                            {renderPaymentFolioLabel(pay)}
+                          </div>
                           <div className="text-[11px] text-slate-400">{formatDate(pay.date)}</div>
                         </td>
                         <td className="px-5 py-3.5 font-bold text-slate-900">
                           {getUnitLabel(currentCommunity.type, false)} {pay.unitNumber} • {pay.owner}
                         </td>
                         <td className="px-5 py-3.5 font-mono text-slate-600">
-                          {pay.transferNumber || 'S/N'}
+                          <div>{pay.transferNumber || 'S/N'}</div>
+                          {pay.resolutionNote && pay.status !== 'APROBADO' && (
+                            <div className="text-[10px] font-sans text-slate-500 max-w-[230px] truncate mt-0.5" title={pay.resolutionNote}>
+                              {pay.resolutionNote}
+                            </div>
+                          )}
                         </td>
-                        <td className="px-5 py-3.5 text-right font-black text-emerald-700 text-sm">
+                        <td className={`px-5 py-3.5 text-right font-black text-sm ${pay.status === 'NO_CONSIDERADO' || pay.status === 'RECHAZADO' ? 'text-slate-400 line-through' : 'text-emerald-700'}`}>
                           {formatCLP(pay.amount)}
                         </td>
                         <td className="px-5 py-3.5 text-center">
@@ -6388,25 +6569,50 @@ _Administración ARANPRO_`;
                           )}
                         </td>
                         <td className="px-5 py-3.5 text-center">
-                          <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                            pay.status === 'APROBADO'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            {pay.status}
-                          </span>
+                          {renderPaymentStatusBadge(pay)}
                         </td>
                         <td className="px-5 py-3.5 text-center">
                           {pay.status === 'PENDIENTE' ? (
-                            <button
-                              onClick={() => handleApproveNeighborColilla(pay.id)}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg shadow-2xs cursor-pointer"
-                            >
-                              Aprobar Pago / Abono
-                            </button>
-                          ) : (
+                            <div className="flex flex-col items-center gap-1.5 min-w-[230px]">
+                              <button
+                                type="button"
+                                onClick={() => handleApproveNeighborColilla(pay.id)}
+                                className="w-full px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg shadow-2xs cursor-pointer flex items-center justify-center gap-1.5"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Aprobar Pago / Abono</span>
+                              </button>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 w-full">
+                                <button
+                                  type="button"
+                                  onClick={() => openPaymentResolutionModal(pay, 'imagen_no_corresponde')}
+                                  className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 font-bold text-[10.5px] rounded-lg cursor-pointer leading-tight"
+                                  title="Rechazar respaldo enviando un mensaje al vecino indicando que la imagen adjunta no corresponde"
+                                >
+                                  Imagen no corresponde
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openPaymentResolutionModal(pay, 'ya_registrado')}
+                                  className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-950 border border-sky-300 font-bold text-[10.5px] rounded-lg cursor-pointer leading-tight"
+                                  title="Marcar que este pago ya fue registrado manualmente por cartola o WhatsApp (no suma saldo dos veces ni envía rechazo)"
+                                >
+                                  Ya registrado manual
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openPaymentResolutionModal(pay, 'rechazar_silencioso')}
+                                  className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 font-bold text-[10.5px] rounded-lg cursor-pointer leading-tight"
+                                  title="Rechazar el comprobante internamente sin enviar ninguna notificación al vecino"
+                                >
+                                  Rechazar sin notificar
+                                </button>
+                              </div>
+                            </div>
+                          ) : pay.status === 'APROBADO' ? (
                             <div className="flex flex-wrap justify-center gap-2">
                               <button
+                                type="button"
                                 onClick={() => openPaymentReceipt(pay)}
                                 className="px-3 py-1 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-lg inline-flex items-center cursor-pointer"
                               >
@@ -6415,6 +6621,43 @@ _Administración ARANPRO_`;
                               </button>
                               {receiptMailButton(pay)}
                               {receiptCorrectionButtons(pay)}
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-center gap-1.5">
+                              {pay.status === 'NO_CONSIDERADO' && (
+                                <a
+                                  href={generateRejectedPaymentWhatsAppUrl(pay, pay.resolutionNote)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[11px] rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                                  title="Enviar observación al vecino por WhatsApp"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              )}
+                              {pay.status === 'YA_REGISTRADO' && pay.linkedReceiptFolio && (() => {
+                                const linked = (currentCommunity.paymentReports || []).find(r => r.receiptFolio === pay.linkedReceiptFolio && r.status === 'APROBADO');
+                                return linked ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openPaymentReceipt(linked)}
+                                    className="px-2.5 py-1 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-[11px] rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Printer className="w-3 h-3" />
+                                    <span>{pay.linkedReceiptFolio}</span>
+                                  </button>
+                                ) : null;
+                              })()}
+                              <button
+                                type="button"
+                                onClick={() => reopenResolvedPaymentReport(currentCommunity.id, pay.id)}
+                                className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                                title="Devolver este comprobante a estado Pendiente"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Volver a Pendiente</span>
+                              </button>
                             </div>
                           )}
                         </td>
@@ -6589,6 +6832,29 @@ _Administración ARANPRO_`;
                           <span>Aprobar Cartola</span>
                         </button>
                       </div>
+                      <div className="grid grid-cols-3 gap-1 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openPaymentResolutionModal(pay, 'imagen_no_corresponde')}
+                          className="py-1 px-1.5 text-[10px] font-bold text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg cursor-pointer leading-tight"
+                        >
+                          Imagen no corresp.
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openPaymentResolutionModal(pay, 'ya_registrado')}
+                          className="py-1 px-1.5 text-[10px] font-bold text-sky-950 bg-sky-50 hover:bg-sky-100 border border-sky-300 rounded-lg cursor-pointer leading-tight"
+                        >
+                          Ya registrado
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openPaymentResolutionModal(pay, 'rechazar_silencioso')}
+                          className="py-1 px-1.5 text-[10px] font-bold text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer leading-tight"
+                        >
+                          Rechazar s/aviso
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -6694,7 +6960,7 @@ _Administración ARANPRO_`;
                         return (
                           <tr key={pay.id} className="hover:bg-slate-50/80 transition-colors">
                             <td className="px-4 py-3">
-                              <span className="font-mono font-bold text-[#0F3D2E] block">{pay.receiptFolio || 'REC-XXXX'}</span>
+                              <span className="font-mono font-bold text-[#0F3D2E] block">{renderPaymentFolioLabel(pay)}</span>
                               <span className="text-[11px] text-slate-400">{formatDate(pay.date)}</span>
                             </td>
                             <td className="px-4 py-3">
@@ -6703,13 +6969,13 @@ _Administración ARANPRO_`;
                             </td>
                             <td className="px-4 py-3 font-mono text-slate-600">
                               <span>{pay.transferNumber || 'S/N'}</span>
-                              {pay.notes && (
-                                <span className="block text-[10px] text-slate-400 truncate max-w-[200px]" title={pay.notes}>
-                                  {pay.notes}
+                              {(pay.resolutionNote || pay.notes) && (
+                                <span className="block text-[10px] text-slate-400 truncate max-w-[200px]" title={pay.resolutionNote || pay.notes}>
+                                  {pay.resolutionNote || pay.notes}
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-3 text-right font-black font-mono text-emerald-700 text-sm">
+                            <td className={`px-4 py-3 text-right font-black font-mono text-sm ${pay.status === 'NO_CONSIDERADO' || pay.status === 'RECHAZADO' ? 'text-slate-400 line-through' : 'text-emerald-700'}`}>
                               {formatCLP(pay.amount)}
                             </td>
                             <td className="px-4 py-3 text-center">
@@ -6722,37 +6988,59 @@ _Administración ARANPRO_`;
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center">
-                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                pay.status === 'APROBADO'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}>
-                                {pay.status}
-                              </span>
+                              {renderPaymentStatusBadge(pay)}
                             </td>
                             <td className="px-4 py-3 text-center">
-                              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                              {pay.status === 'APROBADO' ? (
+                                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openPaymentReceipt(pay)}
+                                    className="px-2.5 py-1 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-lg inline-flex items-center cursor-pointer shadow-2xs"
+                                    title="Ver y emitir Recibo Oficial Foliado en PDF"
+                                  >
+                                    <Printer className="w-3 h-3 mr-1" />
+                                    <span>Recibo</span>
+                                  </button>
+                                  {receiptMailButton(pay)}
+                                  {receiptCorrectionButtons(pay)}
+                                  <a
+                                    href={generatePaymentWhatsAppUrl(pay)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="p-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg inline-flex items-center cursor-pointer"
+                                    title="Enviar confirmación oficial de pago por WhatsApp al vecino"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                  </a>
+                                </div>
+                              ) : pay.status === 'PENDIENTE' ? (
+                                <div className="flex flex-wrap items-center justify-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApproveNeighborColilla(pay.id)}
+                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg cursor-pointer"
+                                  >
+                                    Aprobar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openPaymentResolutionModal(pay, 'imagen_no_corresponde')}
+                                    className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 font-bold text-[11px] rounded-lg cursor-pointer"
+                                  >
+                                    Más opciones
+                                  </button>
+                                </div>
+                              ) : (
                                 <button
                                   type="button"
-                                  onClick={() => openPaymentReceipt(pay)}
-                                  className="px-2.5 py-1 bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-lg inline-flex items-center cursor-pointer shadow-2xs"
-                                  title="Ver y emitir Recibo Oficial Foliado en PDF"
+                                  onClick={() => reopenResolvedPaymentReport(currentCommunity.id, pay.id)}
+                                  className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] rounded-lg inline-flex items-center gap-1 cursor-pointer"
                                 >
-                                  <Printer className="w-3 h-3 mr-1" />
-                                  <span>Recibo</span>
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Volver a Pendiente</span>
                                 </button>
-                                {receiptMailButton(pay)}
-                                {receiptCorrectionButtons(pay)}
-                                <a
-                                  href={generatePaymentWhatsAppUrl(pay)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="p-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg inline-flex items-center cursor-pointer"
-                                  title="Enviar confirmación oficial de pago por WhatsApp al vecino"
-                                >
-                                  <MessageCircle className="w-3.5 h-3.5" />
-                                </a>
-                              </div>
+                              )}
                             </td>
                           </tr>
                         );
@@ -15067,6 +15355,13 @@ _Administración ARANPRO_`;
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>✅ Conciliar con Cartola y Aprobar Comprobante del Vecino (Cero Duplicados)</span>
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => openPaymentResolutionModal(neighborPendingColilla, 'ya_registrado')}
+                            className="py-1.5 px-3 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold text-xs rounded-xl cursor-pointer"
+                          >
+                            Otras opciones / Rechazar
+                          </button>
                         </div>
                       </div>
                     ) : (
@@ -19292,6 +19587,225 @@ _Administración ARANPRO_`;
           </button>
         </div>
       )}
+
+      {/* MODAL CORPORATIVO: ALTERNATIVAS DE RESOLUCIÓN DE COMPROBANTES DE VECINOS */}
+      {paymentResolutionModal && currentCommunity && (() => {
+        const { payment, mode } = paymentResolutionModal;
+        const unitMatches = (currentCommunity.units || []).filter(u =>
+          payment.unitId ? u.id === payment.unitId : String(u.number) === String(payment.unitNumber)
+        );
+        const targetUnit = unitMatches.length === 1 ? unitMatches[0] : null;
+        const unitEmail = targetUnit?.email || targetUnit?.payerEmail || targetUnit?.additionalUsers?.find(a => a?.email)?.email || '';
+        const sameUnitApproved = (currentCommunity.paymentReports || []).filter(
+          p => p.status === 'APROBADO' && p.receiptFolio &&
+            (payment.unitId && p.unitId ? p.unitId === payment.unitId : String(p.unitNumber) === String(payment.unitNumber))
+        );
+
+        const switchResolutionMode = (nextMode) => {
+          setPaymentResolutionModal({ payment, mode: nextMode });
+          setPaymentResolutionReason(getDefaultResolutionReason(nextMode, payment));
+          setPaymentResolutionLinkedFolio(nextMode === 'ya_registrado' ? (sameUnitApproved[0]?.receiptFolio || '') : '');
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-xl rounded-3xl border-2 border-[#D4B895] shadow-2xl overflow-hidden">
+              <div className="bg-[#0F3D2E] text-white px-5 py-4 border-b-2 border-[#D4B895] flex items-center justify-between gap-3">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-[#D4B895] block">
+                    Validación de Respaldos • {currentCommunity.name}
+                  </span>
+                  <h3 className="text-base font-black mt-0.5">
+                    Resolver comprobante · {getUnitLabel(currentCommunity.type, false)} {payment.unitNumber} ({payment.owner})
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPaymentResolutionModal(null)}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                {/* Resumen del comprobante informado */}
+                <div className="rounded-2xl bg-[#F5F4EF] border border-[#D4B895]/60 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-black text-slate-900 text-sm">
+                      Monto informado: <span className="text-[#0F3D2E] font-mono">{formatCLP(payment.amount)}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      Fecha: <strong>{formatDate(payment.date)}</strong> · Operación: <strong className="font-mono">{payment.transferNumber || 'S/N'}</strong>
+                    </div>
+                  </div>
+                  {payment.receiptImg && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveReceipt({
+                        documentType: 'Comprobante de Transferencia',
+                        documentNumber: payment.transferNumber || 'S/N',
+                        provider: `${getUnitLabel(currentCommunity.type, false)} ${payment.unitNumber} • ${payment.owner}`,
+                        date: payment.date,
+                        amount: payment.amount,
+                        category: 'Pago Gasto Común',
+                        description: payment.notes || `Transferencia informada por ${getUnitLabel(currentCommunity.type, false)} ${payment.unitNumber}`,
+                        receiptUrl: payment.receiptImg
+                      })}
+                      className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-[#0F3D2E] border border-[#0F3D2E]/30 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Revisar imagen adjunta</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Selector de las 3 alternativas */}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-black uppercase tracking-wider text-slate-700">
+                    Selecciona la acción a aplicar (ninguna suma saldo duplicado):
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => switchResolutionMode('imagen_no_corresponde')}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        mode === 'imagen_no_corresponde'
+                          ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/40'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className="font-black text-amber-950 block">1. Imagen no corresponde</span>
+                      <span className="text-[10.5px] text-slate-600 block mt-0.5">
+                        Descarta el respaldo y envía aviso al vecino explicando el motivo.
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => switchResolutionMode('ya_registrado')}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        mode === 'ya_registrado'
+                          ? 'bg-sky-50 border-sky-500 ring-2 ring-sky-400/40'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className="font-black text-sky-950 block">2. Ya registrado manual</span>
+                      <span className="text-[10.5px] text-slate-600 block mt-0.5">
+                        El pago ya se ingresó por cartola o WhatsApp (sin sumar doble ni rechazar).
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => switchResolutionMode('rechazar_silencioso')}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        mode === 'rechazar_silencioso'
+                          ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-300/40'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className="font-black text-rose-950 block">3. Rechazar sin notificar</span>
+                      <span className="text-[10.5px] text-slate-600 block mt-0.5">
+                        Descarta el comprobante internamente sin enviar correo ni alerta al vecino.
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Si ya fue registrado manualmente, permitir vincular el recibo aprobado existente */}
+                {mode === 'ya_registrado' && sameUnitApproved.length > 0 && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Vincular al recibo ya registrado de esta unidad (opcional):
+                    </label>
+                    <select
+                      value={paymentResolutionLinkedFolio}
+                      onChange={(e) => setPaymentResolutionLinkedFolio(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                    >
+                      <option value="">Sin vincular a un folio específico</option>
+                      {sameUnitApproved.map(rec => (
+                        <option key={rec.id} value={rec.receiptFolio}>
+                          {rec.receiptFolio} · {formatCLP(rec.amount)} ({formatDate(rec.date)} · {rec.transferNumber || 'Manual'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Mensaje al vecino o nota interna */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {mode === 'imagen_no_corresponde'
+                      ? 'Mensaje que recibirá el vecino (puedes editarlo):'
+                      : 'Constancia interna de administración:'}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={paymentResolutionReason}
+                    onChange={(e) => setPaymentResolutionReason(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]"
+                  />
+                  {mode === 'imagen_no_corresponde' ? (
+                    <p className="text-[11px] text-amber-800 font-semibold mt-1">
+                      {unitEmail
+                        ? `✉️ Se enviará automáticamente con formato oficial ARANPRO al correo registrado (${unitEmail}) y quedará visible en su portal.`
+                        : '⚠️ Esta unidad no tiene correo registrado: el mensaje quedará visible en su portal y podrás enviárselo por WhatsApp en 1 clic al confirmar.'}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      🔇 No se enviará ningún correo ni alerta al vecino, y el saldo de la vivienda se mantiene intacto.
+                    </p>
+                  )}
+                </div>
+
+                {/* Botones finales */}
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentResolutionModal(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  {mode === 'imagen_no_corresponde' && (
+                    <a
+                      href={generateRejectedPaymentWhatsAppUrl(payment, paymentResolutionReason)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Abrir en WhatsApp</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={paymentResolutionBusy}
+                    onClick={handleConfirmPaymentResolution}
+                    className={`px-4 py-2 rounded-xl text-white font-black text-xs cursor-pointer shadow-xs disabled:opacity-60 ${
+                      mode === 'imagen_no_corresponde'
+                        ? 'bg-amber-700 hover:bg-amber-800'
+                        : mode === 'ya_registrado'
+                          ? 'bg-[#0F3D2E] hover:bg-[#0A291F]'
+                          : 'bg-rose-700 hover:bg-rose-800'
+                    }`}
+                  >
+                    {paymentResolutionBusy
+                      ? 'Procesando…'
+                      : mode === 'imagen_no_corresponde'
+                        ? 'Notificar al Vecino y Descartar Respaldo'
+                        : mode === 'ya_registrado'
+                          ? 'Confirmar: Pago Ya Registrado Manualmente'
+                          : 'Rechazar Comprobante sin Notificar'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <ContextualHelpAssistant
         isOpen={helpOpen}
