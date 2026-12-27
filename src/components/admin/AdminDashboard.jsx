@@ -101,6 +101,8 @@ const groupExpensesByCategory = (expensesList) => {
     'administración',
     'administracion',
     'reparaciones',
+    'fondo de operaciones',
+    'operaciones',
     'reserva',
     'fondo de reserva'
   ];
@@ -108,7 +110,9 @@ const groupExpensesByCategory = (expensesList) => {
   (expensesList || []).forEach(exp => {
     let cat = exp.category;
     if (exp.fundSource === 'fondo_reserva') {
-      cat = 'Fondo de Reserva (Art. 14)';
+      cat = 'Fondo de Reserva (Art. 14 · Sin cobro en GC)';
+    } else if (exp.fundSource === 'fondo_operaciones') {
+      cat = 'Fondo de Operaciones (Caja Operacional · Sin cobro en GC)';
     } else if (!cat || !cat.trim()) {
       cat = 'Gastos Operacionales Generales';
     }
@@ -3162,7 +3166,7 @@ _Administración ARANPRO_`;
     const rows = (currentCommunity.expenses || []).map(e => [
       `"${e.id || ''}"`,
       `"${e.category || ''}"`,
-      `"${e.fundSource === 'fondo_reserva' ? 'Fondo de Reserva' : 'Gasto Ordinario'}"`,
+      `"${e.fundSource === 'fondo_reserva' ? 'Fondo de Reserva' : e.fundSource === 'fondo_operaciones' ? 'Fondo de Operaciones' : 'Gasto Ordinario'}"`,
       `"${(e.provider || '').replace(/"/g, '""')}"`,
       `"${e.providerRut || ''}"`,
       `"${e.documentType || ''}"`,
@@ -7063,23 +7067,31 @@ _Administración ARANPRO_`;
           }}/>;
           const allExpenses = currentCommunity.expenses || [];
           const totalOrdinary = allExpenses
-            .filter(e => e.fundSource !== 'fondo_reserva')
+            .filter(e => e.fundSource !== 'fondo_reserva' && e.fundSource !== 'fondo_operaciones')
             .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
           const totalReserve = allExpenses
             .filter(e => e.fundSource === 'fondo_reserva')
             .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+          const totalOperational = allExpenses
+            .filter(e => e.fundSource === 'fondo_operaciones')
+            .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
           const totalPaid = allExpenses.reduce((sum,e) => sum + paidToSupplier(e), 0);
-          const totalPending = totalOrdinary + totalReserve - totalPaid;
+          const totalPending = totalOrdinary + totalReserve + totalOperational - totalPaid;
           const backedCount = allExpenses.filter(e => Boolean(e.receiptUrl)).length;
           const approvedCount = allExpenses.filter(e => Boolean(e.approvedByCommittee)).length;
-          const grandTotal = totalOrdinary + totalReserve;
+          const grandTotal = totalOrdinary + totalReserve + totalOperational;
           const paidPercentage = grandTotal > 0 ? Math.round((totalPaid / grandTotal) * 100) : 100;
 
           // Filtro reactivo en tiempo real
           const filteredExpenses = allExpenses.filter(e => {
             if (expenseCategoryFilter !== 'ALL') {
               if (expenseCategoryFilter === 'fondo_reserva' && e.fundSource !== 'fondo_reserva') return false;
-              if (expenseCategoryFilter !== 'fondo_reserva' && (e.category !== expenseCategoryFilter || e.fundSource === 'fondo_reserva')) return false;
+              if (expenseCategoryFilter === 'fondo_operaciones' && e.fundSource !== 'fondo_operaciones') return false;
+              if (
+                expenseCategoryFilter !== 'fondo_reserva' &&
+                expenseCategoryFilter !== 'fondo_operaciones' &&
+                (e.category !== expenseCategoryFilter || e.fundSource === 'fondo_reserva' || e.fundSource === 'fondo_operaciones')
+              ) return false;
             }
             if (expenseStatusFilter !== 'ALL') {
               if (expenseStatusFilter === 'pagado' && e.status !== 'pagado') return false;
@@ -7162,8 +7174,8 @@ _Administración ARANPRO_`;
               ? matchingExpenses.reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0)
               : (matchingHistory?.totalExpenses || 0);
 
-            const totalOrdinary = matchingExpenses.filter(e => e.fundSource !== 'fondo_reserva').reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0) || totalExpenses;
-            const totalReserve = matchingExpenses.filter(e => e.fundSource === 'fondo_reserva').reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+            const totalOrdinary = matchingExpenses.filter(e => e.fundSource !== 'fondo_reserva' && e.fundSource !== 'fondo_operaciones').reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0) || totalExpenses;
+            const totalReserve = matchingExpenses.filter(e => e.fundSource === 'fondo_reserva' || e.fundSource === 'fondo_operaciones').reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
 
             const totalBilled = matchingHistory?.grandTotal || (totalExpenses > 0 ? Math.round(totalExpenses * 1.05) : 0);
             const totalCollected = matchingHistory?.totalCollected || (adminType === 'current' ? Math.round(totalBilled * 0.94) : Math.round(totalBilled * 0.84));
@@ -7687,9 +7699,11 @@ _Administración ARANPRO_`;
                     <Building2 className="w-5 h-5 text-amber-700" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Cargo a Fondo Reserva</div>
-                    <div className="text-xl font-black text-slate-900 truncate">{formatCLP(totalReserve)}</div>
-                    <div className="text-[10px] text-amber-700 font-medium">Art. 14 • Obras / Emergencias</div>
+                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Fondos Propios (Sin Cobro GC)</div>
+                    <div className="text-xl font-black text-slate-900 truncate">{formatCLP(totalReserve + totalOperational)}</div>
+                    <div className="text-[10px] text-slate-600 font-medium truncate">
+                      Reserva: <strong className="text-amber-800">{formatCLP(totalReserve)}</strong> · Operaciones: <strong className="text-sky-800">{formatCLP(totalOperational)}</strong>
+                    </div>
                   </div>
                 </div>
 
@@ -7808,7 +7822,8 @@ _Administración ARANPRO_`;
                     <option value="Aseo y Áreas Verdes">Aseo y Áreas Verdes</option>
                     <option value="Administración y Seguros">Administración y Seguros</option>
                     <option value="Reparaciones e Imprevistos">Reparaciones e Imprevistos</option>
-                    <option value="fondo_reserva">Cargo a Fondo de Reserva</option>
+                    <option value="fondo_operaciones">Cargo a Fondo de Operaciones (Sin cobro GC)</option>
+                    <option value="fondo_reserva">Cargo a Fondo de Reserva (Art. 14)</option>
                   </select>
 
                   {/* Selector Estado de Pago */}
@@ -7911,6 +7926,7 @@ _Administración ARANPRO_`;
                               {group.expenses.map((exp, rowIdx) => {
                                 const isPaid = exp.status === 'pagado';
                                 const isReserve = exp.fundSource === 'fondo_reserva';
+                                const isOperational = exp.fundSource === 'fondo_operaciones';
                                 const isApproved = Boolean(exp.approvedByCommittee);
                                 const isEven = rowIdx % 2 === 0;
 
@@ -7924,27 +7940,26 @@ _Administración ARANPRO_`;
                                     {/* Tipo / Imputación */}
                                     <td className="px-4 py-3.5 space-y-1 whitespace-nowrap">
                                       <div className="flex flex-col gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
+                                        <select
+                                          value={exp.fundSource || 'ordinario'}
+                                          onChange={(e) =>
                                             updateExpense(currentCommunity.id, exp.id, {
-                                              fundSource: isReserve ? 'ordinario' : 'fondo_reserva'
+                                              fundSource: e.target.value
                                             })
                                           }
-                                          title={
+                                          aria-label="Cambiar fondo de imputación del gasto"
+                                          className={`text-[10px] font-bold px-2 py-1 rounded-lg cursor-pointer transition-colors border ${
                                             isReserve
-                                              ? 'Imputado a Fondo de Reserva (se informa en la rendición sin cobrarse en el gasto común). Clic para pasar a Gasto Ordinario.'
-                                              : 'Imputado a Gasto Ordinario (se prorratea en el gasto común). Clic para pasar a Fondo de Reserva (informar sin cobrar en GC).'
-                                          }
-                                          className={`text-[10px] font-bold px-2 py-0.5 rounded text-center inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                                            isReserve
-                                              ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
-                                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                                              ? 'bg-amber-100 text-amber-950 border-amber-300'
+                                              : isOperational
+                                                ? 'bg-sky-100 text-sky-950 border-sky-300'
+                                                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                           }`}
                                         >
-                                          <span>{isReserve ? 'Fondo Reserva (Sin cobro GC)' : 'Gasto Ordinario'}</span>
-                                          <span className="opacity-60">⇄</span>
-                                        </button>
+                                          <option value="ordinario">Gasto Ordinario (Cobra GC)</option>
+                                          <option value="fondo_operaciones">Fondo Operaciones (Sin cobro GC)</option>
+                                          <option value="fondo_reserva">Fondo Reserva (Sin cobro GC)</option>
+                                        </select>
                                         {exp.isRecurring && (
                                           <span className="text-[9.5px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium border border-slate-200 text-center" title="Gasto fijo mensual repetible">
                                             Fijo Mensual
@@ -11753,9 +11768,15 @@ _Administración ARANPRO_`;
                     <span className="text-slate-600 font-medium">Fondo de Reserva ({reserveSim ? reserveSim.pct : metrics.reserveFundPercentage}%):</span>
                     <span className="font-bold text-slate-900">{formatCLP(reserveSim ? reserveSim.reserveAmount : metrics.reserveFundAmount)}</span>
                   </div>
+                  {metrics.operationalFundExpenses > 0 && (
+                    <div className="flex justify-between py-1 border-b border-slate-200/60 text-sky-900">
+                      <span>Gastos cubiertos por Fondo de Operaciones (sin cobro GC):</span>
+                      <span className="font-bold">{formatCLP(metrics.operationalFundExpenses)}</span>
+                    </div>
+                  )}
                   {metrics.reserveFundExpenses > 0 && (
                     <div className="flex justify-between py-1 border-b border-slate-200/60 text-amber-800">
-                      <span>Gastos cubiertos por Fondo de Reserva:</span>
+                      <span>Gastos cubiertos por Fondo de Reserva (sin cobro GC):</span>
                       <span className="font-bold">{formatCLP(metrics.reserveFundExpenses)}</span>
                     </div>
                   )}
@@ -13397,14 +13418,19 @@ _Administración ARANPRO_`;
               {/* Origen del Fondo y Gasto Recurrente */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-200">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Imputación Contable</label>
+                  <label className="block font-bold text-slate-700 mb-1">Imputación Contable / Fondo</label>
                   <select
                     value={newExpenseForm.fundSource}
-                    onChange={(e) => setNewExpenseForm({ ...newExpenseForm, fundSource: e.target.value })}
+                    onChange={(e) => setNewExpenseForm({
+                      ...newExpenseForm,
+                      fundSource: e.target.value,
+                      ...(e.target.value === 'fondo_operaciones' ? { isFundRecovery: false, billingInstallments: 1 } : {})
+                    })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white text-slate-800"
                   >
                     <option value="ordinario">Gasto Ordinario (se prorratea en la cuota del mes)</option>
-                    <option value="fondo_reserva">Cargo a Fondo de Reserva Acumulado (Art. 14 Ley 21.442)</option>
+                    <option value="fondo_operaciones">Cargo a Fondo de Operaciones / Caja Operacional (se informa con respaldo · NO cobra en GC ni toca Reserva)</option>
+                    <option value="fondo_reserva">Cargo a Fondo de Reserva Acumulado (Art. 14 Ley 21.442 · NO cobra en GC)</option>
                   </select>
                 </div>
                 <div className="flex items-center pt-2 sm:pt-4">
@@ -13420,7 +13446,11 @@ _Administración ARANPRO_`;
                 </div>
               </div>
 
-              {newExpenseForm.fundSource !== 'fondo_reserva' ? (
+              {newExpenseForm.fundSource === 'fondo_operaciones' ? (
+                <div className="p-3 bg-sky-50 rounded-xl border border-sky-200 text-xs text-sky-950">
+                  <strong>Fondo de Operaciones (Sin cobro en Gasto Común):</strong> Este egreso queda registrado en la Nómina de Respaldos y en el Informe de Rendición para total transparencia ante el Comité y los vecinos, pero <b>no se suma a la colilla del mes ni descuenta del Fondo de Reserva legal</b>.
+                </div>
+              ) : newExpenseForm.fundSource !== 'fondo_reserva' ? (
                 <label className="block text-sm font-semibold">Cuotas mensuales de cobro a las unidades
                   <input className="ml-2 w-20 rounded border p-1" type="number" required min="1" max={Math.max(1,Number(newExpenseForm.amount)||1)} step="1" value={newExpenseForm.billingInstallments ?? 1} onChange={e=>setNewExpenseForm({...newExpenseForm,billingInstallments:e.target.value})}/>
                   <small className="block text-slate-600">La primera cuota corresponde al período activo. Las siguientes se incluyen al emitir los próximos meses.</small>
@@ -13725,7 +13755,7 @@ _Administración ARANPRO_`;
                     ['Importe documento', formatCLP(viewingExpenseVoucher.amount)],
                     ['Pagado al proveedor', formatCLP(paidToSupplier(viewingExpenseVoucher))],
                     ['Estado', viewingExpenseVoucher.status === 'pagado' ? 'Pagado' : viewingExpenseVoucher.status === 'parcial' ? 'Pago parcial' : 'Por pagar'],
-                    ['Imputación', viewingExpenseVoucher.fundSource === 'fondo_reserva' ? 'Reserva Art. 14' : 'Gasto ordinario']
+                    ['Imputación', viewingExpenseVoucher.fundSource === 'fondo_reserva' ? 'Reserva Art. 14' : viewingExpenseVoucher.fundSource === 'fondo_operaciones' ? 'Fondo Operaciones' : 'Gasto ordinario']
                   ]}
                 />
 
@@ -13742,7 +13772,7 @@ _Administración ARANPRO_`;
                     <span>•</span>
                     <span>Período: <strong>{viewingExpenseVoucher.periodLabel || viewingExpenseVoucher.period || viewingExpenseVoucher.date?.slice(0, 7) || 'Sin informar'}</strong></span>
                     <span>•</span>
-                    <span>Imputación: <strong>{viewingExpenseVoucher.fundSource === 'fondo_reserva' ? 'Fondo de Reserva' : 'Gasto Común Ordinario'}</strong></span>
+                    <span>Imputación: <strong>{viewingExpenseVoucher.fundSource === 'fondo_reserva' ? 'Fondo de Reserva' : viewingExpenseVoucher.fundSource === 'fondo_operaciones' ? 'Fondo de Operaciones (Sin cobro GC)' : 'Gasto Común Ordinario'}</strong></span>
                   </div>
                 </div>
 
@@ -13761,7 +13791,11 @@ _Administración ARANPRO_`;
                     <div className="flex justify-between py-0.5 text-[11px]">
                       <span className="text-slate-500 font-medium">Naturaleza:</span>
                       <span className="font-bold text-slate-800">
-                        {viewingExpenseVoucher.fundSource === 'fondo_reserva' ? 'Fondo Reserva Art. 14' : 'Ordinario de Uso y Consumo'}
+                        {viewingExpenseVoucher.fundSource === 'fondo_reserva'
+                          ? 'Fondo Reserva Art. 14'
+                          : viewingExpenseVoucher.fundSource === 'fondo_operaciones'
+                            ? 'Fondo Operaciones (Sin cobro GC)'
+                            : 'Ordinario de Uso y Consumo'}
                       </span>
                     </div>
                     <div className="flex justify-between py-0.5 text-[11px]">

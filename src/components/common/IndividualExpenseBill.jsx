@@ -90,7 +90,7 @@ export function IndividualExpenseBillSheet({ community, unit, fin, totals, compa
 
   for (const item of periodCharges(community)) {
     const { expense, amount, index, count, isFundRecovery } = item;
-    if (expense.fundSource === 'fondo_reserva' && !isFundRecovery) continue;
+    if ((expense.fundSource === 'fondo_reserva' || expense.fundSource === 'fondo_operaciones') && !isFundRecovery) continue;
     let category = expense.category?.trim() || 'Gastos operacionales generales';
     if (isFundRecovery) {
       category = `Reposición Fondo Reserva: ${

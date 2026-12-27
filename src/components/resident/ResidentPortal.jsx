@@ -159,7 +159,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
         items[0]?.administrationName ||
         (isPrev ? 'Administración Anterior' : 'ARANPRO Gestión Integral');
       const ordinarySum = items
-        .filter((e) => e.fundSource !== 'fondo_reserva')
+        .filter((e) => e.fundSource !== 'fondo_reserva' && e.fundSource !== 'fondo_operaciones')
         .reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
       const resPct = histEntry?.reserveFundPercentage ?? community.reserveFundPercentage ?? 5;
       const grandTotalPeriod =

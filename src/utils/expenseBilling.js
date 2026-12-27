@@ -4,10 +4,10 @@ export function periodCharges(community) {
   const result = [];
 
   function add(expense, index) {
-    // Si es gasto ordinario puro de Fondo de Reserva (sin reposición), no se factura en el gasto común mensual.
+    // Si es gasto directo de Fondo de Reserva o de Fondo de Operaciones (sin reposición), no se factura en el gasto común mensual.
     // Pero si tiene reposición o es recuperación de fondos en cuotas (isFundRecovery / reimburseFund), SÍ se cobra la cuota mensual.
     const isRecovery = Boolean(expense.isFundRecovery || expense.reimburseFund);
-    if (expense.fundSource === 'fondo_reserva' && !isRecovery) return;
+    if ((expense.fundSource === 'fondo_reserva' || expense.fundSource === 'fondo_operaciones') && !isRecovery) return;
 
     const count = Math.max(1, Number(expense.billingInstallments) || 1);
     if (index < 1 || index > count) return;

@@ -406,6 +406,15 @@ export function ClosingRecord({ community, history, totals, getFinancials, compa
     (sum, e) => sum + (Number(e.amount) || 0),
     0
   );
+  const directOperationalExpenses = history
+    ? (history.directOperationalExpenses || [])
+    : (community.expenses || []).filter(
+        (e) => e.fundSource === 'fondo_operaciones' && !e.isFundRecovery && !e.reimburseFund
+      );
+  const directOperationalTotal = directOperationalExpenses.reduce(
+    (sum, e) => sum + (Number(e.amount) || 0),
+    0
+  );
   const pages = [balances?.slice(0, 6)];
   for (let i = 6; i < (balances?.length || 0); i += 18) pages.push(balances.slice(i, i + 18));
 
@@ -443,6 +452,14 @@ export function ClosingRecord({ community, history, totals, getFinancials, compa
             <tbody>
               {[
                 ['Gastos ordinarios registrados', source.totalExpenses],
+                ...(directOperationalTotal > 0
+                  ? [
+                      [
+                        'Gastos informados con cargo al Fondo de Operaciones (sin cobro en cuota mensual)',
+                        directOperationalTotal
+                      ]
+                    ]
+                  : []),
                 ...(directReserveTotal > 0
                   ? [
                       [

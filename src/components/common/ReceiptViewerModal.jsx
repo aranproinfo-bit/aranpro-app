@@ -11,6 +11,7 @@ export const ReceiptViewerModal = () => {
 
   const isPaid = activeReceipt.status === 'pagado';
   const isReserveFund = activeReceipt.fundSource === 'fondo_reserva';
+  const isOperationalFund = activeReceipt.fundSource === 'fondo_operaciones';
 
   const handlePrintReceipt = () => {
     const docNum = (activeReceipt.documentNumber || 'SN').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -87,8 +88,8 @@ export const ReceiptViewerModal = () => {
             <span className="font-black text-[#0F3D2E] text-base">
               {formatCLP(activeReceipt.amount)}
             </span>
-            <span className={`text-[10px] font-bold block ${isReserveFund ? 'text-amber-700' : 'text-slate-600'}`}>
-              {isReserveFund ? 'Fondo de Reserva' : 'Gasto Ordinario'}
+            <span className={`text-[10px] font-bold block ${isReserveFund ? 'text-amber-700' : isOperationalFund ? 'text-sky-700' : 'text-slate-600'}`}>
+              {isReserveFund ? 'Fondo de Reserva' : isOperationalFund ? 'Fondo de Operaciones' : 'Gasto Ordinario'}
             </span>
           </div>
           <div>

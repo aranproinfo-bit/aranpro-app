@@ -1,12 +1,13 @@
 import React from 'react';
 import { FinanceHeader, FinanceHero, FinanceSigningBlock } from '../common/FinanceStationery';
 import { formatCLP } from '../../utils/formatters';
+import { fundSourceLabel } from '../../services/fundRequests';
 
 export const DEFAULT_SALUTATION = 'Señoras integrantes del Comité de Administración:';
 export const DEFAULT_ARGUMENT =
   'Por medio de la presente, ARANPRO solicita al Comité de Administración evaluar y autorizar los egresos que se detallan a continuación, sujetos a aprobación y disponibilidad de fondos de la comunidad.';
 export const DEFAULT_CONDITIONS =
-  'Los fondos deberán destinarse exclusivamente a los conceptos aprobados. La administración conservará las boletas, facturas, comprobantes o recibos de entrega de cada egreso y rendirá documentadamente el total utilizado, restituyendo cualquier saldo no ocupado.';
+  'Los fondos deberán destinarse exclusivamente a los conceptos aprobados. La administración conservará las boletas, facturas, comprobantes o recibos de entrega de cada egreso y rendirá documentadamente el total utilizado, cuadrando cualquier variación o saldo resultante.';
 
 export const requestedTotal = (r) =>
   (r?.detail?.items || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
@@ -16,14 +17,39 @@ export const requestedByFund = (r) => {
   const reserve = items
     .filter((i) => i.fundSource === 'fondo_reserva')
     .reduce((sum, i) => sum + Number(i.amount || 0), 0);
-  const ordinary = items
-    .filter((i) => i.fundSource !== 'fondo_reserva')
+  const operational = items
+    .filter((i) => i.fundSource === 'fondo_operaciones')
     .reduce((sum, i) => sum + Number(i.amount || 0), 0);
-  return { ordinary, reserve, total: ordinary + reserve };
+  const ordinary = items
+    .filter((i) => i.fundSource !== 'fondo_reserva' && i.fundSource !== 'fondo_operaciones')
+    .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  return { ordinary, operational, reserve, total: ordinary + operational + reserve };
 };
 
 export const renderedTotal = (r) =>
   (r?.expenses || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+
+export const renderedByFund = (r) => {
+  const items = r?.expenses || [];
+  const reserve = items
+    .filter((i) => i.fundSource === 'fondo_reserva')
+    .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const operational = items
+    .filter((i) => i.fundSource === 'fondo_operaciones')
+    .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const historical = items
+    .filter((i) => i.fundSource === 'historico_sin_duplicar')
+    .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const ordinary = items
+    .filter(
+      (i) =>
+        i.fundSource !== 'fondo_reserva' &&
+        i.fundSource !== 'fondo_operaciones' &&
+        i.fundSource !== 'historico_sin_duplicar'
+    )
+    .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  return { ordinary, operational, reserve, historical, total: ordinary + operational + reserve + historical };
+};
 
 function underThousandToWords(n) {
   const units = [
@@ -136,11 +162,20 @@ const formatDate = (value) => {
   return clean;
 };
 
+const fundBadgeClass = (fs) => {
+  if (fs === 'fondo_reserva') return 'bg-amber-100 text-amber-900 border border-amber-200';
+  if (fs === 'fondo_operaciones') return 'bg-sky-100 text-sky-900 border border-sky-200';
+  if (fs === 'historico_sin_duplicar') return 'bg-slate-200 text-slate-800 border border-slate-300';
+  return 'bg-emerald-50 text-[#0f3d2e] border border-emerald-200';
+};
+
 export function FundRequestSheet({ community, company, request: r, report = false }) {
   const requested = requestedTotal(r);
   const fundSplit = requestedByFund(r);
   const spent = renderedTotal(r);
+  const renderedSplit = renderedByFund(r);
   const delivered = Number(r.delivery?.amount || 0);
+  const netBalance = delivered - spent; // >0 sobró a devolver, <0 se gastó más, 0 cuadrado exacto
   const detail = r.detail || {};
 
   const communityName = community?.bankInfo?.holderName || community?.name || 'Comunidad';
@@ -182,12 +217,25 @@ export function FundRequestSheet({ community, company, request: r, report = fals
     String(detail.proposedNote || '').trim() ||
     '';
 
+  const balanceHeroLabel =
+    netBalance === 0
+      ? 'Cuadratura exacta'
+      : netBalance > 0
+        ? 'Saldo a favor comunidad'
+        : 'Mayor gasto rendido';
+  const balanceHeroValue =
+    netBalance === 0
+      ? '$0 (Cuadrado)'
+      : netBalance > 0
+        ? formatCLP(netBalance)
+        : `+${formatCLP(Math.abs(netBalance))}`;
+
   return (
     <div id="fund-document">
       <article className="fund-sheet bg-white text-[12.5px] leading-snug text-slate-800 p-5 space-y-3">
         <FinanceHeader
           community={community}
-          title={report ? 'Rendición documentada de fondos' : 'Solicitud de autorización de egresos'}
+          title={report ? 'Rendición y cuadratura documentada de fondos' : 'Solicitud de autorización de egresos'}
           reference={r.folio}
         />
 
@@ -247,8 +295,9 @@ export function FundRequestSheet({ community, company, request: r, report = fals
             report
               ? [
                   ['Fondo entregado', formatCLP(delivered)],
-                  ['Rendido con respaldo', formatCLP(spent)],
-                  ['Reintegrado', formatCLP(r.settlement?.returned || 0)],
+                  ['Total real rendido', formatCLP(spent)],
+                  [balanceHeroLabel, balanceHeroValue],
+                  ['Comprobantes', `${(r.expenses || []).length} respaldos`],
                 ]
               : [
                   ['Total solicitado', formatCLP(requested)],
@@ -263,9 +312,10 @@ export function FundRequestSheet({ community, company, request: r, report = fals
           <div className="space-y-1">
             <p className="font-bold text-slate-900">{salutation}</p>
             <p className="text-justify">
-              Se presenta al Comité de Administración la rendición documentada de los gastos pagados y respaldados con
-              cargo a la solicitud <strong>{r.folio}</strong> ({detail.purpose}), adjuntando sus respectivos
-              comprobantes tributarios o recibos verificados en la contabilidad de la comunidad.
+              Se presenta al Comité de Administración la rendición y cuadratura documentada de los fondos entregados con
+              cargo a la solicitud <strong>{r.folio}</strong> ({detail.purpose}), detallando el valor real según boleta
+              o comprobante tributario, las variaciones respecto al monto estimado y el fondo contable definitivo donde
+              quedó registrado cada respaldo.
             </p>
           </div>
         ) : (
@@ -276,20 +326,126 @@ export function FundRequestSheet({ community, company, request: r, report = fals
         )}
 
         {/* Tabla numerada de partidas */}
-        <table className="w-full border-collapse text-left text-xs">
-          <thead className="bg-[#0f3d2e] text-white">
-            <tr>
-              <th className="py-2 px-2.5 w-11">N.º</th>
-              <th className="py-2 px-2.5">Concepto y destino de los fondos</th>
-              <th className="py-2 px-2.5 w-36">Imputación</th>
-              {report && <th className="py-2 px-2.5">Fecha · Proveedor · Documento</th>}
-              <th className="py-2 px-2.5 text-right whitespace-nowrap">Monto (CLP)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(report ? r.expenses : detail.items || []).map((row, i) => {
-              const isRes = row.fundSource === 'fondo_reserva';
-              return (
+        {report ? (
+          <table className="w-full border-collapse text-left text-[11.5px]">
+            <thead className="bg-[#0f3d2e] text-white">
+              <tr>
+                <th className="py-2 px-2 w-9">N.º</th>
+                <th className="py-2 px-2">Partida rendida · Proveedor y Respaldo</th>
+                <th className="py-2 px-2 w-36">Fondo Registrado</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">Solicitado</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">Rendido Real</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">Variación</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(r.expenses || []).map((row, i) => {
+                const reqAmt = Number(row.requestedAmount || 0);
+                const realAmt = Number(row.amount || 0);
+                const diff = reqAmt > 0 ? realAmt - reqAmt : 0;
+                return (
+                  <tr
+                    key={row.id || i}
+                    className={i % 2 === 1 ? 'bg-slate-50/70 border-b border-slate-200' : 'border-b border-slate-200'}
+                  >
+                    <td className="py-1.5 px-2 font-bold text-slate-600">{String(i + 1).padStart(2, '0')}</td>
+                    <td className="py-1.5 px-2 text-slate-900">
+                      <div className="font-bold">{row.description || row.concept}</div>
+                      <div className="text-[10.5px] text-slate-600">
+                        {formatDate(row.date)} · {row.provider || 'Comunidad'} · {row.documentType || 'Doc.'}{' '}
+                        {row.documentNumber || 'S/N'}
+                        {row.receipt?.url ? ' · Con respaldo adjunto' : ''}
+                      </div>
+                    </td>
+                    <td className="py-1.5 px-2">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${fundBadgeClass(row.fundSource)}`}>
+                        {fundSourceLabel(row.fundSource)}
+                      </span>
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-mono text-slate-500 whitespace-nowrap">
+                      {reqAmt > 0 ? formatCLP(reqAmt) : 'Adicional'}
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                      {formatCLP(realAmt)}
+                    </td>
+                    <td
+                      className={`py-1.5 px-2 text-right font-mono font-semibold whitespace-nowrap ${
+                        diff === 0 ? 'text-slate-400' : diff > 0 ? 'text-amber-800' : 'text-emerald-700'
+                      }`}
+                    >
+                      {reqAmt === 0
+                        ? `+${formatCLP(realAmt)}`
+                        : diff === 0
+                          ? 'Exacto'
+                          : `${diff > 0 ? '+' : '−'}${formatCLP(Math.abs(diff))}`}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              {renderedSplit.ordinary > 0 && (
+                <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                  <td className="py-1 px-2" colSpan={4}>
+                    Imputado a Nómina Gasto Común Ordinario (se prorratea en cuota del mes)
+                  </td>
+                  <td className="py-1 px-2 text-right whitespace-nowrap" colSpan={2}>
+                    {formatCLP(renderedSplit.ordinary)}
+                  </td>
+                </tr>
+              )}
+              {renderedSplit.operational > 0 && (
+                <tr className="bg-sky-50 text-sky-950 font-semibold border-b border-sky-200">
+                  <td className="py-1 px-2" colSpan={4}>
+                    Imputado a Fondo de Operaciones (registrado con respaldo · NO se cobra en Gasto Común)
+                  </td>
+                  <td className="py-1 px-2 text-right whitespace-nowrap" colSpan={2}>
+                    {formatCLP(renderedSplit.operational)}
+                  </td>
+                </tr>
+              )}
+              {renderedSplit.reserve > 0 && (
+                <tr className="bg-amber-50 text-amber-950 font-semibold border-b border-amber-200">
+                  <td className="py-1 px-2" colSpan={4}>
+                    Imputado a Fondo de Reserva Art. 14 (registrado con respaldo · NO se cobra en Gasto Común)
+                  </td>
+                  <td className="py-1 px-2 text-right whitespace-nowrap" colSpan={2}>
+                    {formatCLP(renderedSplit.reserve)}
+                  </td>
+                </tr>
+              )}
+              {renderedSplit.historical > 0 && (
+                <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                  <td className="py-1 px-2" colSpan={4}>
+                    Conciliado con período anterior / reemplazo de cheque (sin nuevo cargo en el mes)
+                  </td>
+                  <td className="py-1 px-2 text-right whitespace-nowrap" colSpan={2}>
+                    {formatCLP(renderedSplit.historical)}
+                  </td>
+                </tr>
+              )}
+              <tr className="bg-[#0f3d2e] text-white font-bold">
+                <td className="py-2 px-2.5" colSpan={4}>
+                  {`TOTAL REAL RENDIDO CON RESPALDO • ${numberToSpanishPesos(spent)}`}
+                </td>
+                <td className="py-2 px-2.5 text-right whitespace-nowrap text-[#e7cfad] text-[13px]" colSpan={2}>
+                  {formatCLP(spent)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        ) : (
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="bg-[#0f3d2e] text-white">
+              <tr>
+                <th className="py-2 px-2.5 w-11">N.º</th>
+                <th className="py-2 px-2.5">Concepto y destino de los fondos</th>
+                <th className="py-2 px-2.5 w-40">Fondo previsto</th>
+                <th className="py-2 px-2.5 text-right whitespace-nowrap">Monto (CLP)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(detail.items || []).map((row, i) => (
                 <tr
                   key={row.id || i}
                   className={i % 2 === 1 ? 'bg-slate-50/70 border-b border-slate-200' : 'border-b border-slate-200'}
@@ -297,81 +453,90 @@ export function FundRequestSheet({ community, company, request: r, report = fals
                   <td className="py-1.5 px-2.5 font-bold text-slate-600">{String(i + 1).padStart(2, '0')}</td>
                   <td className="py-1.5 px-2.5 text-slate-900">{row.concept}</td>
                   <td className="py-1.5 px-2.5">
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                        isRes
-                          ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                          : 'bg-emerald-50 text-[#0f3d2e] border border-emerald-200'
-                      }`}
-                    >
-                      {isRes ? 'Fondo de Reserva' : 'Gasto Común'}
+                    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${fundBadgeClass(row.fundSource)}`}>
+                      {fundSourceLabel(row.fundSource)}
                     </span>
                   </td>
-                  {report && (
-                    <td className="py-1.5 px-2.5 text-slate-600">
-                      {formatDate(row.date)} · {row.provider} · {row.documentNumber}
-                    </td>
-                  )}
                   <td className="py-1.5 px-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
                     {formatCLP(row.amount)}
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-          <tfoot>
-            {!report && fundSplit.reserve > 0 && (
-              <>
-                <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
-                  <td className="py-1.5 px-2.5" colSpan={3}>
-                    Subtotal con cargo a Gasto Común Ordinario del mes
-                  </td>
-                  <td className="py-1.5 px-2.5 text-right whitespace-nowrap">
-                    {formatCLP(fundSplit.ordinary)}
-                  </td>
-                </tr>
-                <tr className="bg-amber-50 text-amber-950 font-semibold border-b border-amber-200">
-                  <td className="py-1.5 px-2.5" colSpan={3}>
-                    Subtotal con cargo a Fondo de Reserva (No se prorratea en cobro de Gasto Común)
-                  </td>
-                  <td className="py-1.5 px-2.5 text-right whitespace-nowrap">
-                    {formatCLP(fundSplit.reserve)}
-                  </td>
-                </tr>
-              </>
-            )}
-            <tr className="bg-[#0f3d2e] text-white font-bold">
-              <td className="py-2 px-2.5" colSpan={report ? 4 : 3}>
-                {report
-                  ? `TOTAL RENDIDO CON RESPALDO • ${numberToSpanishPesos(spent)}`
-                  : `TOTAL SOLICITADO • ${numberToSpanishPesos(requested)}`}
-              </td>
-              <td className="py-2 px-2.5 text-right whitespace-nowrap text-[#e7cfad] text-[13px]">
-                {formatCLP(report ? spent : requested)}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
+              ))}
+            </tbody>
+            <tfoot>
+              {(fundSplit.reserve > 0 || fundSplit.operational > 0) && (
+                <>
+                  {fundSplit.ordinary > 0 && (
+                    <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                      <td className="py-1.5 px-2.5" colSpan={3}>
+                        Subtotal previsto a Gasto Común Ordinario del mes
+                      </td>
+                      <td className="py-1.5 px-2.5 text-right whitespace-nowrap">{formatCLP(fundSplit.ordinary)}</td>
+                    </tr>
+                  )}
+                  {fundSplit.operational > 0 && (
+                    <tr className="bg-sky-50 text-sky-950 font-semibold border-b border-sky-200">
+                      <td className="py-1.5 px-2.5" colSpan={3}>
+                        Subtotal previsto a Fondo de Operaciones (sin cobro en Gasto Común)
+                      </td>
+                      <td className="py-1.5 px-2.5 text-right whitespace-nowrap">{formatCLP(fundSplit.operational)}</td>
+                    </tr>
+                  )}
+                  {fundSplit.reserve > 0 && (
+                    <tr className="bg-amber-50 text-amber-950 font-semibold border-b border-amber-200">
+                      <td className="py-1.5 px-2.5" colSpan={3}>
+                        Subtotal previsto a Fondo de Reserva Art. 14 (sin cobro en Gasto Común)
+                      </td>
+                      <td className="py-1.5 px-2.5 text-right whitespace-nowrap">{formatCLP(fundSplit.reserve)}</td>
+                    </tr>
+                  )}
+                </>
+              )}
+              <tr className="bg-[#0f3d2e] text-white font-bold">
+                <td className="py-2 px-2.5" colSpan={3}>
+                  {`TOTAL SOLICITADO • ${numberToSpanishPesos(requested)}`}
+                </td>
+                <td className="py-2 px-2.5 text-right whitespace-nowrap text-[#e7cfad] text-[13px]">
+                  {formatCLP(requested)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        )}
 
         {/* Condiciones y Resolución del Comité */}
         {report ? (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs space-y-1">
             <p className="font-bold text-[#0f3d2e] text-[13px]">
-              {r.settlement ? 'Estado de conciliación: Rendición cerrada y conciliada' : 'Estado: Rendición en curso'}
+              {r.settlement ? 'Estado de conciliación: Rendición cerrada y cuadrada' : 'Estado: Rendición y cuadratura en curso'}
             </p>
             <p>
-              <strong>Entrega registrada:</strong> {r.delivery?.method} N.º {r.delivery?.reference} ·{' '}
-              {r.delivery?.bank} · {formatDate(r.delivery?.date)} por {formatCLP(delivered)}.
+              <strong>Entrega registrada:</strong> {r.delivery?.method} N.º {r.delivery?.reference} · {r.delivery?.bank} ·{' '}
+              {formatDate(r.delivery?.date)} por <strong>{formatCLP(delivered)}</strong>.
             </p>
             <p>
-              <strong>Saldo pendiente de justificar o reintegrar:</strong>{' '}
-              {formatCLP(delivered - spent - Number(r.settlement?.returned || 0))}
+              <strong>Resultado de cuadratura:</strong>{' '}
+              {netBalance === 0
+                ? 'Fondos 100% cuadrados sin saldo pendiente ($0 diferencia).'
+                : netBalance > 0
+                  ? `Saldo sobrante a favor de la comunidad: ${formatCLP(netBalance)}${
+                      r.settlement?.returned > 0
+                        ? ` (reintegrado: ${formatCLP(r.settlement.returned)}${r.settlement.returnRef ? ` · Op. ${r.settlement.returnRef}` : ''})`
+                        : r.settlement?.balanceDisposition
+                          ? ` (${r.settlement.balanceDisposition})`
+                          : ''
+                    }.`
+                  : `Mayor gasto respaldado respecto al monto entregado: ${formatCLP(Math.abs(netBalance))}${
+                      r.settlement?.reimbursed > 0
+                        ? ` (reembolsado: ${formatCLP(r.settlement.reimbursed)}${r.settlement.reimburseRef ? ` · Op. ${r.settlement.reimburseRef}` : ''})`
+                        : r.settlement?.balanceDisposition
+                          ? ` (${r.settlement.balanceDisposition})`
+                          : ' (a reembolsar o compensar)'
+                    }.`}
             </p>
-            {r.settlement && (
+            {r.settlement?.statement && (
               <p>
-                <strong>Conciliación bancaria:</strong> {formatDate(r.settlement.date)} · Cartola{' '}
-                {r.settlement.statement}
-                {r.settlement.returnRef ? ` · Operación de reintegro ${r.settlement.returnRef}` : ''}
+                <strong>Constancia de cierre ({formatDate(r.settlement.date)}):</strong> {r.settlement.statement}
               </p>
             )}
           </div>
@@ -417,18 +582,18 @@ export function FundRequestSheet({ community, company, request: r, report = fals
 
         <div className="pt-1 text-center">
           <div className="text-[11px] font-black tracking-wider uppercase text-[#0f3d2e]">
-            Solicitante y autorización conjunta
+            Solicitante y conformidad del comité
           </div>
           <p className="text-[10.5px] text-slate-500 mt-0.5">
-            Dos integrantes habilitados del Comité de Administración deben autorizar la solicitud. Esta autorización no
-            reemplaza las firmas bancarias ni acredita por sí sola un retiro de fondos.
+            Dos integrantes habilitados del Comité de Administración suscriben la presente{' '}
+            {report ? 'rendición documentada y cuadratura de egresos' : 'solicitud de autorización de fondos'}.
           </p>
         </div>
 
         <FinanceSigningBlock
           company={company}
           roles={['Firma integrante del comité', 'Firma integrante del comité']}
-          label={`${r.folio} · ${report ? 'Rendición documentada de fondos' : 'Solicitud de autorización de egresos'}`}
+          label={`${r.folio} · ${report ? 'Rendición y cuadratura de fondos' : 'Solicitud de autorización de egresos'}`}
         />
       </article>
     </div>

@@ -45,6 +45,7 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
   const expenses = community.expenses || [];
   const ordinaryGroups = new Map();
   const reserveDirectItems = [];
+  const operationalDirectItems = [];
 
   for (const expense of expenses) {
     const isDirectReserve =
@@ -55,6 +56,14 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
       reserveDirectItems.push(expense);
       continue;
     }
+    const isDirectOperational =
+      expense.fundSource === 'fondo_operaciones' &&
+      !expense.isFundRecovery &&
+      !expense.reimburseFund;
+    if (isDirectOperational) {
+      operationalDirectItems.push(expense);
+      continue;
+    }
     const category = expense.isFundRecovery
       ? 'Reposición Fondo de Reserva (Trabajos Mayores)'
       : expense.category?.trim() || 'Gastos operacionales generales';
@@ -63,6 +72,12 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
   }
 
   const groups = new Map(ordinaryGroups);
+  if (operationalDirectItems.length > 0) {
+    groups.set(
+      'Fondo de Operaciones (Informados con respaldo · Sin cobro en Gasto Común)',
+      operationalDirectItems
+    );
+  }
   if (reserveDirectItems.length > 0) {
     groups.set(
       'Fondo de Reserva (Informados a la comunidad · Sin cobro en Gasto Común)',
@@ -70,6 +85,7 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
     );
   }
   const reserveDirectTotal = total(reserveDirectItems, (e) => e.amount);
+  const operationalDirectTotal = total(operationalDirectItems, (e) => e.amount);
 
   const charges = periodCharges(community);
   const chargesByExpense = new Map(charges.map((charge) => [charge.expense, charge]));
@@ -229,7 +245,7 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
                       <td>
                         {!charge ? (
                           <>
-                            <b>Fondo de Reserva</b>
+                            <b>{e.fundSource === 'fondo_operaciones' ? 'Fondo de Operaciones' : 'Fondo de Reserva'}</b>
                             <small>No se cobra en GC</small>
                           </>
                         ) : charge.count > 1 ? (
@@ -284,22 +300,30 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
 
         <div className="bank">
           <h2>¿Qué se distribuye entre las unidades?</h2>
-          {reserveDirectTotal > 0 && (
+          {(reserveDirectTotal > 0 || operationalDirectTotal > 0) && (
             <>
               <Line label="Total egresos informados del período" value={spent} />
-              <div className="line">
-                <span>Asumidos por Fondo de Reserva (no se cobran)</span>
-                <span>- {money(reserveDirectTotal)}</span>
-              </div>
+              {operationalDirectTotal > 0 && (
+                <div className="line">
+                  <span>Asumidos por Fondo de Operaciones (no se cobran)</span>
+                  <span>- {money(operationalDirectTotal)}</span>
+                </div>
+              )}
+              {reserveDirectTotal > 0 && (
+                <div className="line">
+                  <span>Asumidos por Fondo de Reserva (no se cobran)</span>
+                  <span>- {money(reserveDirectTotal)}</span>
+                </div>
+              )}
             </>
           )}
           <Line label="Cobros ordinarios del mes" value={base} />
           <Line label={'Aporte al fondo de reserva · ' + reserveRate + ' %'} value={contribution} />
           <Line strong label="Total a prorratear" value={base + contribution} />
           <p>
-            {reserveDirectTotal > 0
-              ? `Los egresos financiados con el Fondo de Reserva (${money(reserveDirectTotal)}) se informan para total transparencia comunitaria y NO se cobran en la cuota mensual de gasto común.`
-              : 'Se incluye la cuota que corresponde al mes. Los gastos financiados con el fondo de reserva se detallan por separado.'}
+            {reserveDirectTotal > 0 || operationalDirectTotal > 0
+              ? `Los egresos cubiertos con Fondo de Operaciones o Fondo de Reserva (${money(reserveDirectTotal + operationalDirectTotal)}) quedan respaldados para transparencia comunitaria y NO se recargan en la cuota mensual de gasto común.`
+              : 'Se incluye la cuota que corresponde al mes. Los gastos financiados con fondos propios de la comunidad se detallan por separado.'}
           </p>
         </div>
       </section>

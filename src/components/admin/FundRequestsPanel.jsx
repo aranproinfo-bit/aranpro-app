@@ -1,14 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, FilePlus2, Pencil, PlusCircle, Printer, Trash2 } from 'lucide-react';
-import { fundRequestAction } from '../../services/fundRequests';
+import {
+  CheckCircle2,
+  Eye,
+  FileCheck,
+  FilePlus2,
+  Link2,
+  Pencil,
+  PlusCircle,
+  Printer,
+  RotateCcw,
+  Trash2,
+  Zap,
+} from 'lucide-react';
+import {
+  fundRequestAction,
+  fundSourceLabel,
+  normalizeFundSource,
+} from '../../services/fundRequests';
 import { formatCLP } from '../../utils/formatters';
 import { printDocumentDirectly } from '../../utils/printDocument';
+import { useCommunity } from '../../context/CommunityContext';
 import {
   DEFAULT_ARGUMENT,
   DEFAULT_CONDITIONS,
   DEFAULT_SALUTATION,
   FundRequestSheet,
   numberToSpanishPesos,
+  renderedByFund,
   renderedTotal,
   requestedByFund,
   requestedTotal,
@@ -21,19 +39,36 @@ const secondary =
   'border border-slate-300 hover:bg-slate-50 rounded-lg bg-white px-3 py-2 text-sm font-bold cursor-pointer';
 const amberBtn =
   'border border-amber-300 hover:bg-amber-100 rounded-lg bg-amber-50 text-amber-950 px-3 py-2 text-sm font-bold cursor-pointer';
+const skyBtn =
+  'border border-sky-300 hover:bg-sky-100 rounded-lg bg-sky-50 text-sky-950 px-3 py-2 text-sm font-bold cursor-pointer';
 const dangerBtn =
   'border border-red-200 hover:bg-red-50 text-red-700 rounded-lg bg-white px-3 py-2 text-sm font-bold cursor-pointer';
 const today = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago' }).format(new Date());
-const cleanId = (id) => String(id).replace(/^hexp-/, '');
+const cleanId = (id) => String(id || '').replace(/^hexp-/, '');
 
-const readPDF = (file) =>
+const readPDFBase64 = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
     reader.onerror = () => reject(new Error('No se pudo leer el PDF.'));
     reader.readAsDataURL(file);
   });
+
+const readDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo de respaldo.'));
+    reader.readAsDataURL(file);
+  });
+
+const fundBadgeClass = (fs) => {
+  if (fs === 'fondo_reserva') return 'bg-amber-100 text-amber-900 border border-amber-200';
+  if (fs === 'fondo_operaciones') return 'bg-sky-100 text-sky-950 border border-sky-200';
+  if (fs === 'historico_sin_duplicar') return 'bg-slate-200 text-slate-800 border border-slate-300';
+  return 'bg-emerald-50 text-[#0f3d2e] border border-emerald-200';
+};
 
 function Field({ label, hint, children, ...props }) {
   return (
@@ -54,7 +89,7 @@ function expenseToRequestItem(exp) {
   return {
     concept: labelParts.join(' — ') || 'Gasto pendiente de pago',
     amount: String(Math.round(Number(exp.amount || 0))),
-    fundSource: exp.fundSource === 'fondo_reserva' ? 'fondo_reserva' : 'ordinario',
+    fundSource: normalizeFundSource(exp.fundSource),
     sourceExpenseId: exp.id,
     category: exp.category || '',
     provider: exp.provider || '',
@@ -81,7 +116,7 @@ function RequestForm({
       return detail.items.map((row) => ({
         concept: row.concept || '',
         amount: String(row.amount || ''),
-        fundSource: row.fundSource === 'fondo_reserva' ? 'fondo_reserva' : 'ordinario',
+        fundSource: normalizeFundSource(row.fundSource),
         sourceExpenseId: row.sourceExpenseId || '',
         category: row.category || '',
         provider: row.provider || '',
@@ -94,15 +129,25 @@ function RequestForm({
     return [{ concept: '', amount: '', fundSource: 'ordinario' }];
   });
 
+  const [customFolio, setCustomFolio] = useState(initialRequest?.folio || '');
   const [proposedAmount, setProposedAmount] = useState(
     detail.proposedAmount ? String(detail.proposedAmount) : ''
   );
+  const [fastTrackDelivery, setFastTrackDelivery] = useState(false);
+  const [deliveryMethod, setDeliveryMethod] = useState('Cheque');
+  const [deliveryBank, setDeliveryBank] = useState(community?.bankInfo?.bank || 'Banco Santander');
+  const [deliveryReference, setDeliveryReference] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState(today());
+  const [deliveryAmount, setDeliveryAmount] = useState('');
 
   const total = items.reduce((s, i) => s + Number(i.amount || 0), 0);
   const reserveTotal = items
     .filter((i) => i.fundSource === 'fondo_reserva')
     .reduce((s, i) => s + Number(i.amount || 0), 0);
-  const ordinaryTotal = total - reserveTotal;
+  const operationalTotal = items
+    .filter((i) => i.fundSource === 'fondo_operaciones')
+    .reduce((s, i) => s + Number(i.amount || 0), 0);
+  const ordinaryTotal = total - reserveTotal - operationalTotal;
 
   const hasPrefill = Boolean(
     detail.proposedAmount || detail.proposedCheque || detail.proposedDate || detail.proposedNote
@@ -112,14 +157,9 @@ function RequestForm({
     setItems(items.map((row, n) => (n === i ? { ...row, [key]: value } : row)));
   }
 
-  const alreadyImportedIds = new Set(
-    items.map((it) => it.sourceExpenseId).filter(Boolean)
-  );
+  const alreadyImportedIds = new Set(items.map((it) => it.sourceExpenseId).filter(Boolean));
   const availablePending = pendingExpenses.filter((e) => !alreadyImportedIds.has(e.id));
-  const availablePendingTotal = availablePending.reduce(
-    (s, e) => s + Number(e.amount || 0),
-    0
-  );
+  const availablePendingTotal = availablePending.reduce((s, e) => s + Number(e.amount || 0), 0);
 
   const importPendingList = (listToImport) => {
     if (!listToImport.length) return;
@@ -138,8 +178,15 @@ function RequestForm({
         const formValues = Object.fromEntries(new FormData(e.currentTarget));
         onSave(initialRequest ? 'update' : 'create', {
           ...formValues,
+          customFolio: customFolio.trim(),
           proposedAmount,
           items,
+          fastTrackDelivery: !initialRequest && fastTrackDelivery,
+          deliveryMethod,
+          deliveryBank,
+          deliveryReference: deliveryReference || formValues.proposedCheque || '',
+          deliveryDate: deliveryDate || formValues.proposedDate || formValues.date,
+          deliveryAmount: deliveryAmount || proposedAmount || String(total),
           id: initialRequest ? initialRequest.id : crypto.randomUUID(),
         });
       }}
@@ -151,7 +198,7 @@ function RequestForm({
             : 'Nueva solicitud formal de autorización de egresos'}
         </h3>
         <span className="text-xs font-semibold text-slate-500">
-          {initialRequest ? 'Mantiene su folio correlativo' : 'Asignación automática de folio correlativo'}
+          {initialRequest ? 'Puedes ajustar partidas o folio' : 'Folio correlativo automático (o personalizado si ya la emitiste)'}
         </span>
       </div>
 
@@ -164,7 +211,7 @@ function RequestForm({
                 Gastos del mes pendientes por pagar ({pendingExpenses.length})
               </strong>
               <span className="text-xs text-slate-600">
-                Puedes traerlos en 1 clic a esta solicitud y además agregar abajo partidas adicionales con cargo al Fondo de Reserva.
+                Tráelos en 1 clic a esta solicitud y agrega además partidas de Fondo de Operaciones o Fondo de Reserva.
               </span>
             </div>
             {availablePending.length > 0 ? (
@@ -199,13 +246,24 @@ function RequestForm({
         </div>
       )}
 
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-3 gap-3">
         <Field label="Fecha de solicitud" type="date" name="date" defaultValue={detail.date || today()} />
         <Field
           label="Responsable de rendir"
           name="responsible"
           defaultValue={detail.responsible || company?.adminName || ''}
         />
+        <Field
+          label="Folio (opcional)"
+          hint="Déjalo vacío para asignar SF-2026-00X automático."
+        >
+          <input
+            className={control}
+            placeholder="Automático (ej. SF-2026-001)"
+            value={customFolio}
+            onChange={(e) => setCustomFolio(e.target.value)}
+          />
+        </Field>
       </div>
 
       <div className="grid sm:grid-cols-2 gap-3">
@@ -213,16 +271,13 @@ function RequestForm({
           label="Materia / Título breve del expediente"
           hint="Identifica la solicitud en el listado y en la ficha superior."
           name="purpose"
-          placeholder="Ej: Pago servicios pendientes diciembre y actividades Fondo de Reserva"
+          placeholder="Ej: Actividades navideñas, formalización acta o pago servicios dic."
           defaultValue={
             detail.purpose ||
             (seedFromPending ? 'Pago de gastos pendientes del período y egresos autorizados' : '')
           }
         />
-        <Field
-          label="Vocativo formal al Comité"
-          hint="Puedes elegir una fórmula o escribir el encabezado exacto."
-        >
+        <Field label="Vocativo formal al Comité" hint="Puedes elegir una fórmula o escribir el encabezado.">
           <>
             <input
               className={control}
@@ -243,7 +298,7 @@ function RequestForm({
 
       <Field
         label="Exposición y fundamento formal al Comité"
-        hint="Redacta el motivo o contexto de los egresos (y si incluye partidas con cargo al Fondo de Reserva que no se prorratearán en el gasto común)."
+        hint="Redacta el motivo o contexto de los egresos solicitados."
       >
         <textarea
           className={control}
@@ -258,37 +313,40 @@ function RequestForm({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-sm font-bold text-[#0f3d2e] block">
-              Detalle numerado de conceptos, imputación y montos
+              Detalle numerado de conceptos, fondo previsto y montos solicitados
             </span>
             <span className="text-xs text-slate-500">
-              Marca «Fondo de Reserva» en aquellos gastos extraordinarios (ej. Navidad, portón, notaría) que se informarán a la comunidad sin cobrarse en el Gasto Común.
+              Al momento de rendir las boletas reales podrás ajustar tanto el monto efectivo (ej. $30.000 → $25.000) como el fondo final donde se registrará.
             </span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               className={secondary}
-              onClick={() =>
-                setItems([...items, { concept: '', amount: '', fundSource: 'ordinario' }])
-              }
+              onClick={() => setItems([...items, { concept: '', amount: '', fundSource: 'ordinario' }])}
             >
-              + Concepto Gasto Común
+              + Gasto Común
+            </button>
+            <button
+              type="button"
+              className={skyBtn}
+              onClick={() => setItems([...items, { concept: '', amount: '', fundSource: 'fondo_operaciones' }])}
+            >
+              + Fondo Operaciones
             </button>
             <button
               type="button"
               className={amberBtn}
-              onClick={() =>
-                setItems([...items, { concept: '', amount: '', fundSource: 'fondo_reserva' }])
-              }
+              onClick={() => setItems([...items, { concept: '', amount: '', fundSource: 'fondo_reserva' }])}
             >
-              + Partida Fondo de Reserva
+              + Fondo Reserva
             </button>
           </div>
         </div>
 
         {items.map((item, i) => (
           <div
-            className="grid grid-cols-1 sm:grid-cols-[38px_minmax(0,2fr)_185px_minmax(110px,1fr)_auto] gap-2 items-end pt-1"
+            className="grid grid-cols-1 sm:grid-cols-[38px_minmax(0,2fr)_210px_minmax(110px,1fr)_auto] gap-2 items-end pt-1"
             key={i}
           >
             <div className="h-[38px] hidden sm:flex items-center justify-center rounded-lg bg-emerald-950/10 text-[#0f3d2e] font-black text-xs">
@@ -296,32 +354,35 @@ function RequestForm({
             </div>
             <Field
               label={`Concepto y destino ${String(i + 1).padStart(2, '0')}`}
-              placeholder="Ej: Reparación portón / Actividades navideñas / Agua potable"
+              placeholder="Ej: Reducción de acta / Adornos navideños / Agua potable"
               value={item.concept}
               onChange={(e) => change(i, 'concept', e.target.value)}
             />
             <label className="block text-sm font-semibold text-slate-800">
-              <span>Imputación</span>
+              <span>Fondo previsto</span>
               <select
                 className={
                   control +
                   (item.fundSource === 'fondo_reserva'
                     ? ' !bg-amber-50 !border-amber-300 font-bold text-amber-950'
-                    : ' font-semibold text-[#0f3d2e]')
+                    : item.fundSource === 'fondo_operaciones'
+                      ? ' !bg-sky-50 !border-sky-300 font-bold text-sky-950'
+                      : ' font-semibold text-[#0f3d2e]')
                 }
                 value={item.fundSource || 'ordinario'}
                 onChange={(e) => change(i, 'fundSource', e.target.value)}
               >
                 <option value="ordinario">Gasto Común Ordinario</option>
+                <option value="fondo_operaciones">Fondo de Operaciones (No cobra GC)</option>
                 <option value="fondo_reserva">Fondo de Reserva (No cobra GC)</option>
               </select>
             </label>
             <Field
-              label="Monto CLP"
+              label="Monto solicitado"
               type="number"
               min="1"
               step="1"
-              placeholder="250000"
+              placeholder="30000"
               value={item.amount}
               onChange={(e) => change(i, 'amount', e.target.value)}
             />
@@ -341,25 +402,93 @@ function RequestForm({
 
       <Field
         label="Condiciones de autorización y rendición"
-        hint="Cláusula formal de resguardo documental, anulación de cheques previos o reglas de restitución de saldos."
+        hint="Cláusula formal de resguardo documental, anulación de cheques previos o reglas de cuadratura."
       >
         <textarea
           className={control}
-          rows={3}
+          rows={2}
           name="conditions"
           required
           defaultValue={detail.conditions || DEFAULT_CONDITIONS}
         />
       </Field>
 
+      {/* OPCIÓN RÁPIDA PARA SOLICITUDES YA EMITIDAS Y ENTREGADAS (PASAR DIRECTO A RENDIR BOLETAS) */}
+      {!initialRequest && (
+        <div className="rounded-xl border-2 border-[#D4B895] bg-[#FDFBF7] p-3.5 space-y-3">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={fastTrackDelivery}
+              onChange={(e) => {
+                setFastTrackDelivery(e.target.checked);
+                if (e.target.checked && !deliveryAmount && total > 0) {
+                  setDeliveryAmount(String(total));
+                }
+              }}
+              className="mt-1 w-4 h-4 rounded text-[#0f3d2e]"
+            />
+            <div>
+              <span className="text-sm font-black text-[#0f3d2e] flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-amber-600" />
+                Esta solicitud ya fue emitida/aprobada y los fondos ya se entregaron (habilitar Rendición de inmediato)
+              </span>
+              <span className="text-xs text-slate-600 block">
+                Ideal para registrar las solicitudes que ya emitiste en PDF/papel y pasar directo a cuadrar sus boletas reales.
+              </span>
+            </div>
+          </label>
+
+          {fastTrackDelivery && (
+            <div className="grid sm:grid-cols-4 gap-3 pt-2 border-t border-[#D4B895]/40">
+              <Field label="Medio de entrega">
+                <select
+                  className={control}
+                  value={deliveryMethod}
+                  onChange={(e) => setDeliveryMethod(e.target.value)}
+                >
+                  <option value="Cheque">Cheque</option>
+                  <option value="Transferencia">Transferencia</option>
+                </select>
+              </Field>
+              <Field label="N.º Cheque(s) / Operación">
+                <input
+                  className={control}
+                  required={fastTrackDelivery}
+                  placeholder="Ej: 497, 498, 499"
+                  value={deliveryReference}
+                  onChange={(e) => setDeliveryReference(e.target.value)}
+                />
+              </Field>
+              <Field label="Fecha de giro / entrega">
+                <input
+                  className={control}
+                  type="date"
+                  required={fastTrackDelivery}
+                  value={deliveryDate}
+                  onChange={(e) => setDeliveryDate(e.target.value)}
+                />
+              </Field>
+              <Field label="Monto entregado (CLP)">
+                <input
+                  className={control}
+                  type="number"
+                  min="1"
+                  required={fastTrackDelivery}
+                  value={deliveryAmount || (total > 0 ? String(total) : '')}
+                  onChange={(e) => setDeliveryAmount(e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
+        </div>
+      )}
+
       <details open={hasPrefill} className="rounded-xl border border-slate-200 bg-white p-3.5">
         <summary className="cursor-pointer text-sm font-bold text-[#0f3d2e]">
-          Datos opcionales para pre-llenar el cuadro de Resolución del Comité en el PDF (cheques, fecha u observaciones)
+          Datos opcionales para pre-llenar el cuadro de Resolución del Comité en el PDF de Solicitud
         </summary>
-        <p className="text-xs text-slate-500 mt-1 mb-3">
-          Si dejas estos campos vacíos, el documento imprimirá líneas en blanco para que el Comité los complete a mano al firmar.
-        </p>
-        <div className="grid sm:grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-3 gap-3 mt-3">
           <Field label="Monto autorizado a imprimir (CLP)">
             <div className="flex gap-1.5 mt-1">
               <input
@@ -404,7 +533,7 @@ function RequestForm({
             <input
               className={control}
               name="proposedNote"
-              placeholder="Ej: Las partidas de Fondo de Reserva se informarán en la rendición sin recargo en la cuota mensual."
+              placeholder="Ej: El cheque del jardinero reemplaza al anterior que no se pudo cobrar."
               defaultValue={detail.proposedNote || ''}
             />
           </Field>
@@ -414,24 +543,368 @@ function RequestForm({
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div>
           <b className="text-base text-[#0f3d2e]">Total solicitado: {formatCLP(total)}</b>
-          {reserveTotal > 0 && (
-            <span className="block text-xs font-semibold text-amber-900">
-              Gasto Común: {formatCLP(ordinaryTotal)} · Fondo de Reserva (sin cobro en GC):{' '}
-              {formatCLP(reserveTotal)}
+          {(reserveTotal > 0 || operationalTotal > 0) && (
+            <span className="block text-xs font-semibold text-slate-700">
+              Gasto Común: <b>{formatCLP(ordinaryTotal)}</b>
+              {operationalTotal > 0 && ` · Fondo Operaciones: ${formatCLP(operationalTotal)}`}
+              {reserveTotal > 0 && ` · Fondo Reserva: ${formatCLP(reserveTotal)}`}
             </span>
           )}
-          {total > 0 && (
-            <span className="block text-xs text-slate-500">{numberToSpanishPesos(total)}</span>
-          )}
+          {total > 0 && <span className="block text-xs text-slate-500">{numberToSpanishPesos(total)}</span>}
         </div>
         <div className="flex gap-2">
           <button className={primary}>
-            {initialRequest ? 'Guardar cambios en solicitud' : 'Guardar solicitud y ver PDF'}
+            {initialRequest
+              ? 'Guardar cambios en solicitud'
+              : fastTrackDelivery
+                ? 'Guardar solicitud y pasar a Rendir Boletas'
+                : 'Guardar solicitud y ver PDF'}
           </button>
           <button type="button" className={secondary} onClick={onCancel}>
             Cancelar
           </button>
         </div>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Formulario en línea para rendir una partida con su monto real de boleta (que puede variar vs lo solicitado),
+ * elegir el fondo definitivo (Gasto Común, Fondo de Operaciones, Fondo de Reserva o Mes Anterior sin duplicar),
+ * adjuntar la boleta PDF/foto y traspasarlo automáticamente a la Nómina de Respaldos.
+ */
+function ItemRenditionForm({
+  request,
+  community,
+  item,
+  itemIndex,
+  sourcePendingExp,
+  onConfirm,
+  onCancel,
+}) {
+  const isExtra = item == null;
+  const reqAmount = isExtra ? 0 : Math.round(Number(item.amount || 0));
+  const initialReal = sourcePendingExp
+    ? String(Math.round(Number(sourcePendingExp.amount || reqAmount)))
+    : reqAmount > 0
+      ? String(reqAmount)
+      : '';
+
+  const [realAmount, setRealAmount] = useState(initialReal);
+  const [fundSource, setFundSource] = useState(
+    normalizeFundSource(sourcePendingExp?.fundSource || item?.fundSource || 'ordinario')
+  );
+  const [description, setDescription] = useState(
+    sourcePendingExp?.description || item?.concept || ''
+  );
+  const [provider, setProvider] = useState(
+    sourcePendingExp?.provider || item?.provider || ''
+  );
+  const [providerRut, setProviderRut] = useState(sourcePendingExp?.providerRut || '');
+  const [category, setCategory] = useState(
+    sourcePendingExp?.category ||
+      item?.category ||
+      (fundSource === 'fondo_reserva' ? 'Reparaciones e Imprevistos' : 'Administración y Seguros')
+  );
+  const [documentType, setDocumentType] = useState(
+    sourcePendingExp?.documentType || 'Boleta Electrónica'
+  );
+  const [documentNumber, setDocumentNumber] = useState(
+    sourcePendingExp?.documentNumber || item?.documentNumber || request.delivery?.reference || ''
+  );
+  const [date, setDate] = useState(
+    sourcePendingExp?.date || request.delivery?.date || today()
+  );
+  const [receiptUrl, setReceiptUrl] = useState(sourcePendingExp?.receiptUrl || '');
+  const [fileName, setFileName] = useState(sourcePendingExp?.fileName || '');
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const parsedReal = Math.round(Number(realAmount || 0));
+  const variance = reqAmount > 0 ? parsedReal - reqAmount : 0;
+
+  return (
+    <form
+      className="mt-3 rounded-xl border-2 border-[#0f3d2e]/30 bg-[#FDFBF7] p-4 space-y-3 text-xs"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (submitting || parsedReal <= 0 || !description.trim()) return;
+        setSubmitting(true);
+        try {
+          await onConfirm({
+            itemIndex: isExtra ? undefined : itemIndex,
+            concept: isExtra ? description.trim() : item.concept,
+            requestedAmount: reqAmount,
+            requestedFundSource: isExtra ? fundSource : normalizeFundSource(item.fundSource),
+            realAmount: parsedReal,
+            fundSource,
+            description: description.trim(),
+            provider: provider.trim() || community?.name || 'Comunidad',
+            providerRut: providerRut.trim(),
+            category,
+            documentType,
+            documentNumber: documentNumber.trim() || 'S/N',
+            date,
+            receiptUrl,
+            fileName,
+            notes: notes.trim(),
+            existingExpenseId: sourcePendingExp?.id || '',
+          });
+        } finally {
+          setSubmitting(false);
+        }
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D4B895]/50">
+        <div>
+          <span className="text-[10px] font-black uppercase tracking-wider text-[#0f3d2e] bg-[#D4B895]/40 px-2 py-0.5 rounded">
+            {isExtra ? 'Comprobante adicional en esta rendición' : `Rendición y Cuadratura · Partida ${String(itemIndex + 1).padStart(2, '0')}`}
+          </span>
+          <h4 className="text-sm font-black text-slate-900 mt-1">
+            {isExtra ? 'Registrar nuevo respaldo rendido' : item.concept}
+          </h4>
+        </div>
+        {!isExtra && (
+          <div className="text-right">
+            <span className="text-[11px] text-slate-500 block">
+              Monto solicitado: <strong className="text-slate-800">{formatCLP(reqAmount)}</strong>
+            </span>
+            {parsedReal > 0 && (
+              <span
+                className={`text-xs font-black ${
+                  variance === 0
+                    ? 'text-emerald-700'
+                    : variance < 0
+                      ? 'text-emerald-800'
+                      : 'text-amber-800'
+                }`}
+              >
+                {variance === 0
+                  ? '✓ Exacto a lo solicitado ($0 diferencia)'
+                  : variance < 0
+                    ? `Ahorro / Menor gasto: −${formatCLP(Math.abs(variance))} (quedan disponibles en la solicitud)`
+                    : `Mayor valor en boleta: +${formatCLP(variance)} sobre lo solicitado`}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* FILA PRINCIPAL: MONTO REAL DE LA BOLETA Y FONDO DEFINITIVO EN NÓMINA */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block font-black text-slate-800 mb-1">
+            Monto Real según Boleta / Respaldo ($ CLP) *
+          </label>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            required
+            value={realAmount}
+            onChange={(e) => setRealAmount(e.target.value)}
+            placeholder="Ej: 25000 o 85000"
+            className="w-full px-3 py-2 rounded-lg border-2 border-[#0f3d2e]/40 bg-white text-sm font-mono font-black text-[#0f3d2e]"
+          />
+        </div>
+
+        <div>
+          <label className="block font-black text-slate-800 mb-1">
+            ¿Dónde registrar este gasto en la Nómina? *
+          </label>
+          <select
+            value={fundSource}
+            onChange={(e) => setFundSource(e.target.value)}
+            className={`w-full px-3 py-2 rounded-lg border-2 text-xs font-bold ${
+              fundSource === 'fondo_operaciones'
+                ? 'bg-sky-50 border-sky-400 text-sky-950'
+                : fundSource === 'fondo_reserva'
+                  ? 'bg-amber-50 border-amber-400 text-amber-950'
+                  : fundSource === 'historico_sin_duplicar'
+                    ? 'bg-slate-100 border-slate-400 text-slate-900'
+                    : 'bg-emerald-50 border-emerald-400 text-[#0f3d2e]'
+            }`}
+          >
+            <option value="ordinario">
+              Gasto Común Ordinario (Se registra en Nómina y SÍ se cobra en el mes)
+            </option>
+            <option value="fondo_operaciones">
+              Fondo de Operaciones (Se registra con respaldo · NO cobra en GC ni toca Reserva)
+            </option>
+            <option value="fondo_reserva">
+              Fondo de Reserva Art. 14 (Se registra con respaldo · NO cobra en GC)
+            </option>
+            <option value="historico_sin_duplicar">
+              Mes Anterior / Reemplazo de Cheque (Solo cuadra la solicitud sin crear gasto nuevo)
+            </option>
+          </select>
+        </div>
+      </div>
+
+      {/* Explicación clara del impacto contable elegido */}
+      <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-[11px] text-slate-700">
+        {fundSource === 'ordinario' && (
+          <span>
+            📌 <b>Gasto Común Ordinario:</b> Se registrará pagado y visado en la <b>Nómina de Respaldos</b> por{' '}
+            <b>{formatCLP(parsedReal)}</b> y se incluirá en el prorrateo del Gasto Común del mes.
+          </span>
+        )}
+        {fundSource === 'fondo_operaciones' && (
+          <span>
+            🛡️ <b>Fondo de Operaciones (Caja Operacional):</b> Se registrará pagado y con su respaldo en la{' '}
+            <b>Nómina de Respaldos</b> y en el <b>Informe de Rendición</b> para transparencia ante los vecinos, pero{' '}
+            <b>NO se cobrará en el Gasto Común del mes ni descontará del Fondo de Reserva</b>.
+          </span>
+        )}
+        {fundSource === 'fondo_reserva' && (
+          <span>
+            🏛️ <b>Fondo de Reserva (Art. 14):</b> Se registrará con respaldo en la <b>Nómina</b> e{' '}
+            <b>Informe de Rendición</b> con cargo al Fondo de Reserva acumulado, <b>sin cobrarse en el Gasto Común</b>.
+          </span>
+        )}
+        {fundSource === 'historico_sin_duplicar' && (
+          <span>
+            🕓 <b>Reemplazo de cheque / Gasto de mes anterior:</b> Cuadra los <b>{formatCLP(parsedReal)}</b> en esta
+            solicitud de fondos sin agregar un gasto nuevo a la nómina del mes actual.
+          </span>
+        )}
+      </div>
+
+      {/* DATOS DEL COMPROBANTE / BOLETA */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="sm:col-span-2">
+          <label className="block font-bold text-slate-700 mb-1">Glosa / Concepto para la Nómina *</label>
+          <input
+            type="text"
+            required
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+          />
+        </div>
+        <div>
+          <label className="block font-bold text-slate-700 mb-1">Categoría</label>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+          >
+            <option value="Servicios Básicos (Uso y Consumo)">Servicios Básicos (Uso y Consumo)</option>
+            <option value="Aseo y Áreas Verdes">Aseo y Áreas Verdes</option>
+            <option value="Mantención Periódica">Mantención Periódica</option>
+            <option value="Administración y Seguros">Administración y Seguros</option>
+            <option value="Reparaciones e Imprevistos">Reparaciones e Imprevistos</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="block font-bold text-slate-700 mb-1">Proveedor / Emisor Boleta</label>
+          <input
+            type="text"
+            placeholder="Ej: Notaría / Comercio / Prestador"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value)}
+            className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+          />
+        </div>
+        <div>
+          <label className="block font-bold text-slate-700 mb-1">Tipo de Respaldo</label>
+          <select
+            value={documentType}
+            onChange={(e) => setDocumentType(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+          >
+            <option value="Boleta Electrónica">Boleta Electrónica</option>
+            <option value="Factura Electrónica">Factura Electrónica</option>
+            <option value="Boleta / Recibo Notaría">Boleta / Recibo Notaría</option>
+            <option value="Recibo Firmado / Comprobante">Recibo Firmado / Comprobante</option>
+            <option value="Boleta de Honorarios">Boleta de Honorarios</option>
+            <option value="Comprobante Bancario">Comprobante Bancario</option>
+          </select>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">N.º Boleta / Folio</label>
+            <input
+              type="text"
+              placeholder="Ej: 48192"
+              value={documentNumber}
+              onChange={(e) => setDocumentNumber(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">Fecha Boleta</label>
+            <input
+              type="date"
+              required
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* ADJUNTAR BOLETA / PDF / FOTO */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+        <div>
+          <label className="block font-bold text-slate-700 mb-1">
+            Respaldo Digital (Boleta PDF o Fotografía)
+          </label>
+          <label className="flex items-center justify-between px-3 py-2 rounded-lg border border-dashed border-[#0f3d2e]/40 bg-white hover:bg-emerald-50/50 cursor-pointer">
+            <span className="font-bold text-[#0f3d2e] truncate">
+              {fileName ? `✓ Adjunto: ${fileName}` : '📎 Subir boleta o comprobante (PDF / Imagen)'}
+            </span>
+            <input
+              type="file"
+              accept="application/pdf,image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const dataUrl = await readDataUrl(file);
+                setReceiptUrl(dataUrl);
+                setFileName(file.name);
+              }}
+            />
+          </label>
+        </div>
+        <div>
+          <label className="block font-bold text-slate-700 mb-1">RUT Proveedor / Nota breve (opcional)</label>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              placeholder="RUT opcional"
+              value={providerRut}
+              onChange={(e) => setProviderRut(e.target.value)}
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+            />
+            <input
+              type="text"
+              placeholder="Observación opcional"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
+        <button type="button" onClick={onCancel} className={secondary + ' !text-xs'}>
+          Cancelar
+        </button>
+        <button type="submit" disabled={submitting || parsedReal <= 0} className={primary + ' text-xs'}>
+          {submitting
+            ? 'Guardando…'
+            : sourcePendingExp
+              ? `✓ Actualizar gasto en Nómina (${formatCLP(parsedReal)}) y Rendir`
+              : fundSource === 'historico_sin_duplicar'
+                ? `✓ Cuadrar Partida (${formatCLP(parsedReal)}) sin duplicar en Nómina`
+                : `✓ Guardar Rendición (${formatCLP(parsedReal)}) y Registrar en Nómina`}
+        </button>
       </div>
     </form>
   );
@@ -443,14 +916,15 @@ function ProcessRequest({
   used,
   onSave,
   onNewExpense,
-  onQuickPayAndLink,
-  onQuickCreateAndLink,
+  onRenderItemWithReceipt,
+  onUnlinkRenderedItem,
   onDownload,
-  onProof,
+  onViewReceipt,
 }) {
   const [decision, setDecision] = useState('aprobada');
+  const [activeItemFormIdx, setActiveItemFormIdx] = useState(null); // number | 'extra' | null
   const [selectedExpense, setSelectedExpense] = useState('');
-  const [selectedConcept, setSelectedConcept] = useState(r.detail.items?.[0]?.concept || '');
+  const [selectedItemIdx, setSelectedItemIdx] = useState('0');
 
   const currentExpenses = (community.expenses || []).filter(
     (e) => Number(e.amount) > 0 && !used.has(cleanId(e.id))
@@ -459,8 +933,12 @@ function ProcessRequest({
     (e) => Number(e.amount) > 0 && !used.has(cleanId(e.id))
   );
 
-  const outstanding = Number(r.delivery?.amount || 0) - renderedTotal(r);
-  const split = requestedByFund(r);
+  const delivered = Number(r.delivery?.amount || 0);
+  const spent = renderedTotal(r);
+  const netBalance = delivered - spent; // >0 sobró dinero; <0 se gastó más; ===0 cuadrado exacto
+  const splitReq = requestedByFund(r);
+  const splitRend = renderedByFund(r);
+
   const submit = (action) => (e) => {
     e.preventDefault();
     onSave(action, Object.fromEntries(new FormData(e.currentTarget)));
@@ -468,40 +946,113 @@ function ProcessRequest({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl bg-emerald-50 p-4 border border-emerald-200/70 space-y-1">
-        <strong>
-          {r.folio} · {r.detail.purpose}
-        </strong>
-        <p className="text-sm text-slate-700">
-          {r.detail.responsible} · {r.detail.date} · Estado: <b className="uppercase">{r.stage}</b>
-        </p>
-        <p className="text-sm">
-          Solicitado {formatCLP(requestedTotal(r))}
-          {split.reserve > 0 &&
-            ` (Gasto Común ${formatCLP(split.ordinary)} · Fondo Reserva ${formatCLP(split.reserve)})`}
-          {r.decision && ' · Autorizado ' + formatCLP(r.decision.amount)}
-          {r.delivery && ' · Entregado ' + formatCLP(r.delivery.amount)}
-        </p>
-        {r.delivery && (
-          <p className="text-sm font-semibold text-[#0f3d2e]">
-            {r.delivery.method} {r.delivery.reference} · {r.delivery.bank} · Conciliado hasta ahora:{' '}
-            {formatCLP(renderedTotal(r))} · Pendiente por vincular:{' '}
-            {formatCLP(outstanding - (r.settlement?.returned || 0))}
+      {/* CABECERA Y CUADRATURA EN TIEMPO REAL */}
+      <div className="rounded-2xl bg-gradient-to-br from-emerald-50 to-[#F5F4EF] p-4 border border-emerald-200 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-widest bg-[#0f3d2e] text-[#D4B895] px-2.5 py-0.5 rounded-full">
+              {r.folio} · Estado: {r.stage}
+            </span>
+            <h3 className="text-base font-black text-slate-900 mt-1">{r.detail.purpose}</h3>
+            <p className="text-xs text-slate-600">
+              Responsable: <b>{r.detail.responsible}</b> · Fecha solicitud: <b>{r.detail.date}</b>
+              {r.delivery && (
+                <>
+                  {' '}
+                  · Entrega: <b>{r.delivery.method} N.º {r.delivery.reference}</b> ({r.delivery.bank})
+                </>
+              )}
+            </p>
+          </div>
+          {r.signed && (
+            <button
+              type="button"
+              className="underline text-xs font-bold text-[#0f3d2e] cursor-pointer"
+              onClick={onDownload}
+            >
+              Descargar PDF firmado adjunto
+            </button>
+          )}
+        </div>
+
+        {r.delivery ? (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+            <div className="rounded-xl bg-white border border-slate-200 p-3">
+              <span className="text-[10px] font-bold uppercase text-slate-500 block">1. Fondo Entregado</span>
+              <strong className="text-base font-black text-slate-900">{formatCLP(delivered)}</strong>
+              <span className="text-[10px] text-slate-500 block">Solicitado original: {formatCLP(requestedTotal(r))}</span>
+            </div>
+
+            <div className="rounded-xl bg-white border border-emerald-300 p-3">
+              <span className="text-[10px] font-bold uppercase text-emerald-800 block">2. Total Real Rendido</span>
+              <strong className="text-base font-black text-[#0f3d2e]">{formatCLP(spent)}</strong>
+              <span className="text-[10px] text-slate-600 block">{r.expenses.length} comprobante(s) respaldado(s)</span>
+            </div>
+
+            <div
+              className={`rounded-xl p-3 border ${
+                netBalance === 0
+                  ? 'bg-[#0f3d2e] text-white border-[#0f3d2e]'
+                  : netBalance > 0
+                    ? 'bg-amber-50 text-amber-950 border-amber-300'
+                    : 'bg-sky-50 text-sky-950 border-sky-300'
+              }`}
+            >
+              <span
+                className={`text-[10px] font-bold uppercase block ${
+                  netBalance === 0 ? 'text-[#D4B895]' : ''
+                }`}
+              >
+                3. Cuadratura (Entregado vs Boletas)
+              </span>
+              <strong className="text-base font-black block">
+                {netBalance === 0
+                  ? '✓ $0 (100% Cuadrado)'
+                  : netBalance > 0
+                    ? `Sobrante: ${formatCLP(netBalance)}`
+                    : `Mayor gasto: +${formatCLP(Math.abs(netBalance))}`}
+              </strong>
+              <span className={`text-[10px] block ${netBalance === 0 ? 'text-white/80' : 'opacity-80'}`}>
+                {netBalance === 0
+                  ? 'Listo para cerrar o imprimir acta'
+                  : netBalance > 0
+                    ? 'Por rendir o reintegrar a la comunidad'
+                    : 'Exceso respaldado por reembolsar o compensar'}
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-white border border-slate-200 p-3">
+              <span className="text-[10px] font-bold uppercase text-slate-500 block">4. Destino en Nómina</span>
+              <div className="text-[11px] space-y-0.5 mt-0.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Gasto Común:</span>
+                  <b className="text-[#0f3d2e]">{formatCLP(splitRend.ordinary)}</b>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-sky-800">Fondo Operaciones:</span>
+                  <b className="text-sky-900">{formatCLP(splitRend.operational)}</b>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-amber-800">Fondo Reserva:</span>
+                  <b className="text-amber-900">{formatCLP(splitRend.reserve)}</b>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-700">
+            Total solicitado: <b>{formatCLP(requestedTotal(r))}</b> (Gasto Común: {formatCLP(splitReq.ordinary)}
+            {splitReq.operational > 0 ? ` · Fondo Operaciones: ${formatCLP(splitReq.operational)}` : ''}
+            {splitReq.reserve > 0 ? ` · Fondo Reserva: ${formatCLP(splitReq.reserve)}` : ''})
+            {r.decision ? ` · Autorizado por Comité: ${formatCLP(r.decision.amount)}` : ''}
           </p>
-        )}
-        {r.signed && (
-          <button
-            className="underline text-sm font-bold text-[#0f3d2e] mt-1 cursor-pointer"
-            onClick={onDownload}
-          >
-            Descargar autorización firmada adjunta
-          </button>
         )}
       </div>
 
+      {/* PASO A: RESOLUCIÓN DEL COMITÉ */}
       {r.stage === 'solicitada' && (
         <form onSubmit={submit('decide')} className="space-y-3 rounded-xl border border-slate-200 p-4">
-          <h3 className="font-bold text-[#0f3d2e]">Registrar resolución del comité</h3>
+          <h3 className="font-bold text-[#0f3d2e]">Paso 1 · Registrar resolución del Comité</h3>
           <div className="grid sm:grid-cols-2 gap-3">
             <Field label="Resolución">
               <select
@@ -510,7 +1061,7 @@ function ProcessRequest({
                 value={decision}
                 onChange={(e) => setDecision(e.target.value)}
               >
-                <option value="aprobada">Aprobada según solicitud</option>
+                <option value="aprobada">Aprobada según solicitud ({formatCLP(requestedTotal(r))})</option>
                 <option value="modificada">Aprobada con modificaciones</option>
                 <option value="rechazada">Rechazada</option>
               </select>
@@ -524,9 +1075,9 @@ function ProcessRequest({
             />
           </div>
           <Field
-            label="Integrantes que resolvieron o referencia al acta"
+            label="Integrantes que autorizaron o referencia"
             name="members"
-            placeholder="Ej: Autorización conjunta 2 integrantes del Comité"
+            defaultValue="Autorización conjunta Comité de Administración"
           />
           {decision === 'modificada' && (
             <Field
@@ -544,142 +1095,194 @@ function ProcessRequest({
             defaultValue={r.detail.proposedNote || ''}
           />
           <Field
-            label="Acta o solicitud firmada escaneada (PDF opcional, hasta 5 MB)"
+            label="Solicitud firmada escaneada (PDF opcional, hasta 5 MB)"
             type="file"
             name="pdf"
             required={false}
             accept="application/pdf"
           />
-          <button className={primary}>Guardar resolución</button>
+          <button className={primary}>Guardar resolución del Comité</button>
         </form>
       )}
 
+      {/* PASO B: ENTREGA DE FONDOS */}
       {r.stage === 'autorizada' && (
         <form onSubmit={submit('deliver')} className="space-y-3 rounded-xl border border-slate-200 p-4">
-          <h3 className="font-bold text-[#0f3d2e]">Registrar entrega de fondos (cheque o transferencia)</h3>
+          <h3 className="font-bold text-[#0f3d2e]">Paso 2 · Registrar entrega de fondos (cheque o transferencia)</h3>
           <div className="grid sm:grid-cols-2 gap-3">
             <Field label="Medio">
               <select className={control} name="method">
-                <option>Cheque</option>
-                <option>Transferencia</option>
+                <option value="Cheque">Cheque</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Efectivo / Caja Chica">Efectivo / Caja Chica</option>
               </select>
             </Field>
-            <Field label="Banco" name="bank" defaultValue={community.bankInfo?.bank} />
+            <Field label="Banco" name="bank" defaultValue={community.bankInfo?.bank || 'Banco Santander'} />
             <Field
               label="Número de cheque(s) u operación"
               name="reference"
+              placeholder="Ej: 497, 498, 499"
               defaultValue={r.detail.proposedCheque || ''}
             />
             <Field
               label="Fecha de entrega"
               type="date"
               name="date"
-              min={r.decision.date}
-              defaultValue={today()}
+              defaultValue={r.detail.proposedDate || today()}
             />
             <Field
               label="Monto entregado CLP"
               name="amount"
               type="number"
               min="1"
-              max={r.decision.amount}
-              defaultValue={r.decision.amount}
+              defaultValue={r.decision?.amount || requestedTotal(r)}
             />
           </div>
-          <button className={primary}>Registrar entrega</button>
+          <button className={primary}>Registrar entrega y abrir Mesa de Rendición</button>
         </form>
       )}
 
-      {/* CHECKLIST DE PARTIDAS PARA VINCULAR DE A POCO */}
+      {/* PASO C: MESA DE RENDICIÓN Y CUADRATURA POR PARTIDA (CON VARIACIÓN DE MONTO Y FONDO) */}
       {r.stage === 'por rendir' && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
-          <div>
-            <h3 className="font-bold text-[#0f3d2e]">
-              Avance por partida (puedes ir vinculando de a poco)
-            </h3>
-            <p className="text-xs text-slate-600">
-              Cada partida puede conciliarse cuando tengas el pago listo, ya sea con un gasto del mes actual, con un gasto histórico del mes pasado o pasándola directamente al Fondo de Reserva.
-            </p>
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-black text-base text-[#0f3d2e]">
+                Mesa de Rendición y Cuadratura por Partida
+              </h3>
+              <p className="text-xs text-slate-600">
+                Haz clic en <b>«Rendir con Boleta / Ajustar Monto y Fondo»</b> en cada partida para ingresar el valor real de la boleta (aunque sea menor o mayor al solicitado), subir el respaldo y enviarlo a <b>Gasto Común</b>, <b>Fondo de Operaciones</b> o <b>Fondo de Reserva</b>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveItemFormIdx(activeItemFormIdx === 'extra' ? null : 'extra')}
+              className={secondary + ' !text-xs inline-flex items-center gap-1'}
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-[#0f3d2e]" />
+              <span>+ Rendir boleta adicional</span>
+            </button>
           </div>
 
-          <div className="divide-y divide-slate-200 bg-white rounded-xl border border-slate-200 px-3">
+          {activeItemFormIdx === 'extra' && (
+            <ItemRenditionForm
+              request={r}
+              community={community}
+              item={null}
+              itemIndex={undefined}
+              sourcePendingExp={null}
+              onCancel={() => setActiveItemFormIdx(null)}
+              onConfirm={async (payload) => {
+                await onRenderItemWithReceipt(r, payload);
+                setActiveItemFormIdx(null);
+              }}
+            />
+          )}
+
+          <div className="divide-y divide-slate-200 bg-white rounded-xl border border-slate-200 px-3.5">
             {(r.detail.items || []).map((item, idx) => {
-              const linkedForConcept = (r.expenses || []).filter(
-                (e) => e.concept === item.concept
+              const linkedForItem = (r.expenses || []).filter((e) =>
+                e.itemIndex !== undefined ? e.itemIndex === idx : e.concept === item.concept
               );
-              const linkedSum = linkedForConcept.reduce(
-                (s, e) => s + Number(e.amount || 0),
-                0
-              );
-              const isCovered = linkedSum >= Number(item.amount || 0);
-              const isRes = item.fundSource === 'fondo_reserva';
+              const linkedSum = linkedForItem.reduce((s, e) => s + Number(e.amount || 0), 0);
+              const isRendered = linkedForItem.length > 0;
+              const diff = linkedSum - Number(item.amount || 0);
               const sourcePendingExp = item.sourceExpenseId
                 ? (community.expenses || []).find(
                     (e) => e.id === item.sourceExpenseId && !used.has(cleanId(e.id))
                   )
                 : null;
+              const isOpen = activeItemFormIdx === idx;
 
               return (
-                <div
-                  key={idx}
-                  className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <div className="space-y-0.5 min-w-0">
+                <div key={idx} className="py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono font-black text-slate-500">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <strong className="text-slate-900">{item.concept}</strong>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${fundBadgeClass(item.fundSource)}`}>
+                          Previsto: {fundSourceLabel(item.fundSource)}
+                        </span>
+                      </div>
+
+                      <div className="text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span>
+                          Solicitado: <b>{formatCLP(item.amount)}</b>
+                        </span>
+                        {isRendered ? (
+                          <>
+                            <span>
+                              · Rendido con boleta: <b className="text-[#0f3d2e]">{formatCLP(linkedSum)}</b>
+                            </span>
+                            <span
+                              className={`font-bold ${
+                                diff === 0
+                                  ? 'text-emerald-700'
+                                  : diff < 0
+                                    ? 'text-emerald-800'
+                                    : 'text-amber-800'
+                              }`}
+                            >
+                              ({diff === 0
+                                ? 'Monto exacto'
+                                : diff < 0
+                                  ? `−${formatCLP(Math.abs(diff))} menor a lo solicitado`
+                                  : `+${formatCLP(diff)} mayor a lo solicitado`})
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-amber-800 font-semibold">· Pendiente de rendir</span>
+                        )}
+                      </div>
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono font-black text-slate-500">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <strong className="text-slate-900">{item.concept}</strong>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          isRes
-                            ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                            : 'bg-emerald-50 text-[#0f3d2e] border border-emerald-200'
+                      {isRendered && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-bold">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Rendida ({fundSourceLabel(linkedForItem[0]?.fundSource)})
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveItemFormIdx(isOpen ? null : idx)}
+                        className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer inline-flex items-center gap-1.5 ${
+                          isOpen
+                            ? 'bg-slate-200 text-slate-800'
+                            : isRendered
+                              ? 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-300'
+                              : 'bg-[#0f3d2e] hover:bg-[#16523e] text-white shadow-2xs'
                         }`}
                       >
-                        {isRes ? 'Fondo de Reserva' : 'Gasto Común'}
-                      </span>
-                    </div>
-                    <div className="text-slate-500">
-                      Solicitado: <b>{formatCLP(item.amount)}</b> · Conciliado:{' '}
-                      <b className={isCovered ? 'text-emerald-700' : 'text-amber-800'}>
-                        {formatCLP(linkedSum)}
-                      </b>
+                        <FileCheck className="w-3.5 h-3.5" />
+                        <span>
+                          {isOpen
+                            ? 'Cerrar formulario'
+                            : isRendered
+                              ? '+ Agregar otra boleta a esta partida'
+                              : 'Rendir con Boleta / Ajustar Monto y Fondo'}
+                        </span>
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {isCovered ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-bold">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Conciliada
-                      </span>
-                    ) : sourcePendingExp ? (
-                      <button
-                        type="button"
-                        onClick={() => onQuickPayAndLink(r, item, sourcePendingExp)}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#0f3d2e] hover:bg-[#16523e] text-white font-bold cursor-pointer"
-                      >
-                        ✓ Marcar Pagado y Vincular
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onQuickCreateAndLink(r, item)}
-                        className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer inline-flex items-center gap-1 ${
-                          isRes
-                            ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300'
-                        }`}
-                        title="Crea este gasto en la nómina con la imputación indicada y lo deja vinculado a esta solicitud"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>
-                          Crear en {isRes ? 'Fondo Reserva' : 'Gastos'} y Vincular
-                        </span>
-                      </button>
-                    )}
-                  </div>
+                  {isOpen && (
+                    <ItemRenditionForm
+                      request={r}
+                      community={community}
+                      item={item}
+                      itemIndex={idx}
+                      sourcePendingExp={sourcePendingExp}
+                      onCancel={() => setActiveItemFormIdx(null)}
+                      onConfirm={async (payload) => {
+                        await onRenderItemWithReceipt(r, payload);
+                        setActiveItemFormIdx(null);
+                      }}
+                    />
+                  )}
                 </div>
               );
             })}
@@ -687,160 +1290,249 @@ function ProcessRequest({
         </div>
       )}
 
+      {/* LISTADO DE COMPROBANTES YA RENDIDOS EN ESTA SOLICITUD */}
       {r.expenses.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <h4 className="text-xs font-black uppercase tracking-wider text-[#0f3d2e]">
-            Comprobantes ya vinculados a {r.folio} ({r.expenses.length})
+            Comprobantes rendidos y cuadrados en {r.folio} ({r.expenses.length})
           </h4>
           <ul className="divide-y rounded-xl border border-slate-200 px-4 bg-white">
-            {r.expenses.map((e) => (
-              <li key={e.id} className="py-2.5 flex flex-wrap gap-2 justify-between text-sm">
-                <span>
-                  <b>{e.concept}</b> · {e.provider} · Doc. {e.documentNumber || 'S/N'} ·{' '}
-                  <b>{formatCLP(e.amount)}</b>{' '}
-                  {e.fundSource === 'fondo_reserva' && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 ml-1">
-                      Fondo Reserva
-                    </span>
-                  )}
-                  {e.periodOrigin && e.periodOrigin !== 'activo' && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 ml-1">
-                      Histórico {e.periodOrigin}
-                    </span>
-                  )}
-                  {e.matches === false && (
-                    <strong className="text-amber-800 ml-1">Difiere de la nómina actual</strong>
-                  )}{' '}
-                  {e.receipt?.url && (
-                    <button
-                      className="underline text-[#0f3d2e] font-semibold cursor-pointer ml-1"
-                      onClick={() => onProof(e.id)}
-                    >
-                      Ver respaldo
-                    </button>
-                  )}
-                </span>
-                {r.stage === 'por rendir' && (
-                  <button
-                    className="underline text-red-700 text-xs font-bold cursor-pointer"
-                    onClick={() => onSave('unlink', { expenseId: e.id })}
-                  >
-                    Desvincular
-                  </button>
-                )}
-              </li>
-            ))}
+            {r.expenses.map((e) => {
+              const reqAmt = Number(e.requestedAmount || 0);
+              const diff = reqAmt > 0 ? Number(e.amount || 0) - reqAmt : 0;
+              return (
+                <li key={e.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <b className="text-slate-900">{e.description || e.concept}</b>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${fundBadgeClass(e.fundSource)}`}>
+                        {fundSourceLabel(e.fundSource)}
+                      </span>
+                      {e.periodOrigin && e.periodOrigin !== 'activo' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                          Histórico {e.periodOrigin}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-slate-600">
+                      {e.provider} · {e.documentType || 'Doc.'} <b>{e.documentNumber || 'S/N'}</b> · Fecha: {e.date} ·{' '}
+                      Rendido: <b className="text-[#0f3d2e] text-sm">{formatCLP(e.amount)}</b>
+                      {reqAmt > 0 && diff !== 0 && (
+                        <span className={`ml-1.5 font-bold ${diff < 0 ? 'text-emerald-700' : 'text-amber-800'}`}>
+                          (Solicitado {formatCLP(reqAmt)} · {diff > 0 ? '+' : '−'}{formatCLP(Math.abs(diff))})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {e.receipt?.url && (
+                      <button
+                        type="button"
+                        className="px-2.5 py-1 rounded-lg bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0f3d2e] border border-[#D4B895] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        onClick={() => onViewReceipt(e)}
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Ver Boleta</span>
+                      </button>
+                    )}
+                    {r.stage === 'por rendir' && (
+                      <button
+                        type="button"
+                        className="px-2.5 py-1 rounded-lg border border-red-200 hover:bg-red-50 text-red-700 font-bold cursor-pointer"
+                        onClick={() => onUnlinkRenderedItem(r, e)}
+                      >
+                        Quitar / Corregir
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
 
-      {r.stage === 'por rendir' && (
-        <>
+      {/* VINCULAR CON UN GASTO YA CARGADO PREVIAMENTE EN LA NÓMINA O EN EL HISTÓRICO */}
+      {r.stage === 'por rendir' && (currentExpenses.length > 0 || historicalExpenses.length > 0) && (
+        <details className="rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="font-bold text-sm text-[#0f3d2e] cursor-pointer flex items-center gap-1.5">
+            <Link2 className="w-4 h-4" />
+            <span>¿El gasto o boleta ya lo habías registrado antes en Nómina o Histórico? Vincúlalo aquí</span>
+          </summary>
           <form
-            className="space-y-3 rounded-xl border border-slate-200 p-4"
+            className="space-y-3 mt-3 pt-3 border-t border-slate-100"
             onSubmit={(e) => {
               e.preventDefault();
               if (!selectedExpense) return;
-              onSave('link', { expenseId: selectedExpense, concept: selectedConcept });
+              const idxNum = Number(selectedItemIdx);
+              const item = r.detail.items?.[idxNum];
+              onSave('link', {
+                expenseId: selectedExpense,
+                itemIndex: Number.isFinite(idxNum) ? idxNum : undefined,
+                concept: item?.concept || 'Gasto vinculado',
+                requestedAmount: item?.amount || 0,
+                requestedFundSource: item?.fundSource || 'ordinario',
+              });
               setSelectedExpense('');
             }}
           >
-            <h3 className="font-bold text-[#0f3d2e]">
-              Vincular con un gasto existente (mes en curso o mes anterior / traspaso)
-            </h3>
-            <p className="text-xs text-slate-600">
-              Selecciona cualquier gasto del mes actual (Ordinario o Fondo de Reserva) o del histórico del administrador anterior para ir cuadrando esta solicitud paso a paso.
-            </p>
-            <button type="button" onClick={() => onNewExpense(r)} className={secondary}>
-              + Abrir formulario completo de nuevo gasto con respaldo
-            </button>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="Gasto existente en Nómina actual o Histórico">
+                <select
+                  className={control}
+                  required
+                  value={selectedExpense}
+                  onChange={(e) => setSelectedExpense(e.target.value)}
+                >
+                  <option value="">Seleccionar gasto existente…</option>
+                  {currentExpenses.length > 0 && (
+                    <optgroup label="📌 Gastos en Nómina del Mes Actual">
+                      {currentExpenses.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.date} · {e.provider || 'Comunidad'} · {e.description} · {formatCLP(e.amount)} [
+                          {fundSourceLabel(e.fundSource)}]
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {historicalExpenses.length > 0 && (
+                    <optgroup label="🕓 Histórico / Meses Anteriores">
+                      {historicalExpenses.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          [{e.periodLabel || e.period || 'Histórico'}] {e.provider || 'Proveedor'} · {e.description} ·{' '}
+                          {formatCLP(e.amount)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </Field>
 
-            <Field label="Gasto disponible en nómina actual o histórico">
-              <select
-                className={control}
-                required
-                name="expenseId"
-                value={selectedExpense}
-                onChange={(e) => setSelectedExpense(e.target.value)}
-              >
-                <option value="">Seleccionar gasto para vincular…</option>
-                {currentExpenses.length > 0 && (
-                  <optgroup label="📌 Gastos del Mes en Curso">
-                    {currentExpenses.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.date} · {e.provider || 'Comunidad'} · {e.description} ·{' '}
-                        {formatCLP(e.amount)} [
-                        {e.fundSource === 'fondo_reserva' ? 'Fondo Reserva' : 'Gasto Común'} ·{' '}
-                        {e.status === 'pagado' ? 'Pagado' : 'Se marcará Pagado'}]
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {historicalExpenses.length > 0 && (
-                  <optgroup label="🕓 Histórico / Meses Anteriores (Traspaso Admin. Anterior)">
-                    {historicalExpenses.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        [{e.periodLabel || e.period || 'Histórico'}] {e.provider || 'Proveedor'} ·{' '}
-                        {e.description} · {formatCLP(e.amount)}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </Field>
+              <Field label="Partida de esta solicitud que cubre">
+                <select
+                  className={control}
+                  value={selectedItemIdx}
+                  onChange={(e) => setSelectedItemIdx(e.target.value)}
+                >
+                  {r.detail.items.map((i, n) => (
+                    <option key={n} value={String(n)}>
+                      {String(n + 1).padStart(2, '0')} · {i.concept} (Solicitado {formatCLP(i.amount)})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
 
-            <Field label="Imputar a la partida de esta solicitud">
-              <select
-                className={control}
-                name="concept"
-                value={selectedConcept}
-                onChange={(e) => setSelectedConcept(e.target.value)}
-              >
-                {r.detail.items.map((i, n) => (
-                  <option key={n} value={i.concept}>
-                    {String(n + 1).padStart(2, '0')} · {i.concept} ({formatCLP(i.amount)} ·{' '}
-                    {i.fundSource === 'fondo_reserva' ? 'Fondo Reserva' : 'Gasto Común'})
-                  </option>
-                ))}
-              </select>
-            </Field>
-
-            <button className={primary} disabled={!selectedExpense}>
-              Vincular gasto a la solicitud
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button className={primary + ' text-xs'} disabled={!selectedExpense}>
+                Vincular gasto existente a la partida
+              </button>
+              <button type="button" onClick={() => onNewExpense(r)} className={secondary + ' !text-xs'}>
+                + Abrir formulario general de Nómina
+              </button>
+            </div>
           </form>
+        </details>
+      )}
 
-          <details className="border border-slate-200 rounded-xl p-4">
-            <summary className="font-bold cursor-pointer text-[#0f3d2e]">
-              Conciliar con cartola bancaria y cerrar rendición completa
-            </summary>
-            <form onSubmit={submit('close')} className="mt-3 space-y-3">
-              <p className="text-sm text-slate-600">
-                Cuando ya hayas terminado de vincular todos los comprobantes de esta solicitud, contrasta el cargo de{' '}
-                {formatCLP(r.delivery.amount)} con {r.delivery.method.toLowerCase()}{' '}
-                {r.delivery.reference} en {r.delivery.bank}.
-              </p>
-              <Field label="Cartola y referencia del movimiento cotejado" name="statement" />
+      {/* CIERRE DE LA RENDICIÓN Y CUADRATURA DE SALDOS (EXACTO, SOBRANTE O REEMBOLSO) */}
+      {r.stage === 'por rendir' && r.expenses.length > 0 && (
+        <div className="border-2 border-[#0f3d2e]/30 rounded-2xl bg-emerald-50/40 p-4 space-y-3">
+          <h3 className="font-black text-sm text-[#0f3d2e]">
+            Cerrar y Cuadrar Rendición de {r.folio}
+          </h3>
+          <form onSubmit={submit('close')} className="space-y-3">
+            <div className="grid sm:grid-cols-2 gap-3">
               <Field
-                label="Fecha de conciliación"
+                label="Fecha de cierre de rendición"
                 type="date"
-                min={r.delivery.date}
                 name="date"
                 defaultValue={today()}
               />
               <Field
-                label={'Monto efectivamente devuelto (saldo ' + formatCLP(outstanding) + ')'}
-                type="number"
-                name="returned"
-                min="0"
-                max={outstanding}
-                defaultValue={outstanding === 0 ? 0 : ''}
+                label="Constancia / Referencia en cartola o acta"
+                name="statement"
+                defaultValue={
+                  netBalance === 0
+                    ? `Rendición cuadrada al 100% con respaldos (${r.delivery?.method} ${r.delivery?.reference})`
+                    : netBalance > 0
+                      ? `Rendición con saldo a favor de la comunidad por ${formatCLP(netBalance)}`
+                      : `Rendición con mayor gasto respaldado por ${formatCLP(Math.abs(netBalance))}`
+                }
               />
-              {outstanding > 0 && <Field label="N.º de operación del reintegro" name="returnRef" />}
-              <button className={primary}>Cerrar rendición conciliada</button>
-            </form>
-          </details>
-        </>
+            </div>
+
+            {netBalance > 0 && (
+              <div className="grid sm:grid-cols-3 gap-3 p-3 rounded-xl bg-amber-50 border border-amber-200">
+                <Field
+                  label={`Monto reintegrado al banco (Sobrante ${formatCLP(netBalance)})`}
+                  type="number"
+                  name="returned"
+                  min="0"
+                  max={netBalance}
+                  defaultValue={netBalance}
+                />
+                <Field
+                  label="N.º transferencia / depósito reintegro"
+                  name="returnRef"
+                  required={false}
+                  placeholder="Opcional si queda en caja chica"
+                />
+                <Field
+                  label="Destino si no se depositó aún"
+                  name="balanceDisposition"
+                  required={false}
+                  placeholder="Ej: Queda en caja chica a rendir"
+                />
+              </div>
+            )}
+
+            {netBalance < 0 && (
+              <div className="grid sm:grid-cols-3 gap-3 p-3 rounded-xl bg-sky-50 border border-sky-200">
+                <Field
+                  label={`Monto reembolsado al responsable (Diferencia ${formatCLP(Math.abs(netBalance))})`}
+                  type="number"
+                  name="reimbursed"
+                  min="0"
+                  defaultValue={0}
+                />
+                <Field
+                  label="N.º operación de reembolso (opcional)"
+                  name="reimburseRef"
+                  required={false}
+                  placeholder="Si ya se reembolsó"
+                />
+                <Field
+                  label="Tratamiento de la diferencia"
+                  name="balanceDisposition"
+                  required={false}
+                  defaultValue="Pendiente de reembolso o compensación con próximo giro"
+                />
+              </div>
+            )}
+
+            <button className={primary}>
+              ✓ Confirmar Cuadratura y Cerrar Rendición
+            </button>
+          </form>
+        </div>
+      )}
+
+      {r.stage === 'rendida' && (
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-bold text-[#0f3d2e]">
+            ✓ Esta solicitud se encuentra cerrada y cuadrada ({r.settlement?.date}). Puedes imprimir su Acta de Rendición en PDF arriba o reabrirla si necesitas corregir alguna boleta.
+          </span>
+          <button
+            type="button"
+            onClick={() => onSave('reopen', {})}
+            className={secondary + ' !text-xs inline-flex items-center gap-1'}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reabrir rendición para editar</span>
+          </button>
+        </div>
       )}
     </div>
   );
@@ -854,6 +1546,7 @@ export default function FundRequestsPanel({
   autoCreateFromPending = false,
   onConsumedAutoCreate,
 }) {
+  const { setActiveReceipt } = useCommunity();
   const [rows, setRows] = useState([]);
   const [active, setActive] = useState('');
   const [creating, setCreating] = useState(Boolean(autoCreateFromPending));
@@ -861,6 +1554,7 @@ export default function FundRequestsPanel({
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState('');
@@ -910,7 +1604,7 @@ export default function FundRequestsPanel({
 
   const r = rows.find((x) => x.id === active);
 
-  async function save(action, data) {
+  async function save(action, data, extraUpdates = null) {
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
@@ -918,15 +1612,17 @@ export default function FundRequestsPanel({
     try {
       if (data.pdf instanceof File) {
         if (data.pdf.size > 5242880) throw new Error('Elige un PDF de hasta 5 MB.');
-        data.pdf = data.pdf.size ? await readPDF(data.pdf) : '';
+        data.pdf = data.pdf.size ? await readPDFBase64(data.pdf) : '';
       }
 
-      // Si al vincular un gasto del mes actual aún estaba como "por pagar", lo marcamos pagado con la referencia de la entrega
-      if (action === 'link' && data.expenseId) {
+      let nextExpensesList = extraUpdates?.expenses || null;
+
+      // Si se vincula un gasto existente del mes actual que aún estaba "por pagar", marcarlo pagado
+      if (action === 'link' && data.expenseId && !nextExpensesList) {
         const curList = communityRef.current.expenses || [];
         const matchCur = curList.find((e) => e.id === data.expenseId);
         if (matchCur && matchCur.status !== 'pagado') {
-          const nextExpenses = curList.map((e) =>
+          nextExpensesList = curList.map((e) =>
             e.id === matchCur.id
               ? {
                   ...e,
@@ -937,22 +1633,41 @@ export default function FundRequestsPanel({
                 }
               : e
           );
-          communityRef.current = { ...communityRef.current, expenses: nextExpenses };
-          if (typeof onUpdateCommunity === 'function') {
-            onUpdateCommunity(communityRef.current.id, { expenses: nextExpenses });
-          }
         }
       }
 
+      if (nextExpensesList) {
+        communityRef.current = { ...communityRef.current, expenses: nextExpensesList };
+      }
+
+      let savedFundRequests = communityRef.current.fundRequests;
+      const ctx = {
+        community: communityRef.current,
+        actor: company?.adminName || 'Administración',
+        onSaveRequests: (nextList) => {
+          savedFundRequests = nextList;
+          communityRef.current = { ...communityRef.current, fundRequests: nextList };
+        },
+      };
+
       const payload =
-        action === 'create' ? data : { ...data, id: r.id, revision: r.revision };
-      const id = await fundRequestAction(community.id, action, payload, makeContext());
+        action === 'create' ? data : { ...data, id: data.id || r.id, revision: data.revision || r.revision };
+      const id = await fundRequestAction(community.id, action, payload, ctx);
+
+      // Persistir en un solo update atómico tanto fundRequests como community.expenses para no pisar estados
+      if (typeof onUpdateCommunity === 'function') {
+        onUpdateCommunity(communityRef.current.id, {
+          fundRequests: savedFundRequests,
+          ...(nextExpensesList ? { expenses: nextExpensesList } : {}),
+        });
+      }
+
       setCreating(false);
       setSeedPendingMode(false);
       setEditing(false);
       setConfirmDelete(false);
       setActive(action === 'delete' ? '' : id);
-      if (action === 'create' || action === 'update') setPreview('request');
+      if ((action === 'create' && !data.fastTrackDelivery) || action === 'update') setPreview('request');
       if (action === 'delete') setPreview('');
       await refresh();
     } catch (e) {
@@ -963,74 +1678,169 @@ export default function FundRequestsPanel({
     }
   }
 
-  // Acción rápida 1: Marcar un gasto pendiente de origen como Pagado y vincularlo en 1 clic
-  async function handleQuickPayAndLink(req, item, pendingExp) {
-    await save('link', { expenseId: pendingExp.id, concept: item.concept });
-  }
+  // Rendir partida ajustando monto real de boleta + fondo definitivo y traspasando a Nómina de Respaldos
+  async function handleRenderItemWithReceipt(req, payload) {
+    const curExpenses = communityRef.current.expenses || [];
 
-  // Acción rápida 2: Crear una partida (ej. Navidad / Portón en Fondo de Reserva) en community.expenses y vincularla en 1 clic
-  async function handleQuickCreateAndLink(req, item) {
-    if (locked.current) return;
-    const isRes = item.fundSource === 'fondo_reserva';
-    const newExpId = `exp-sf-${Date.now()}`;
-    const newExp = {
-      id: newExpId,
-      billingInstallments: 1,
-      partialPaid: 0,
-      pensionProofVerified: false,
-      category:
-        item.category ||
-        (isRes ? 'Reparaciones e Imprevistos' : 'Administración y Seguros'),
-      description: item.concept,
-      provider: item.provider || community.name || 'Comunidad',
-      providerRut: community.rut || community.bankInfo?.rut || '',
-      documentType: 'Comprobante / Egreso Autorizado',
-      documentNumber: req.delivery?.reference || req.folio,
-      date: req.delivery?.date || today(),
-      amount: Math.round(Number(item.amount || 0)),
-      fundSource: isRes ? 'fondo_reserva' : 'ordinario',
-      isRecurring: false,
-      status: 'pagado',
-      paymentDate: req.delivery?.date || today(),
-      paymentReference: req.delivery?.reference || req.folio,
-      paymentMethod: (req.delivery?.method || 'cheque').toLowerCase(),
-      approvedByCommittee: true,
-      approvedAt: req.decision?.date || today(),
-      receiptUrl: '',
-      fileName: '',
-      receiptNotes: `Originado y conciliado desde Solicitud de Fondos ${req.folio}${isRes ? ' (con cargo al Fondo de Reserva, sin cobro en Gasto Común)' : ''}.`,
-    };
-    const nextExpenses = [newExp, ...(communityRef.current.expenses || [])];
-    communityRef.current = { ...communityRef.current, expenses: nextExpenses };
-    if (typeof onUpdateCommunity === 'function') {
-      onUpdateCommunity(communityRef.current.id, { expenses: nextExpenses });
+    // Caso especial: Mes anterior / reemplazo de cheque (cuadra la solicitud sin crear gasto nuevo en Nómina)
+    if (payload.fundSource === 'historico_sin_duplicar') {
+      await save('link', {
+        id: req.id,
+        revision: req.revision,
+        itemIndex: payload.itemIndex,
+        concept: payload.concept,
+        requestedAmount: payload.requestedAmount,
+        requestedFundSource: payload.requestedFundSource,
+        fundSource: 'historico_sin_duplicar',
+        notes: payload.notes,
+        directEntry: {
+          id: `hist-link-${Date.now()}`,
+          amount: payload.realAmount,
+          fundSource: 'historico_sin_duplicar',
+          period: 'mes_anterior',
+          description: payload.description,
+          provider: payload.provider,
+          providerRut: payload.providerRut,
+          documentType: payload.documentType,
+          documentNumber: payload.documentNumber,
+          date: payload.date,
+          receiptUrl: payload.receiptUrl,
+          fileName: payload.fileName,
+          receiptNotes: payload.notes,
+        },
+      });
+      setNotice(`Partida "${payload.description}" cuadrada por ${formatCLP(payload.realAmount)} sin duplicar gasto en el mes actual.`);
+      setTimeout(() => setNotice(''), 6500);
+      return;
     }
-    await save('link', { expenseId: newExpId, concept: item.concept });
+
+    let targetExpenseId = payload.existingExpenseId;
+    let nextExpenses;
+
+    if (targetExpenseId && curExpenses.some((e) => e.id === targetExpenseId)) {
+      // Actualizar gasto pendiente existente con el monto real, fondo definitivo, boleta y estado pagado
+      nextExpenses = curExpenses.map((e) =>
+        e.id === targetExpenseId
+          ? {
+              ...e,
+              description: payload.description,
+              provider: payload.provider,
+              providerRut: payload.providerRut || e.providerRut || '',
+              category: payload.category,
+              documentType: payload.documentType,
+              documentNumber: payload.documentNumber,
+              date: payload.date,
+              amount: payload.realAmount,
+              fundSource: payload.fundSource,
+              status: 'pagado',
+              paymentDate: req.delivery?.date || payload.date,
+              paymentReference: req.delivery?.reference || req.folio,
+              paymentMethod: (req.delivery?.method || 'cheque').toLowerCase(),
+              approvedByCommittee: true,
+              approvedAt: req.decision?.date || today(),
+              receiptUrl: payload.receiptUrl || e.receiptUrl || '',
+              fileName: payload.fileName || e.fileName || '',
+              receiptNotes:
+                payload.notes ||
+                e.receiptNotes ||
+                `Rendido en ${req.folio} (${fundSourceLabel(payload.fundSource)}).`,
+            }
+          : e
+      );
+    } else {
+      // Crear el nuevo gasto respaldado directamente en la Nómina de Respaldos de la comunidad
+      targetExpenseId = `exp-sf-${Date.now()}`;
+      const newExp = {
+        id: targetExpenseId,
+        billingInstallments: 1,
+        partialPaid: 0,
+        pensionProofVerified: false,
+        category: payload.category,
+        description: payload.description,
+        provider: payload.provider,
+        providerRut: payload.providerRut,
+        documentType: payload.documentType,
+        documentNumber: payload.documentNumber,
+        date: payload.date,
+        amount: payload.realAmount,
+        fundSource: payload.fundSource,
+        isRecurring: false,
+        status: 'pagado',
+        paymentDate: req.delivery?.date || payload.date,
+        paymentReference: req.delivery?.reference || req.folio,
+        paymentMethod: (req.delivery?.method || 'cheque').toLowerCase(),
+        approvedByCommittee: true,
+        approvedAt: req.decision?.date || today(),
+        receiptUrl: payload.receiptUrl || '',
+        fileName: payload.fileName || '',
+        receiptNotes:
+          payload.notes ||
+          `Rendido desde Solicitud de Fondos ${req.folio} (${fundSourceLabel(payload.fundSource)}).`,
+      };
+      nextExpenses = [newExp, ...curExpenses];
+    }
+
+    await save(
+      'link',
+      {
+        id: req.id,
+        revision: req.revision,
+        expenseId: targetExpenseId,
+        itemIndex: payload.itemIndex,
+        concept: payload.concept,
+        requestedAmount: payload.requestedAmount,
+        requestedFundSource: payload.requestedFundSource,
+        fundSource: payload.fundSource,
+        notes: payload.notes,
+      },
+      { expenses: nextExpenses }
+    );
+
+    setNotice(
+      `✓ Rendido por ${formatCLP(payload.realAmount)} y registrado en Nómina de Respaldos bajo «${fundSourceLabel(payload.fundSource)}».`
+    );
+    setTimeout(() => setNotice(''), 6500);
   }
 
-  async function proof(expenseId) {
-    try {
-      const file = await fundRequestAction(
-        community.id,
-        'proof',
-        { id: r.id, expenseId },
-        makeContext()
-      );
-      const url = new URL(file.url);
-      const anchor = document.createElement('a');
-      if (url.protocol === 'https:') {
-        anchor.href = url.href;
-        anchor.target = '_blank';
-        anchor.rel = 'noopener noreferrer';
-      } else if (/^data:(application\/pdf|image\/(?:jpeg|png|webp));base64,/i.test(file.url)) {
-        anchor.href = file.url;
-        anchor.download = file.name || 'Respaldo';
-      } else {
-        throw new Error('El enlace del respaldo no es compatible. Revisa el archivo original.');
-      }
-      anchor.click();
-    } catch (e) {
-      setError(e.message);
+  async function handleUnlinkRenderedItem(req, renderedEntry) {
+    // Si el gasto en Nómina fue autogenerado desde esta solicitud (exp-sf-...), quitarlo también de Nómina para poder corregirlo limpio sin duplicar
+    const isAutoCreated = String(renderedEntry.id || '').startsWith('exp-sf-');
+    const nextExpenses = isAutoCreated
+      ? (communityRef.current.expenses || []).filter((e) => e.id !== renderedEntry.id)
+      : null;
+
+    await save(
+      'unlink',
+      { id: req.id, revision: req.revision, expenseId: renderedEntry.id },
+      nextExpenses ? { expenses: nextExpenses } : null
+    );
+  }
+
+  function handleViewReceipt(entry) {
+    const live = (community.expenses || []).find((e) => cleanId(e.id) === cleanId(entry.id));
+    const url = entry?.receipt?.url || live?.receiptUrl || '';
+    if (!url) {
+      setError('Este ítem aún no tiene archivo PDF o imagen adjunta.');
+      return;
+    }
+    if (setActiveReceipt) {
+      setActiveReceipt({
+        documentType: entry.documentType || live?.documentType || 'Boleta / Respaldo Rendido',
+        documentNumber: entry.documentNumber || live?.documentNumber || 'S/N',
+        provider: entry.provider || live?.provider || 'Proveedor',
+        providerRut: entry.providerRut || live?.providerRut || '',
+        date: entry.date || live?.date || today(),
+        paymentDate: r?.delivery?.date || entry.date,
+        paymentReference: r?.delivery?.reference || r?.folio,
+        amount: entry.amount,
+        fundSource: entry.fundSource,
+        status: 'pagado',
+        approvedByCommittee: true,
+        category: live?.category || 'Rendición de Fondos',
+        description: entry.description || entry.concept,
+        receiptUrl: url,
+        fileName: entry?.receipt?.name || live?.fileName || 'Respaldo',
+      });
     }
   }
 
@@ -1061,10 +1871,10 @@ export default function FundRequestsPanel({
       <header className="flex justify-between gap-3 flex-wrap">
         <div>
           <h2 className="font-black text-xl text-[#0f3d2e]">
-            Fondos por rendir y autorización de egresos
+            Fondos por rendir, autorización y cuadratura de boletas
           </h2>
           <p className="text-sm text-slate-600">
-            Solicitudes numeradas con gastos pendientes o Fondo de Reserva, y conciliación paso a paso con mes actual o histórico.
+            Registra tus solicitudes numeradas y rinde luego las boletas reales cuadrando variaciones de monto e imputándolas a <b>Gasto Común</b>, <b>Fondo de Operaciones</b> o <b>Fondo de Reserva</b>.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 items-start">
@@ -1108,38 +1918,81 @@ export default function FundRequestsPanel({
       {error && (
         <p
           role="alert"
-          className="text-red-800 bg-red-50 border border-red-200 p-3 rounded-lg text-sm font-medium"
+          className="text-red-800 bg-red-50 border border-red-200 p-3 rounded-xl text-sm font-medium"
         >
           {error}
         </p>
       )}
 
+      {notice && (
+        <p
+          role="status"
+          className="text-[#0f3d2e] bg-emerald-50 border border-emerald-300 p-3 rounded-xl text-xs font-bold"
+        >
+          {notice}
+        </p>
+      )}
+
       <fieldset disabled={busy || loading} className="space-y-4">
         {!creating && !editing && rows.length > 0 && (
-          <Field label="Expediente numerado">
-            <select
-              className={control}
-              value={active}
-              onChange={(e) => {
-                setActive(e.target.value);
-                setPreview('');
-                setConfirmDelete(false);
-              }}
-            >
-              <option value="">Seleccionar solicitud ({rows.length})</option>
-              {rows.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.folio} · {x.detail.purpose} · {formatCLP(requestedTotal(x))} · ({x.stage})
-                </option>
-              ))}
-            </select>
-          </Field>
+          <div className="space-y-2">
+            <label className="block text-xs font-black uppercase tracking-wider text-slate-600">
+              Solicitudes registradas ({rows.length})
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {rows.map((x) => {
+                const isSelected = x.id === active;
+                const xSpent = renderedTotal(x);
+                const xDeliv = Number(x.delivery?.amount || 0);
+                return (
+                  <button
+                    key={x.id}
+                    type="button"
+                    onClick={() => {
+                      setActive(x.id);
+                      setPreview('');
+                      setConfirmDelete(false);
+                    }}
+                    className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0f3d2e] text-white border-[#0f3d2e] shadow-sm'
+                        : 'bg-slate-50/80 hover:bg-slate-100 text-slate-800 border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className={`font-mono font-black ${isSelected ? 'text-[#D4B895]' : 'text-[#0f3d2e]'}`}>
+                        {x.folio}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          isSelected
+                            ? 'bg-white/15 text-white'
+                            : x.stage === 'rendida'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : x.stage === 'por rendir'
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {x.stage}
+                      </span>
+                    </div>
+                    <div className="font-bold text-xs truncate mt-1">{x.detail.purpose}</div>
+                    <div className={`text-[11px] mt-1 ${isSelected ? 'text-white/80' : 'text-slate-500'}`}>
+                      Solicitado: <b>{formatCLP(requestedTotal(x))}</b>
+                      {xDeliv > 0 && ` · Rendido: ${formatCLP(xSpent)}`}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         {loading && <p className="text-sm text-slate-500">Cargando solicitudes…</p>}
         {!loading && !error && !creating && !rows.length && (
           <p className="text-sm text-slate-500">
-            Aún no hay solicitudes registradas para esta comunidad.
+            Aún no hay solicitudes registradas en este condominio. Haz clic en <b>Nueva solicitud</b> para registrar tus solicitudes emitidas y cuadrar sus boletas.
           </p>
         )}
 
@@ -1172,7 +2025,7 @@ export default function FundRequestsPanel({
                   className={preview === 'request' ? primary : secondary}
                   onClick={() => setPreview(preview === 'request' ? '' : 'request')}
                 >
-                  Ver solicitud formal / PDF
+                  Ver PDF Solicitud ({r.folio})
                 </button>
                 {r.delivery && (
                   <button
@@ -1180,38 +2033,38 @@ export default function FundRequestsPanel({
                     className={preview === 'report' ? primary : secondary}
                     onClick={() => setPreview(preview === 'report' ? '' : 'report')}
                   >
-                    Ver rendición / PDF
+                    Ver PDF Rendición y Cuadratura
                   </button>
                 )}
-                {r.stage === 'solicitada' && (
-                  <>
-                    <button
-                      type="button"
-                      className={secondary}
-                      onClick={() => {
-                        setEditing(true);
-                        setConfirmDelete(false);
-                      }}
-                    >
-                      <Pencil className="inline w-3.5 h-3.5 mr-1" />
-                      Editar solicitud
-                    </button>
-                    <button
-                      type="button"
-                      className={dangerBtn}
-                      onClick={() => setConfirmDelete(true)}
-                    >
-                      <Trash2 className="inline w-3.5 h-3.5 mr-1" />
-                      Eliminar borrador
-                    </button>
-                  </>
+                {(r.stage === 'solicitada' || r.stage === 'autorizada' || r.stage === 'por rendir') && (
+                  <button
+                    type="button"
+                    className={secondary}
+                    onClick={() => {
+                      setEditing(true);
+                      setConfirmDelete(false);
+                    }}
+                  >
+                    <Pencil className="inline w-3.5 h-3.5 mr-1" />
+                    Editar partidas / folio
+                  </button>
+                )}
+                {(r.stage === 'solicitada' || (r.expenses || []).length === 0) && (
+                  <button
+                    type="button"
+                    className={dangerBtn}
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    <Trash2 className="inline w-3.5 h-3.5 mr-1" />
+                    Eliminar solicitud
+                  </button>
                 )}
               </div>
 
-              {confirmDelete && r.stage === 'solicitada' && (
+              {confirmDelete && (
                 <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 flex flex-wrap items-center justify-between gap-3">
                   <span className="text-sm font-semibold text-amber-950">
-                    ¿Confirmas eliminar el borrador <b>{r.folio}</b> ({r.detail.purpose})?
+                    ¿Confirmas eliminar la solicitud <b>{r.folio}</b> ({r.detail.purpose})?
                   </span>
                   <div className="flex gap-2">
                     <button
@@ -1219,7 +2072,7 @@ export default function FundRequestsPanel({
                       className="bg-red-700 hover:bg-red-800 text-white font-bold px-3 py-1.5 rounded-lg text-sm cursor-pointer"
                       onClick={() => save('delete', {})}
                     >
-                      Sí, eliminar borrador
+                      Sí, eliminar
                     </button>
                     <button
                       type="button"
@@ -1251,7 +2104,7 @@ export default function FundRequestsPanel({
                           'fund-document',
                           [
                             preview === 'report'
-                              ? 'Rendicion_de_fondos'
+                              ? 'Rendicion_y_Cuadratura_Fondos'
                               : 'Solicitud_Autorizacion_Egresos',
                             r.folio,
                             community.name,
@@ -1286,13 +2139,19 @@ export default function FundRequestsPanel({
                 key={r.id + '-' + r.revision}
                 r={r}
                 community={community}
-                used={new Set(rows.flatMap((x) => x.expenses.map((e) => cleanId(e.id))))}
+                used={
+                  new Set(
+                    rows.flatMap((x) =>
+                      (x.expenses || []).filter((e) => !e.directOnly).map((e) => cleanId(e.id))
+                    )
+                  )
+                }
                 onSave={save}
                 onNewExpense={onNewExpense}
-                onQuickPayAndLink={handleQuickPayAndLink}
-                onQuickCreateAndLink={handleQuickCreateAndLink}
+                onRenderItemWithReceipt={handleRenderItemWithReceipt}
+                onUnlinkRenderedItem={handleUnlinkRenderedItem}
                 onDownload={download}
-                onProof={proof}
+                onViewReceipt={handleViewReceipt}
               />
             </>
           )

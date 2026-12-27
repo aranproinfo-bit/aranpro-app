@@ -1537,7 +1537,7 @@ export const CommunityProvider = ({ children }) => {
   // --- Cálculo y Emisión de Gasto Común ---
   const calculateCommunityTotals = (community) => {
     if (!community) return {
-      totalExpenses: 0, reserveFundExpenses: 0, reserveFundAmount: 0, grandTotal: 0,
+      totalExpenses: 0, reserveFundExpenses: 0, operationalFundExpenses: 0, reserveFundAmount: 0, grandTotal: 0,
       totalCollected: 0, totalPendingDebt: 0, unitsCount: 0, unitsPaidCount: 0,
       unitsPendingCount: 0, financialBalance: 0, initialBankBalance: 0,
       realBankBalance: 0, accumulatedReserveFund: 0, totalExtraCharges: 0
@@ -1546,12 +1546,17 @@ export const CommunityProvider = ({ children }) => {
     const allExpenses = community.expenses || [];
     // Gastos operacionales ordinarios (se cobran en la cuota del mes)
     const totalExpenses = allExpenses
-      .filter(e => e.fundSource !== 'fondo_reserva')
+      .filter(e => e.fundSource !== 'fondo_reserva' && e.fundSource !== 'fondo_operaciones')
       .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
 
-    // Gastos extraordinarios pagados con cargo al Fondo de Reserva
+    // Gastos extraordinarios pagados con cargo al Fondo de Reserva (Art. 14)
     const reserveFundExpenses = allExpenses
       .filter(e => e.fundSource === 'fondo_reserva')
+      .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+
+    // Gastos cubiertos con Fondo de Operaciones / Caja Operacional (se informan con respaldo pero no se cobran en GC ni descuentan Reserva)
+    const operationalFundExpenses = allExpenses
+      .filter(e => e.fundSource === 'fondo_operaciones')
       .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
 
     // Fondo de reserva del mes (% sobre gastos ordinarios)
@@ -1587,12 +1592,13 @@ export const CommunityProvider = ({ children }) => {
 
     const financialBalance = totalCollected - totalExpenses;
     const initialBankBalance = parseFloat(community.initialBankBalance) || 0;
-    const realBankBalance = initialBankBalance + totalCollected - totalExpenses - reserveFundExpenses;
+    const realBankBalance = initialBankBalance + totalCollected - totalExpenses - reserveFundExpenses - operationalFundExpenses;
     const accumulatedReserveFund = (parseFloat(community.accumulatedReserveFund) || 0) + reserveFundAmount - reserveFundExpenses;
 
     return {
       totalExpenses,
       reserveFundExpenses,
+      operationalFundExpenses,
       reserveFundPercentage,
       reserveFundAmount,
       grandTotal,
@@ -1746,6 +1752,10 @@ export const CommunityProvider = ({ children }) => {
         }),
         reserveFundPercentage: c.reserveFundPercentage ?? 5,
         totalExpenses: totals.totalExpenses,
+        reserveFundExpenses: totals.reserveFundExpenses,
+        operationalFundExpenses: totals.operationalFundExpenses,
+        directReserveExpenses: expensesAtClose.filter(e => e.fundSource === 'fondo_reserva' && !e.isFundRecovery && !e.reimburseFund),
+        directOperationalExpenses: expensesAtClose.filter(e => e.fundSource === 'fondo_operaciones' && !e.isFundRecovery && !e.reimburseFund),
         reserveFundAmount: totals.reserveFundAmount,
         grandTotal: totals.grandTotal,
         totalCollected: totals.totalCollected,
