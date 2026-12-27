@@ -109,7 +109,9 @@ export default function CommunityHandoverAndAccountabilityModule({
     const expenses = Array.isArray(c.expenses) ? c.expenses : [];
     const backedExpensesCount = expenses.filter((e) => Boolean(e.receiptUrl || e.documentNumber)).length;
     const staff = Array.isArray(c.staff) ? c.staff : [];
-    const maintenances = Array.isArray(c.preventiveMaintenances) ? c.preventiveMaintenances : [];
+    const maintenances = Array.isArray(c.preventiveMaintenances)
+      ? c.preventiveMaintenances.filter((m) => !m.notApplicable)
+      : [];
     const overdueMaintCount = maintenances.filter((m) =>
       /vencid|atrasad|urgent|crític/i.test(`${m.status || ''} ${m.priority || ''}`)
     ).length;

@@ -1171,7 +1171,9 @@ export function CanonicalHandoverDocumentPrint({
   // ==================== 6. CATASTRO DE PROVEEDORES Y PLAN DE MANTENCIONES ====================
   if (docKey === 'catastro_proveedores_mantenciones') {
     const providers = Array.isArray(currentCommunity.providers) ? currentCommunity.providers.slice(0, 10) : [];
-    const maints = Array.isArray(currentCommunity.preventiveMaintenances) ? currentCommunity.preventiveMaintenances.slice(0, 10) : [];
+    const maints = Array.isArray(currentCommunity.preventiveMaintenances)
+      ? currentCommunity.preventiveMaintenances.filter((m) => !m.notApplicable).slice(0, 10)
+      : [];
 
     return (
       <div id={printableId} data-pdf-style={pdfStyle} className="space-y-6">

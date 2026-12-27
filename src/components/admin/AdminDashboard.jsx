@@ -3205,7 +3205,14 @@ _Administración ARANPRO_`;
 
   const pendingPaymentsCount = currentCommunity?.paymentReports?.filter(p => p.status === 'PENDIENTE')?.length || 0;
   const pendingTicketsCount = currentCommunity?.communityTickets?.filter(t => t.status === 'PENDIENTE')?.length || 0;
-  const urgentMaintCount = currentCommunity?.preventiveMaintenances?.filter(m => m.status === 'URGENTE' || (m.daysRemaining !== undefined && m.daysRemaining <= 10))?.length || 0;
+  const activePreventiveMaintenances = (currentCommunity?.preventiveMaintenances || []).filter(m => !m.notApplicable);
+  const urgentMaintCount = activePreventiveMaintenances.filter(m => {
+    if (m.nextDueDate) {
+      const diffDays = Math.ceil((new Date(`${m.nextDueDate}T12:00:00`).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+      return diffDays <= 10;
+    }
+    return m.status === 'URGENTE' || (m.daysRemaining !== undefined && m.daysRemaining <= 10);
+  }).length;
   const pendingCommitteeTasksCount = currentCommunity?.committeeTasks?.filter(t => t.status !== 'CUMPLIDA')?.length || 0;
   const totalDocsAndAnnCount = (currentCommunity?.announcements?.length || 0) + (currentCommunity?.documents?.length || 0) + (currentCommunity?.communityTickets?.length || 0);
   const pendingCertificatesCount = certificates?.filter(c => c.status === 'SOLICITADO')?.length || 0;
@@ -3658,7 +3665,7 @@ _Administración ARANPRO_`;
                         ? 'bg-[#0F3D2E] text-white'
                         : urgentMaintCount > 0 ? 'bg-rose-500 text-white font-black animate-pulse' : 'bg-emerald-100 text-emerald-800'
                     }`}>
-                      {currentCommunity?.preventiveMaintenances?.length || 5}
+                      {activePreventiveMaintenances.length}
                     </span>
                   </button>
                   )}
@@ -9318,7 +9325,10 @@ _Administración ARANPRO_`;
               )}
             </div>
           ) : expensesSubTab === 'mantenciones' ? (
-            <PreventiveMaintenanceModule currentCommunity={currentCommunity} />
+            <PreventiveMaintenanceModule
+              currentCommunity={currentCommunity}
+              onNavigateSubTab={(sub) => setExpensesSubTab(sub)}
+            />
           ) : expensesSubTab === 'cuotas_recuperacion' ? (
             <MajorWorksAndFundRecoveryModule currentCommunity={currentCommunity} />
           ) : (

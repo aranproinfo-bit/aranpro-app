@@ -752,6 +752,13 @@ export function AssemblyVotingGuideSheet({ community, company, unitsCount = 16 }
         </tbody>
       </table>
 
+      {excludedMaintenances.length > 0 && (
+        <div style={{ marginTop: '3mm', padding: '2mm 3mm', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '1.5mm', fontSize: '7.5pt', color: '#334155' }}>
+          <strong>Constancia técnica de instalaciones no aplicables por tipología del condominio ({excludedMaintenances.length}):</strong>{' '}
+          {excludedMaintenances.map((m) => m.name).join(' · ')}.
+        </div>
+      )}
+
       <div className="gov-legal-box">
         <div className="gov-legal-head">Tu participación activa protege la plusvalía y la buena administración</div>
         <div className="gov-legal-rule">
@@ -1387,6 +1394,7 @@ export function MaintenanceOfficialLogSheet({
   community,
   company,
   maintenances = [],
+  excludedMaintenances = [],
   urgentCount = 0,
   upcomingCount = 0,
   okCount = 0,
@@ -1468,11 +1476,15 @@ export function MaintenanceOfficialLogSheet({
                   <div style={{ fontSize: '7.1pt', color: '#5C6262' }}>{m.frequency} · {m.category}</div>
                 </td>
                 <td style={{ fontFamily: 'monospace', fontSize: '7.4pt' }}>{m.legalRequirement}</td>
-                <td style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{formatDate(m.lastServiceDate)}</td>
+                <td style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{formatDate(m.lastDate || m.lastServiceDate)}</td>
                 <td style={{ fontFamily: 'monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDate(m.nextDueDate)}</td>
                 <td>
-                  <div style={{ fontWeight: 600 }}>{m.providerName}</div>
-                  {m.providerPhone ? <div style={{ fontSize: '7pt', fontFamily: 'monospace', color: '#5C6262' }}>{m.providerPhone}</div> : null}
+                  <div style={{ fontWeight: 600 }}>{m.providerName || 'Por asignar'}</div>
+                  {(m.providerContact || m.providerPhone) ? (
+                    <div style={{ fontSize: '7pt', fontFamily: 'monospace', color: '#5C6262' }}>
+                      {m.providerContact || m.providerPhone}
+                    </div>
+                  ) : null}
                 </td>
                 <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>
                   {formatCLP(m.estimatedCost)}
@@ -1487,6 +1499,13 @@ export function MaintenanceOfficialLogSheet({
           })}
         </tbody>
       </table>
+
+      {excludedMaintenances.length > 0 && (
+        <div style={{ marginTop: '3mm', padding: '2mm 3mm', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '1.5mm', fontSize: '7.5pt', color: '#334155' }}>
+          <strong>Constancia técnica de instalaciones no aplicables por tipología del condominio ({excludedMaintenances.length}):</strong>{' '}
+          {excludedMaintenances.map((m) => m.name).join(' · ')}.
+        </div>
+      )}
 
       <div className="gov-legal-box">
         <div className="gov-legal-head">2. Obligación Legal y Custodia Técnica (Art. 40° Ley N° 21.442)</div>

@@ -125,7 +125,7 @@ export const CommunityProvider = ({ children }) => {
               ? (c.registeredProxies.length > 0 ? c.registeredProxies : (initialMatch ? INITIAL_REGISTERED_PROXIES : []))
               : (initialMatch ? INITIAL_REGISTERED_PROXIES : []),
             preventiveMaintenances: Array.isArray(c.preventiveMaintenances)
-              ? (c.preventiveMaintenances.length > 0 ? c.preventiveMaintenances : (initialMatch ? INITIAL_PREVENTIVE_MAINTENANCES : []))
+              ? c.preventiveMaintenances
               : (initialMatch ? INITIAL_PREVENTIVE_MAINTENANCES : []),
             communityTickets: Array.isArray(c.communityTickets)
               ? (c.communityTickets.length > 0 ? c.communityTickets : (initialMatch ? INITIAL_COMMUNITY_TICKETS : []))
@@ -2334,9 +2334,20 @@ export const CommunityProvider = ({ children }) => {
         id: `maint-${Date.now()}`,
         status: 'VIGENTE',
         statusColor: 'emerald',
+        notApplicable: false,
         ...newMaint
       };
       return { ...c, preventiveMaintenances: [...(c.preventiveMaintenances || []), entry] };
+    }));
+  };
+
+  const deleteMaintenanceRecord = (communityId, maintId) => {
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      return {
+        ...c,
+        preventiveMaintenances: (c.preventiveMaintenances || []).filter(m => m.id !== maintId)
+      };
     }));
   };
 
@@ -3053,6 +3064,7 @@ export const CommunityProvider = ({ children }) => {
       revokeProxyRecord,
       updateMaintenanceRecord,
       addMaintenanceRecord,
+      deleteMaintenanceRecord,
       addCommunityTicket,
       updateTicketStatus,
       toggleTicketElevate,
