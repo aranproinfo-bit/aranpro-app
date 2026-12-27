@@ -6,6 +6,7 @@ import { useCommunity } from '../../context/CommunityContext';
 import { formatCLP as money, getMonthName } from '../../utils/formatters';
 import { DOMAIN_CONFIG } from '../../config/domains';
 import { paidToSupplier, periodCharges } from '../../utils/expenseBilling';
+import { exportExpenseReportExcel, summarizeOwnFundConcept } from '../../utils/exportExpenseReportExcel';
 import { PortalCode, getCommunityInitials } from './IndividualExpenseBill';
 import stationery from './communityAccounting.css?raw';
 import reportStyle from './expenseReport.css?raw';
@@ -17,9 +18,9 @@ const total = (list, pick) =>
 const pension = (e) =>
   /previred|cotizaciones previsionales/i.test([e.provider, e.documentType].join(' '));
 
-function Line({ label, value, strong }) {
+function Line({ label, value, strong, tone }) {
   return (
-    <div className={'line ' + (strong ? 'net' : '')}>
+    <div className={'line ' + (strong ? 'net ' : '') + (tone ? `line-${tone}` : '')}>
       <span>{label}</span>
       <span>{money(value)}</span>
     </div>
@@ -71,21 +72,13 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
     ordinaryGroups.get(category).push(expense);
   }
 
-  const groups = new Map(ordinaryGroups);
-  if (operationalDirectItems.length > 0) {
-    groups.set(
-      'Fondo de Operaciones (Informados con respaldo · Sin cobro en Gasto Común)',
-      operationalDirectItems
-    );
-  }
-  if (reserveDirectItems.length > 0) {
-    groups.set(
-      'Fondo de Reserva (Informados a la comunidad · Sin cobro en Gasto Común)',
-      reserveDirectItems
-    );
-  }
   const reserveDirectTotal = total(reserveDirectItems, (e) => e.amount);
   const operationalDirectTotal = total(operationalDirectItems, (e) => e.amount);
+  const ordinarySpentTotal = total(
+    [...ordinaryGroups.values()].flat(),
+    (e) => e.amount
+  );
+  const isDenseReport = expenses.length >= 12;
 
   const charges = periodCharges(community);
   const chargesByExpense = new Map(charges.map((charge) => [charge.expense, charge]));
@@ -120,7 +113,7 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
     e.receiptUrl ? 'Adjunto' : e.hasReceipt ? 'Registrado' : 'Sin adjunto';
 
   return (
-    <main className="sheet report">
+    <main className={'sheet report' + (isDenseReport ? ' report-dense' : '')}>
       <div className="mast-header">
         <div className="identity">
           {!demo && community.documentLogo ? (
@@ -189,81 +182,132 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
         {expenses.length === 0 ? (
           <p>Sin gastos registrados en este período.</p>
         ) : (
-          <table className="detail">
-            <thead>
-              <tr>
-                {[
-                  'Fecha',
-                  'Proveedor y documento',
-                  'Concepto / destino',
-                  'Pago al proveedor',
-                  'Cobro del mes',
-                  'Importe'
-                ].map((text) => (
-                  <th key={text}>{text}</th>
-                ))}
-              </tr>
-            </thead>
-            {[...groups].map(([category, items]) => (
-              <tbody key={category}>
-                <tr className="category">
-                  <td colSpan="4">
-                    {category} · {items.length} {items.length === 1 ? 'documento' : 'documentos'}
-                  </td>
-                  <td colSpan="2">Subtotal {money(total(items, (e) => e.amount))}</td>
-                </tr>
-                {items.map((e, i) => {
-                  const charge = chargesByExpense.get(e);
-                  const amountPaid = paidToSupplier(e, cutoff);
-                  const status = state(e);
-                  return (
-                    <tr key={e.id || i}>
-                      <td>{dateLabel(e.date)}</td>
-                      <td>
-                        <b>{e.provider || 'Sin proveedor'}</b>
-                        {e.providerRut ? ` · ${e.providerRut}` : ''}
-                        <small>
-                          {[e.documentType, e.documentNumber, proof(e)].filter(Boolean).join(' · ')}
-                        </small>
+          <>
+            {ordinaryGroups.size > 0 && (
+              <table className="detail">
+                <thead>
+                  <tr>
+                    {[
+                      'Fecha',
+                      'Proveedor y documento',
+                      'Concepto / destino',
+                      'Pago al proveedor',
+                      'Cobro del mes',
+                      'Importe'
+                    ].map((text) => (
+                      <th key={text}>{text}</th>
+                    ))}
+                  </tr>
+                </thead>
+                {[...ordinaryGroups].map(([category, items]) => (
+                  <tbody key={category}>
+                    <tr className="category">
+                      <td colSpan="4">
+                        {category} · {items.length} {items.length === 1 ? 'documento' : 'documentos'}
                       </td>
-                      <td>{e.description}</td>
-                      <td>
-                        <b className={'status ' + (status === 'Pagado' ? 'settled' : 'pending')}>
-                          {status}
-                        </b>
-                        {status === 'Pago parcial' && (
-                          <small>
-                            Abono {money(amountPaid)}
-                            <br />
-                            Saldo {money(e.amount - amountPaid)}
-                          </small>
-                        )}
-                        {status === 'Pagado' && e.paymentDate && (
-                          <small>{dateLabel(e.paymentDate)}</small>
-                        )}
-                      </td>
-                      <td>
-                        {!charge ? (
-                          <>
-                            <b>{e.fundSource === 'fondo_operaciones' ? 'Fondo de Operaciones' : 'Fondo de Reserva'}</b>
-                            <small>No se cobra en GC</small>
-                          </>
-                        ) : charge.count > 1 ? (
-                          <>
-                            {'Cuota 1 de ' + charge.count}
-                            <small>{money(charge.amount)}</small>
-                          </>
-                        ) : (
-                          'Cobro único'
-                        )}
-                      </td>
-                      <td>{money(e.amount)}</td>
+                      <td colSpan="2">Subtotal {money(total(items, (e) => e.amount))}</td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            ))}
-          </table>
+                    {items.map((e, i) => {
+                      const charge = chargesByExpense.get(e);
+                      const amountPaid = paidToSupplier(e, cutoff);
+                      const status = state(e);
+                      return (
+                        <tr key={e.id || i}>
+                          <td>{dateLabel(e.date)}</td>
+                          <td>
+                            <b>{e.provider || 'Sin proveedor'}</b>
+                            {e.providerRut ? ` · ${e.providerRut}` : ''}
+                            <small>
+                              {[e.documentType, e.documentNumber, proof(e)].filter(Boolean).join(' · ')}
+                            </small>
+                          </td>
+                          <td>{e.description}</td>
+                          <td>
+                            <b className={'status ' + (status === 'Pagado' ? 'settled' : 'pending')}>
+                              {status}
+                            </b>
+                            {status === 'Pago parcial' && (
+                              <small>
+                                Abono {money(amountPaid)} · Saldo {money(e.amount - amountPaid)}
+                              </small>
+                            )}
+                            {status === 'Pagado' && e.paymentDate && (
+                              <small>{dateLabel(e.paymentDate)}</small>
+                            )}
+                          </td>
+                          <td>
+                            {!charge ? (
+                              'Sin cobro GC'
+                            ) : charge.count > 1 ? (
+                              <>
+                                {'Cuota 1 de ' + charge.count}
+                                <small>{money(charge.amount)}</small>
+                              </>
+                            ) : (
+                              'Cobro único'
+                            )}
+                          </td>
+                          <td>{money(e.amount)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                ))}
+              </table>
+            )}
+
+            {operationalDirectItems.length > 0 && (
+              <div className="own-fund-box ops-fund-box">
+                <div className="own-fund-head">
+                  <span>
+                    <b>Fondo de Operaciones</b> · Gastos propios informados (NO se cobran en Gasto Común ni Reserva)
+                  </span>
+                  <b>Subtotal {money(operationalDirectTotal)}</b>
+                </div>
+                <table className="own-fund-table">
+                  <tbody>
+                    {operationalDirectItems.map((e, idx) => (
+                      <tr key={e.id || idx}>
+                        <td className="of-date">{dateLabel(e.date)}</td>
+                        <td className="of-concept">{summarizeOwnFundConcept(e.description, 72)}</td>
+                        <td className="of-ref">
+                          Doc. {e.documentNumber || 'S/N'} · {state(e)}
+                        </td>
+                        <td className="of-tag">Sin cobro GC</td>
+                        <td className="of-amt">{money(e.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {reserveDirectItems.length > 0 && (
+              <div className="own-fund-box res-fund-box">
+                <div className="own-fund-head">
+                  <span>
+                    <b>Fondo de Reserva</b> · Gastos cubiertos directo por Reserva (sin cobro en Gasto Común)
+                  </span>
+                  <b>Subtotal {money(reserveDirectTotal)}</b>
+                </div>
+                <table className="own-fund-table">
+                  <tbody>
+                    {reserveDirectItems.map((e, idx) => (
+                      <tr key={e.id || idx}>
+                        <td className="of-date">{dateLabel(e.date)}</td>
+                        <td className="of-concept">{summarizeOwnFundConcept(e.description, 72)}</td>
+                        <td className="of-ref">
+                          Doc. {e.documentNumber || 'S/N'} · {state(e)}
+                        </td>
+                        <td className="of-tag">Fondo Reserva</td>
+                        <td className="of-amt">{money(e.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </section>
 
@@ -292,9 +336,26 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
       <section className="twocol">
         <div>
           <h2 className="cap">¿En qué se gastó?</h2>
-          {[...groups].map(([group, items]) => (
+          {[...ordinaryGroups].map(([group, items]) => (
             <Line key={group} label={group} value={total(items, (e) => e.amount)} />
           ))}
+          {(operationalDirectTotal > 0 || reserveDirectTotal > 0) && (
+            <Line label="Subtotal gastos comunes del mes" value={ordinarySpentTotal} />
+          )}
+          {operationalDirectTotal > 0 && (
+            <Line
+              tone="ops"
+              label="Fondo de Operaciones (informativo · sin cobro GC)"
+              value={operationalDirectTotal}
+            />
+          )}
+          {reserveDirectTotal > 0 && (
+            <Line
+              tone="res"
+              label="Fondo de Reserva (cargo directo · sin cobro GC)"
+              value={reserveDirectTotal}
+            />
+          )}
           <Line strong label="Total del período" value={spent} />
         </div>
 
@@ -330,16 +391,16 @@ export function ExpenseReportSheet({ community, companySettings, demo = false })
 
       <div className="closing-band">
         <div className="payment-guide-box">
-          <PortalCode url={url} label="Consultar respaldos en portal" sizePx={68} />
+          <PortalCode url={url} label="Consultar respaldos en portal" sizePx={56} />
           <div>
             <h2>Consulta los respaldos del período</h2>
-            <p style={{ marginTop: 0, fontSize: '8.6pt', lineHeight: 1.35, color: '#19382e' }}>
+            <p style={{ marginTop: 0, fontSize: '8pt', lineHeight: 1.28, color: '#19382e' }}>
               Escanea el QR o ingresa a{' '}
               <a href={url} target="_blank" rel="noreferrer">
                 {cleanUrlText}
               </a>{' '}
-              para revisar los gastos y sus comprobantes adjuntos. Para solicitar copia de un respaldo,
-              indica a la administración el período, proveedor y número de documento.
+              para revisar los gastos y sus comprobantes adjuntos. Para solicitar copia, indica
+              período, proveedor y número de documento.
             </p>
             <ResidentInstallHint />
           </div>
@@ -489,14 +550,32 @@ export const ExpenseReportModal = ({ isOpen, onClose, community }) => {
       }}
     >
       <div className="flex h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white">
-        <div className="flex flex-wrap items-center gap-4 bg-[#103f32] p-3 text-white text-sm">
+        <div className="flex flex-wrap items-center gap-3 bg-[#103f32] p-3 text-white text-sm">
           <strong className="mr-auto">Rendición general · {label}</strong>
-          <button onClick={csv}>CSV / Excel</button>
-          <button onClick={() => save(html, 'text/html;charset=utf-8', filename + '.html')}>
+          <button
+            onClick={() => exportExpenseReportExcel(community, companySettings)}
+            className="px-3 py-1 rounded-lg bg-[#D4B895] text-[#0F3D2E] font-bold text-xs hover:bg-[#e2c9a9] cursor-pointer"
+          >
+            Excel (1 Hoja)
+          </button>
+          <button onClick={csv} className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs cursor-pointer">
+            CSV
+          </button>
+          <button
+            onClick={() => save(html, 'text/html;charset=utf-8', filename + '.html')}
+            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs cursor-pointer"
+          >
             HTML
           </button>
-          <button onClick={print}>Imprimir / Guardar PDF</button>
-          <button onClick={onClose}>Cerrar</button>
+          <button
+            onClick={print}
+            className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-xs cursor-pointer"
+          >
+            Imprimir / Guardar PDF (1 Hoja)
+          </button>
+          <button onClick={onClose} className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs cursor-pointer">
+            Cerrar
+          </button>
         </div>
         <iframe
           title="Rendición general de gastos comunes"
