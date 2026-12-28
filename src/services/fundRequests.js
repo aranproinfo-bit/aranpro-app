@@ -17,8 +17,29 @@ export const fundSourceLabel = (val) => {
   return 'Gasto Común Ordinario';
 };
 
+const PERIOD_MONTH_NAMES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+
+export const formatAccountingPeriodLabel = (periodKey) => {
+  const m = String(periodKey || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return '';
+  const yr = Number(m[1]);
+  const mo = Number(m[2]);
+  if (mo < 1 || mo > 12) return periodKey;
+  return `${PERIOD_MONTH_NAMES[mo - 1]} ${yr}`;
+};
+
+export const getActivePeriodKey = (community) => {
+  const yr = Number(community?.activePeriod?.year || new Date().getFullYear());
+  const mo = Number(community?.activePeriod?.month || new Date().getMonth() + 1);
+  return `${yr}-${String(mo).padStart(2, '0')}`;
+};
+
 const getCommunityExpensePool = (community) => [
   ...(Array.isArray(community?.expenses) ? community.expenses : []),
+  ...(Array.isArray(community?.scheduledExpenses) ? community.scheduledExpenses : []),
   ...(Array.isArray(community?.historicalExpenses) ? community.historicalExpenses : []),
 ];
 
@@ -83,11 +104,15 @@ function buildRequestDetail(data, actor) {
 
   const rawProposedAmount = String(data.proposedAmount ?? '').trim();
   const proposedAmount = rawProposedAmount ? Math.max(0, Math.round(Number(rawProposedAmount) || 0)) : 0;
+  const targetPeriod = /^\d{4}-\d{2}$/.test(String(data.targetPeriod || '').trim())
+    ? String(data.targetPeriod).trim()
+    : '';
 
   return {
     date,
     purpose,
     responsible,
+    ...(targetPeriod ? { targetPeriod, targetPeriodLabel: formatAccountingPeriodLabel(targetPeriod) } : {}),
     salutation: String(data.salutation || '').trim(),
     argument: String(data.argument || '').trim(),
     conditions: String(data.conditions || '').trim(),
@@ -361,6 +386,10 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
     const finalFundSource = normalizeFundSource(data.fundSource || eligible.fundSource || requestedFundSource);
     const isPartial = coveredAmt < fullReceiptAmt;
 
+    const entryTargetPeriod = /^\d{4}-\d{2}$/.test(String(data.targetPeriod || eligible.targetPeriod || current.detail?.targetPeriod || '').trim())
+      ? String(data.targetPeriod || eligible.targetPeriod || current.detail?.targetPeriod).trim()
+      : getActivePeriodKey(community);
+
     const entry = {
       ...info,
       id: isPartial ? `${linkedId || 'rend'}-${Date.now()}` : linkedId || `rend-${Date.now()}`,
@@ -380,7 +409,9 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
       requestedFundSource,
       fundSource: finalFundSource,
       directOnly: Boolean(data.directEntry),
-      periodOrigin: eligible.period || 'activo',
+      periodOrigin: eligible.period || (entryTargetPeriod !== getActivePeriodKey(community) ? entryTargetPeriod : 'activo'),
+      targetPeriod: entryTargetPeriod,
+      targetPeriodLabel: formatAccountingPeriodLabel(entryTargetPeriod),
       description: eligible.description || concept,
       documentType: eligible.documentType || 'Boleta / Comprobante',
       documentNumber: eligible.documentNumber || 'S/N',
@@ -509,6 +540,9 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
     }
 
     const splitGroupId = `split-${Date.now()}`;
+    const splitTargetPeriod = /^\d{4}-\d{2}$/.test(String(data.targetPeriod || eligible.targetPeriod || current.detail?.targetPeriod || '').trim())
+      ? String(data.targetPeriod || eligible.targetPeriod || current.detail?.targetPeriod).trim()
+      : getActivePeriodKey(community);
     const commonFields = {
       ...info,
       ...(linkedId ? { sharedExpenseId: linkedId } : {}),
@@ -516,7 +550,9 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
       fullReceiptAmount: fullReceiptAmt,
       fundSource: finalFundSource,
       directOnly: Boolean(data.directEntry),
-      periodOrigin: eligible.period || 'activo',
+      periodOrigin: eligible.period || (splitTargetPeriod !== getActivePeriodKey(community) ? splitTargetPeriod : 'activo'),
+      targetPeriod: splitTargetPeriod,
+      targetPeriodLabel: formatAccountingPeriodLabel(splitTargetPeriod),
       description: eligible.description || concept,
       documentType: eligible.documentType || 'Boleta / Comprobante',
       documentNumber: eligible.documentNumber || 'S/N',
@@ -915,6 +951,36 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
     }
     if (typeof onSaveRequests === 'function') onSaveRequests(nextRows);
     return current.id;
+  } else if (action === 'set_target_period') {
+    const nextPeriod = String(data.targetPeriod || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(nextPeriod)) {
+      throw new Error('Selecciona un período contable válido (AAAA-MM).');
+    }
+    const nextLabel = formatAccountingPeriodLabel(nextPeriod);
+    const activeKey = getActivePeriodKey(community);
+    const nextExpItems = data.updateRenderedItems
+      ? (current.expenses || []).map((e) =>
+          e.isExcessTransferOut || e.fundSource === 'historico_sin_duplicar'
+            ? e
+            : {
+                ...e,
+                targetPeriod: nextPeriod,
+                targetPeriodLabel: nextLabel,
+                periodOrigin: nextPeriod === activeKey ? 'activo' : nextPeriod,
+              }
+        )
+      : current.expenses || [];
+
+    updated = {
+      ...current,
+      detail: {
+        ...current.detail,
+        targetPeriod: nextPeriod,
+        targetPeriodLabel: nextLabel,
+      },
+      expenses: nextExpItems,
+      revision: Number(current.revision || 1) + 1,
+    };
   } else if (action === 'reopen' && current.stage === 'rendida') {
     updated = {
       ...current,

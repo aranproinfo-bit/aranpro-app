@@ -1,7 +1,7 @@
 import React from 'react';
 import { FinanceHeader, FinanceHero, FinanceSigningBlock } from '../common/FinanceStationery';
 import { formatCLP } from '../../utils/formatters';
-import { fundSourceLabel } from '../../services/fundRequests';
+import { formatAccountingPeriodLabel, fundSourceLabel, getActivePeriodKey } from '../../services/fundRequests';
 
 export const DEFAULT_SALUTATION = 'Señoras integrantes del Comité de Administración:';
 export const DEFAULT_ARGUMENT =
@@ -365,6 +365,13 @@ export function FundRequestSheet({ community, company, request: r, report = fals
         />
 
         {/* Vocativo y argumentación formal */}
+        {detail.targetPeriod && detail.targetPeriod !== getActivePeriodKey(community) && (
+          <div className="rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-1.5 text-[11.5px] text-indigo-950 font-semibold">
+            📅 Período contable de imputación de esta rendición:{' '}
+            <strong>{detail.targetPeriodLabel || formatAccountingPeriodLabel(detail.targetPeriod)}</strong> (los gastos
+            respaldados en este expediente se imputan a ese período sin recargar el mes en curso).
+          </div>
+        )}
         {report ? (
           <div className="space-y-1">
             <p className="font-bold text-slate-900">{salutation}</p>
@@ -440,6 +447,11 @@ export function FundRequestSheet({ community, company, request: r, report = fals
                           Boleta total {formatCLP(fullBoleta)} · Cubierto en {r.folio}: {formatCLP(realAmt)} +{' '}
                           {formatCLP(row.splitOtherAmount || fullBoleta - realAmt)} en{' '}
                           {row.splitWithFolio || 'otro fondo'}
+                        </div>
+                      )}
+                      {row.targetPeriod && row.targetPeriod !== getActivePeriodKey(community) && (
+                        <div className="text-[10px] font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded px-1.5 py-0.5 mt-0.5 ml-1 inline-block">
+                          📅 Imputado a {row.targetPeriodLabel || formatAccountingPeriodLabel(row.targetPeriod)}
                         </div>
                       )}
                     </td>

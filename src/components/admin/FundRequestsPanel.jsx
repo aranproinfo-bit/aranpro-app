@@ -13,8 +13,10 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  formatAccountingPeriodLabel,
   fundRequestAction,
   fundSourceLabel,
+  getActivePeriodKey,
   normalizeFundSource,
 } from '../../services/fundRequests';
 import { formatCLP } from '../../utils/formatters';
@@ -69,6 +71,34 @@ const fundBadgeClass = (fs) => {
   if (fs === 'historico_sin_duplicar') return 'bg-slate-200 text-slate-800 border border-slate-300';
   return 'bg-emerald-50 text-[#0f3d2e] border border-emerald-200';
 };
+
+function buildAccountingPeriodOptions(community, ensureKey = '') {
+  const activeKey = getActivePeriodKey(community);
+  const [actYr, actMo] = activeKey.split('-').map(Number);
+  const list = [];
+  for (let offset = -2; offset <= 8; offset += 1) {
+    const dt = new Date(actYr, actMo - 1 + offset, 1);
+    const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    const label = formatAccountingPeriodLabel(key);
+    let tag = '';
+    if (offset === 0) tag = ' (Mes actual en curso)';
+    else if (offset === 1) tag = ' (Próximo mes — se carga al abrirlo)';
+    else if (offset > 1) tag = ' (Mes futuro programado)';
+    else tag = ' (Mes anterior / Histórico)';
+    list.push({ key, label: `${label}${tag}`, isCurrent: offset === 0, isFuture: offset > 0, isPast: offset < 0 });
+  }
+  if (ensureKey && /^\d{4}-\d{2}$/.test(ensureKey) && !list.some((p) => p.key === ensureKey)) {
+    list.push({
+      key: ensureKey,
+      label: `${formatAccountingPeriodLabel(ensureKey)} (${ensureKey > activeKey ? 'Mes futuro' : 'Otro período'})`,
+      isCurrent: ensureKey === activeKey,
+      isFuture: ensureKey > activeKey,
+      isPast: ensureKey < activeKey,
+    });
+    list.sort((a, b) => a.key.localeCompare(b.key));
+  }
+  return list;
+}
 
 function Field({ label, hint, children, ...props }) {
   return (
@@ -130,6 +160,13 @@ function RequestForm({
   });
 
   const [customFolio, setCustomFolio] = useState(initialRequest?.folio || '');
+  const [targetPeriod, setTargetPeriod] = useState(
+    detail.targetPeriod || getActivePeriodKey(community)
+  );
+  const periodOptions = useMemo(
+    () => buildAccountingPeriodOptions(community, targetPeriod),
+    [community, targetPeriod]
+  );
   const [proposedAmount, setProposedAmount] = useState(
     detail.proposedAmount ? String(detail.proposedAmount) : ''
   );
@@ -179,6 +216,7 @@ function RequestForm({
         onSave(initialRequest ? 'update' : 'create', {
           ...formValues,
           customFolio: customFolio.trim(),
+          targetPeriod,
           proposedAmount,
           items,
           fastTrackDelivery: !initialRequest && fastTrackDelivery,
@@ -246,13 +284,29 @@ function RequestForm({
         </div>
       )}
 
-      <div className="grid sm:grid-cols-3 gap-3">
+      <div className="grid sm:grid-cols-4 gap-3">
         <Field label="Fecha de solicitud" type="date" name="date" defaultValue={detail.date || today()} />
         <Field
           label="Responsable de rendir"
           name="responsible"
           defaultValue={detail.responsible || company?.adminName || ''}
         />
+        <Field
+          label="Mes donde se rinde e imputa"
+          hint="Puedes rendirlo en este mes o en Enero/otro mes."
+        >
+          <select
+            className={control + ' font-bold text-[#0f3d2e]'}
+            value={targetPeriod}
+            onChange={(e) => setTargetPeriod(e.target.value)}
+          >
+            {periodOptions.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field
           label="Folio (opcional)"
           hint="Déjalo vacío para asignar SF-2026-00X automático."
@@ -605,6 +659,13 @@ function ItemRenditionForm({
   const [fundSource, setFundSource] = useState(
     normalizeFundSource(sourcePendingExp?.fundSource || item?.fundSource || 'ordinario')
   );
+  const [targetPeriod, setTargetPeriod] = useState(
+    request.detail?.targetPeriod || getActivePeriodKey(community)
+  );
+  const itemPeriodOptions = useMemo(
+    () => buildAccountingPeriodOptions(community, targetPeriod),
+    [community, targetPeriod]
+  );
   const [description, setDescription] = useState(
     sourcePendingExp?.description || item?.concept || ''
   );
@@ -691,6 +752,7 @@ function ItemRenditionForm({
             requestedFundSource: isExtra ? fundSource : normalizeFundSource(item.fundSource),
             realAmount: parsedReal,
             fundSource,
+            targetPeriod,
             description: description.trim(),
             provider: provider.trim() || community?.name || 'Comunidad',
             providerRut: providerRut.trim(),
@@ -763,8 +825,8 @@ function ItemRenditionForm({
         )}
       </div>
 
-      {/* FILA PRINCIPAL: MONTO REAL DE LA BOLETA Y FONDO DEFINITIVO EN NÓMINA */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* FILA PRINCIPAL: MONTO REAL, FONDO DEFINITIVO Y MES / PERÍODO CONTABLE DE IMPUTACIÓN */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block font-black text-slate-800 mb-1">
             Monto Real según Boleta / Respaldo ($ CLP) *
@@ -812,18 +874,45 @@ function ItemRenditionForm({
             }`}
           >
             <option value="ordinario">
-              Gasto Común Ordinario (Se registra en Nómina y SÍ se cobra en el mes)
+              Gasto Común Ordinario (SÍ se cobra en el mes elegido)
             </option>
             <option value="fondo_operaciones">
-              Fondo de Operaciones (Se registra con respaldo · NO cobra en GC ni toca Reserva)
+              Fondo de Operaciones (Respaldado · NO cobra en GC)
             </option>
             <option value="fondo_reserva">
-              Fondo de Reserva Art. 14 (Se registra con respaldo · NO cobra en GC)
+              Fondo de Reserva Art. 14 (Respaldado · NO cobra en GC)
             </option>
             <option value="historico_sin_duplicar">
-              Mes Anterior / Reemplazo de Cheque (Solo cuadra la solicitud sin crear gasto nuevo)
+              Solo cuadrar solicitud (Sin crear gasto nuevo)
             </option>
           </select>
+        </div>
+
+        <div>
+          <label className="block font-black text-slate-800 mb-1">
+            📅 Mes / Período en que se rinde e imputa *
+          </label>
+          <select
+            value={targetPeriod}
+            onChange={(e) => setTargetPeriod(e.target.value)}
+            className={`w-full px-3 py-2 rounded-lg border-2 text-xs font-bold ${
+              targetPeriod !== getActivePeriodKey(community)
+                ? 'bg-indigo-50 border-indigo-400 text-indigo-950'
+                : 'bg-white border-slate-300 text-slate-900'
+            }`}
+          >
+            {itemPeriodOptions.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          {targetPeriod > getActivePeriodKey(community) && (
+            <span className="text-[10px] font-bold text-indigo-800 mt-0.5 block">
+              ✓ No entra a {formatAccountingPeriodLabel(getActivePeriodKey(community))}; se cargará automático al abrir{' '}
+              {formatAccountingPeriodLabel(targetPeriod)}.
+            </span>
+          )}
         </div>
       </div>
 
@@ -1229,6 +1318,7 @@ function ProcessRequest({
   community,
   allocatedByExpense = {},
   onSave,
+  onChangeTargetPeriod,
   onNewExpense,
   onRenderItemWithReceipt,
   onUnlinkRenderedItem,
@@ -1326,6 +1416,62 @@ function ProcessRequest({
         </div>
 
         {r.delivery ? (
+          <>
+          {/* SELECTOR DE MES / PERÍODO CONTABLE DONDE SE RINDE E IMPUTA ESTE FONDO */}
+          {(() => {
+            const activeKey = getActivePeriodKey(community);
+            const currentReqPeriod = r.detail?.targetPeriod || activeKey;
+            const reqPeriodOptions = buildAccountingPeriodOptions(community, currentReqPeriod);
+            const isFutureOrOther = currentReqPeriod !== activeKey;
+            return (
+              <div
+                className={`rounded-xl p-3 border flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-xs ${
+                  isFutureOrOther
+                    ? 'bg-indigo-50/90 border-indigo-300 text-indigo-950'
+                    : 'bg-white border-slate-200 text-slate-800'
+                }`}
+              >
+                <div>
+                  <span className="font-black text-xs block text-[#0f3d2e]">
+                    📅 Mes / Período donde se rinde e imputa este fondo ({r.folio}):
+                  </span>
+                  <span className="text-[11px] text-slate-600">
+                    {isFutureOrOther ? (
+                      <>
+                        Los gastos rendidos aquí quedan programados para{' '}
+                        <b className="text-indigo-900">{formatAccountingPeriodLabel(currentReqPeriod)}</b>: NO entran al
+                        cobro de {formatAccountingPeriodLabel(activeKey)} y aparecerán automáticamente al abrir{' '}
+                        {formatAccountingPeriodLabel(currentReqPeriod)}.
+                      </>
+                    ) : (
+                      <>
+                        Actualmente se imputa al mes en curso (<b>{formatAccountingPeriodLabel(activeKey)}</b>). Si
+                        quieres rendirlo para <b>Enero</b> u otro mes, cámbialo aquí:
+                      </>
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <select
+                    value={currentReqPeriod}
+                    onChange={(e) => onChangeTargetPeriod && onChangeTargetPeriod(r, e.target.value)}
+                    className={`px-3 py-1.5 rounded-lg border-2 text-xs font-bold cursor-pointer ${
+                      isFutureOrOther
+                        ? 'bg-white border-indigo-400 text-indigo-950'
+                        : 'bg-slate-50 border-slate-300 text-[#0f3d2e]'
+                    }`}
+                  >
+                    {reqPeriodOptions.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
             <div className="rounded-xl bg-white border border-slate-200 p-3">
               <span className="text-[10px] font-bold uppercase text-slate-500 block">1. Fondo Entregado</span>
@@ -1389,6 +1535,7 @@ function ProcessRequest({
               </div>
             </div>
           </div>
+          </>
         ) : (
           <p className="text-xs text-slate-700">
             Total solicitado: <b>{formatCLP(requestedTotal(r))}</b> (Gasto Común: {formatCLP(splitReq.ordinary)}
@@ -1700,8 +1847,8 @@ function ProcessRequest({
                         {fundSourceLabel(e.fundSource)}
                       </span>
                       {e.periodOrigin && e.periodOrigin !== 'activo' && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                          Histórico {e.periodOrigin}
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-900 border border-indigo-200">
+                          📅 Período {e.targetPeriodLabel || formatAccountingPeriodLabel(e.targetPeriod || e.periodOrigin) || e.periodOrigin}
                         </span>
                       )}
                     </div>
@@ -2244,6 +2391,8 @@ export default function FundRequestsPanel({
       }
 
       let nextExpensesList = extraUpdates?.expenses || null;
+      const nextScheduledList = extraUpdates?.scheduledExpenses || null;
+      const nextHistoricalList = extraUpdates?.historicalExpenses || null;
 
       // Si se vincula un gasto existente del mes actual que aún estaba "por pagar", marcarlo pagado
       if (action === 'link' && data.expenseId && !nextExpensesList) {
@@ -2267,6 +2416,12 @@ export default function FundRequestsPanel({
       if (nextExpensesList) {
         communityRef.current = { ...communityRef.current, expenses: nextExpensesList };
       }
+      if (nextScheduledList) {
+        communityRef.current = { ...communityRef.current, scheduledExpenses: nextScheduledList };
+      }
+      if (nextHistoricalList) {
+        communityRef.current = { ...communityRef.current, historicalExpenses: nextHistoricalList };
+      }
 
       let savedFundRequests = communityRef.current.fundRequests;
       const ctx = {
@@ -2282,11 +2437,13 @@ export default function FundRequestsPanel({
         action === 'create' ? data : { ...data, id: data.id || r.id, revision: data.revision || r.revision };
       const id = await fundRequestAction(community.id, action, payload, ctx);
 
-      // Persistir en un solo update atómico tanto fundRequests como community.expenses para no pisar estados
+      // Persistir en un solo update atómico tanto fundRequests como expenses / scheduledExpenses / historicalExpenses
       if (typeof onUpdateCommunity === 'function') {
         onUpdateCommunity(communityRef.current.id, {
           fundRequests: savedFundRequests,
           ...(nextExpensesList ? { expenses: nextExpensesList } : {}),
+          ...(nextScheduledList ? { scheduledExpenses: nextScheduledList } : {}),
+          ...(nextHistoricalList ? { historicalExpenses: nextHistoricalList } : {}),
         });
       }
 
@@ -2364,7 +2521,21 @@ export default function FundRequestsPanel({
     }
 
     let targetExpenseId = payload.existingExpenseId;
-    let nextExpenses;
+    const activeKey = getActivePeriodKey(communityRef.current);
+    const chosenPeriod =
+      /^\d{4}-\d{2}$/.test(String(payload.targetPeriod || '').trim())
+        ? String(payload.targetPeriod).trim()
+        : req.detail?.targetPeriod || activeKey;
+    const chosenPeriodLabel = formatAccountingPeriodLabel(chosenPeriod);
+    const isFuturePeriod = chosenPeriod > activeKey;
+    const isPastPeriod = chosenPeriod < activeKey;
+
+    const curScheduled = communityRef.current.scheduledExpenses || [];
+    const curHistorical = communityRef.current.historicalExpenses || [];
+    let nextExpenses = null;
+    let nextScheduled = null;
+    let nextHistorical = null;
+
     const secFolioLabel = split
       ? split.newSecondaryFund
         ? split.newSecondaryFund.purpose || 'Caja Chica'
@@ -2374,74 +2545,101 @@ export default function FundRequestsPanel({
       ? `Boleta total ${formatCLP(payload.realAmount)} cubierta combinando ${formatCLP(split.primaryAmount)} de ${req.folio} + ${formatCLP(split.secondaryAmount)} de ${secFolioLabel}.`
       : '';
 
-    if (targetExpenseId && curExpenses.some((e) => e.id === targetExpenseId)) {
-      // Actualizar gasto pendiente existente con el monto real, fondo definitivo, boleta y estado pagado
+    const baseExpObj = {
+      billingInstallments: 1,
+      partialPaid: 0,
+      pensionProofVerified: false,
+      category: payload.category,
+      description: payload.description,
+      provider: payload.provider,
+      providerRut: payload.providerRut,
+      documentType: payload.documentType,
+      documentNumber: payload.documentNumber,
+      date: payload.date,
+      amount: payload.realAmount,
+      fundSource: payload.fundSource,
+      isRecurring: false,
+      status: 'pagado',
+      paymentDate: req.delivery?.date || payload.date,
+      paymentReference: split
+        ? `${req.folio} + ${secFolioLabel}`
+        : req.delivery?.reference || req.folio,
+      paymentMethod: (req.delivery?.method || 'cheque').toLowerCase(),
+      approvedByCommittee: true,
+      approvedAt: req.decision?.date || today(),
+      receiptUrl: payload.receiptUrl || '',
+      fileName: payload.fileName || '',
+      receiptNotes:
+        payload.notes ||
+        autoSplitNote ||
+        `Rendido desde Solicitud de Fondos ${req.folio} (${fundSourceLabel(payload.fundSource)}${isFuturePeriod ? ` · Imputado a ${chosenPeriodLabel}` : ''}).`,
+    };
+
+    if (isFuturePeriod) {
+      // Guardar en cola programada para el mes futuro elegido (ej. Enero 2027) sin tocar la Nómina del mes actual
+      if (targetExpenseId && curExpenses.some((e) => e.id === targetExpenseId)) {
+        const existing = curExpenses.find((e) => e.id === targetExpenseId);
+        nextExpenses = curExpenses.filter((e) => e.id !== targetExpenseId);
+        nextScheduled = [
+          {
+            ...existing,
+            ...baseExpObj,
+            id: targetExpenseId,
+            receiptUrl: payload.receiptUrl || existing.receiptUrl || '',
+            fileName: payload.fileName || existing.fileName || '',
+            targetPeriod: chosenPeriod,
+            targetPeriodLabel: chosenPeriodLabel,
+          },
+          ...curScheduled,
+        ];
+      } else {
+        targetExpenseId = `exp-sf-${Date.now()}`;
+        nextScheduled = [
+          {
+            ...baseExpObj,
+            id: targetExpenseId,
+            targetPeriod: chosenPeriod,
+            targetPeriodLabel: chosenPeriodLabel,
+          },
+          ...curScheduled,
+        ];
+      }
+    } else if (isPastPeriod) {
+      // Guardar directo en el período histórico elegido sin tocar la Nómina del mes actual
+      targetExpenseId = `exp-sf-${Date.now()}`;
+      nextHistorical = [
+        {
+          ...baseExpObj,
+          id: `hexp-${targetExpenseId}`,
+          period: chosenPeriod,
+          periodLabel: chosenPeriodLabel,
+        },
+        ...curHistorical,
+      ];
+    } else if (targetExpenseId && curExpenses.some((e) => e.id === targetExpenseId)) {
+      // Actualizar gasto pendiente existente en el mes actual
       nextExpenses = curExpenses.map((e) =>
         e.id === targetExpenseId
           ? {
               ...e,
-              description: payload.description,
-              provider: payload.provider,
-              providerRut: payload.providerRut || e.providerRut || '',
-              category: payload.category,
-              documentType: payload.documentType,
-              documentNumber: payload.documentNumber,
-              date: payload.date,
-              amount: payload.realAmount,
-              fundSource: payload.fundSource,
-              status: 'pagado',
-              paymentDate: req.delivery?.date || payload.date,
-              paymentReference: split
-                ? `${req.folio} + ${secFolioLabel}`
-                : req.delivery?.reference || req.folio,
-              paymentMethod: (req.delivery?.method || 'cheque').toLowerCase(),
-              approvedByCommittee: true,
-              approvedAt: req.decision?.date || today(),
+              ...baseExpObj,
+              id: targetExpenseId,
               receiptUrl: payload.receiptUrl || e.receiptUrl || '',
               fileName: payload.fileName || e.fileName || '',
-              receiptNotes:
-                payload.notes ||
-                autoSplitNote ||
-                e.receiptNotes ||
-                `Rendido en ${req.folio} (${fundSourceLabel(payload.fundSource)}).`,
             }
           : e
       );
     } else {
-      // Crear un ÚNICO gasto respaldado en la Nómina de Respaldos de la comunidad por el total de la boleta
+      // Crear gasto respaldado en la Nómina del mes actual
       targetExpenseId = `exp-sf-${Date.now()}`;
-      const newExp = {
-        id: targetExpenseId,
-        billingInstallments: 1,
-        partialPaid: 0,
-        pensionProofVerified: false,
-        category: payload.category,
-        description: payload.description,
-        provider: payload.provider,
-        providerRut: payload.providerRut,
-        documentType: payload.documentType,
-        documentNumber: payload.documentNumber,
-        date: payload.date,
-        amount: payload.realAmount,
-        fundSource: payload.fundSource,
-        isRecurring: false,
-        status: 'pagado',
-        paymentDate: req.delivery?.date || payload.date,
-        paymentReference: split
-          ? `${req.folio} + ${secFolioLabel}`
-          : req.delivery?.reference || req.folio,
-        paymentMethod: (req.delivery?.method || 'cheque').toLowerCase(),
-        approvedByCommittee: true,
-        approvedAt: req.decision?.date || today(),
-        receiptUrl: payload.receiptUrl || '',
-        fileName: payload.fileName || '',
-        receiptNotes:
-          payload.notes ||
-          autoSplitNote ||
-          `Rendido desde Solicitud de Fondos ${req.folio} (${fundSourceLabel(payload.fundSource)}).`,
-      };
-      nextExpenses = [newExp, ...curExpenses];
+      nextExpenses = [{ ...baseExpObj, id: targetExpenseId }, ...curExpenses];
     }
+
+    const extraUpdates = {
+      ...(nextExpenses ? { expenses: nextExpenses } : {}),
+      ...(nextScheduled ? { scheduledExpenses: nextScheduled } : {}),
+      ...(nextHistorical ? { historicalExpenses: nextHistorical } : {}),
+    };
 
     if (split) {
       await save(
@@ -2460,13 +2658,14 @@ export default function FundRequestsPanel({
           requestedAmount: payload.requestedAmount,
           requestedFundSource: payload.requestedFundSource,
           fundSource: payload.fundSource,
+          targetPeriod: chosenPeriod,
           notes: payload.notes || autoSplitNote,
         },
-        { expenses: nextExpenses }
+        extraUpdates
       );
 
       setNotice(
-        `✓ Boleta de ${formatCLP(payload.realAmount)} dividida con éxito: ${formatCLP(split.primaryAmount)} rendidos en ${req.folio} y ${formatCLP(split.secondaryAmount)} en ${secFolioLabel} (1 solo gasto registrado en Nómina).`
+        `✓ Boleta de ${formatCLP(payload.realAmount)} dividida con éxito (${formatCLP(split.primaryAmount)} en ${req.folio} + ${formatCLP(split.secondaryAmount)} en ${secFolioLabel}) e imputada a ${chosenPeriodLabel}.`
       );
       setTimeout(() => setNotice(''), 7500);
       return;
@@ -2483,35 +2682,142 @@ export default function FundRequestsPanel({
         requestedAmount: payload.requestedAmount,
         requestedFundSource: payload.requestedFundSource,
         fundSource: payload.fundSource,
+        targetPeriod: chosenPeriod,
         notes: payload.notes,
       },
-      { expenses: nextExpenses }
+      extraUpdates
     );
 
     setNotice(
-      `✓ Rendido por ${formatCLP(payload.realAmount)} y registrado en Nómina de Respaldos bajo «${fundSourceLabel(payload.fundSource)}».`
+      isFuturePeriod
+        ? `✓ Rendido por ${formatCLP(payload.realAmount)} y programado para «${chosenPeriodLabel}» (${fundSourceLabel(payload.fundSource)}). No se cobrará en ${formatAccountingPeriodLabel(activeKey)}.`
+        : `✓ Rendido por ${formatCLP(payload.realAmount)} y registrado en «${chosenPeriodLabel}» bajo «${fundSourceLabel(payload.fundSource)}».`
     );
-    setTimeout(() => setNotice(''), 6500);
+    setTimeout(() => setNotice(''), 7000);
+  }
+
+  // Cambiar el mes/período destino de toda una solicitud (y trasladar automáticamente sus gastos autogenerados si ya tenía boletas rendidas)
+  async function handleChangeRequestTargetPeriod(req, nextPeriodKey) {
+    const activeKey = getActivePeriodKey(communityRef.current);
+    const nextLabel = formatAccountingPeriodLabel(nextPeriodKey);
+    const autoIds = new Set(
+      (req.expenses || [])
+        .map((e) => cleanId(e.sharedExpenseId || e.id))
+        .filter((id) => id.startsWith('exp-sf-'))
+    );
+
+    let curExp = [...(communityRef.current.expenses || [])];
+    let curSched = [...(communityRef.current.scheduledExpenses || [])];
+    let curHist = [...(communityRef.current.historicalExpenses || [])];
+    let extraUpdates = null;
+
+    if (autoIds.size > 0) {
+      const movedRecords = [];
+      curExp = curExp.filter((e) => {
+        if (autoIds.has(cleanId(e.id))) {
+          movedRecords.push({ ...e, id: cleanId(e.id) });
+          return false;
+        }
+        return true;
+      });
+      curSched = curSched.filter((e) => {
+        if (autoIds.has(cleanId(e.id))) {
+          const { targetPeriod: _tp, targetPeriodLabel: _tpl, ...cleanRec } = e;
+          movedRecords.push({ ...cleanRec, id: cleanId(e.id) });
+          return false;
+        }
+        return true;
+      });
+      curHist = curHist.filter((e) => {
+        if (autoIds.has(cleanId(e.id))) {
+          const { period: _p, periodLabel: _pl, ...cleanRec } = e;
+          movedRecords.push({ ...cleanRec, id: cleanId(e.id) });
+          return false;
+        }
+        return true;
+      });
+
+      if (movedRecords.length > 0) {
+        if (nextPeriodKey > activeKey) {
+          curSched = [
+            ...movedRecords.map((rec) => ({
+              ...rec,
+              targetPeriod: nextPeriodKey,
+              targetPeriodLabel: nextLabel,
+            })),
+            ...curSched,
+          ];
+        } else if (nextPeriodKey < activeKey) {
+          curHist = [
+            ...movedRecords.map((rec) => ({
+              ...rec,
+              id: `hexp-${rec.id}`,
+              period: nextPeriodKey,
+              periodLabel: nextLabel,
+            })),
+            ...curHist,
+          ];
+        } else {
+          curExp = [...movedRecords, ...curExp];
+        }
+        extraUpdates = {
+          expenses: curExp,
+          scheduledExpenses: curSched,
+          historicalExpenses: curHist,
+        };
+      }
+    }
+
+    await save(
+      'set_target_period',
+      {
+        id: req.id,
+        revision: req.revision,
+        targetPeriod: nextPeriodKey,
+        updateRenderedItems: true,
+      },
+      extraUpdates
+    );
+
+    setNotice(
+      nextPeriodKey > activeKey
+        ? `📅 Rendición ${req.folio} asignada a «${nextLabel}». Sus comprobantes NO afectan ${formatAccountingPeriodLabel(activeKey)} y pasarán automáticamente a la Nómina al abrir ${nextLabel}.`
+        : `📅 Rendición ${req.folio} asignada al período «${nextLabel}».`
+    );
+    setTimeout(() => setNotice(''), 7000);
   }
 
   async function handleUnlinkRenderedItem(req, renderedEntry) {
-    // Si el gasto en Nómina fue autogenerado desde Solicitud de Fondos (exp-sf-...), quitarlo también de Nómina (y su par si fue boleta compartida)
-    const baseExpId = String(renderedEntry.sharedExpenseId || renderedEntry.id || '');
+    // Quitar gasto autogenerado (exp-sf-...) de expenses, scheduledExpenses o historicalExpenses según donde esté alojado
+    const baseExpId = cleanId(renderedEntry.sharedExpenseId || renderedEntry.id || '');
     const isAutoCreated = baseExpId.startsWith('exp-sf-');
-    const nextExpenses = isAutoCreated
-      ? (communityRef.current.expenses || []).filter((e) => e.id !== baseExpId)
+    const extraUpdates = isAutoCreated
+      ? {
+          expenses: (communityRef.current.expenses || []).filter((e) => cleanId(e.id) !== baseExpId),
+          scheduledExpenses: (communityRef.current.scheduledExpenses || []).filter(
+            (e) => cleanId(e.id) !== baseExpId
+          ),
+          historicalExpenses: (communityRef.current.historicalExpenses || []).filter(
+            (e) => cleanId(e.id) !== baseExpId
+          ),
+        }
       : null;
 
     await save(
       'unlink',
       { id: req.id, revision: req.revision, expenseId: renderedEntry.id },
-      nextExpenses ? { expenses: nextExpenses } : null
+      extraUpdates
     );
   }
 
   function handleViewReceipt(entry) {
     const baseLookupId = cleanId(entry.sharedExpenseId || entry.id);
-    const live = (community.expenses || []).find((e) => cleanId(e.id) === baseLookupId);
+    const allPool = [
+      ...(community.expenses || []),
+      ...(community.scheduledExpenses || []),
+      ...(community.historicalExpenses || []),
+    ];
+    const live = allPool.find((e) => cleanId(e.id) === baseLookupId);
     const url = entry?.receipt?.url || live?.receiptUrl || '';
     if (!url) {
       setError('Este ítem aún no tiene archivo PDF o imagen adjunta.');
@@ -2843,6 +3149,7 @@ export default function FundRequestsPanel({
                   return acc;
                 }, {})}
                 onSave={save}
+                onChangeTargetPeriod={handleChangeRequestTargetPeriod}
                 onNewExpense={onNewExpense}
                 onRenderItemWithReceipt={handleRenderItemWithReceipt}
                 onUnlinkRenderedItem={handleUnlinkRenderedItem}

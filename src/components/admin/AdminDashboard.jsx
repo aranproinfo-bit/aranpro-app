@@ -8466,6 +8466,70 @@ _Administración ARANPRO_`;
                   </div>
                 );
               })()}
+
+              {/* BANDEJA INFORMATIVA DE GASTOS YA RENDIDOS Y PROGRAMADOS PARA PRÓXIMOS PERÍODOS (EJ. ENERO 2027) */}
+              {Array.isArray(currentCommunity?.scheduledExpenses) && currentCommunity.scheduledExpenses.length > 0 && (
+                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 font-black text-indigo-950 uppercase tracking-wider text-[11px]">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-700" />
+                        Gastos ya rendidos y programados para próximos meses ({currentCommunity.scheduledExpenses.length})
+                      </span>
+                      <p className="text-[11px] text-indigo-900/85 mt-0.5">
+                        Estos comprobantes fueron rendidos con respaldo en <b>Fondos por Rendir</b> para un período futuro: <b>NO se cobran en este mes</b> y entrarán automáticamente a la Nómina al abrir ese mes.
+                      </p>
+                    </div>
+                    <span className="px-3 py-1 rounded-xl bg-white border border-indigo-200 font-mono font-black text-indigo-950">
+                      Total programado:{' '}
+                      {formatCLP(
+                        currentCommunity.scheduledExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0)
+                      )}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-indigo-100 rounded-xl bg-white border border-indigo-200/80 px-3">
+                    {currentCommunity.scheduledExpenses.map((se) => (
+                      <div key={se.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="inline-block px-2 py-0.5 rounded bg-indigo-100 text-indigo-950 font-bold text-[10px] mr-2">
+                            📅 {se.targetPeriodLabel || se.targetPeriod}
+                          </span>
+                          <strong className="text-slate-800">{se.description}</strong>
+                          <span className="text-slate-500 ml-2">
+                            · {se.provider} · Doc. #{se.documentNumber || 'S/N'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <strong className="font-mono text-indigo-950">{formatCLP(se.amount)}</strong>
+                          {se.receiptUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveReceipt(se)}
+                              className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10.5px] cursor-pointer"
+                            >
+                              Ver Boleta
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const { targetPeriod: _tp, targetPeriodLabel: _tpl, ...cleanExp } = se;
+                              updateCommunity(currentCommunity.id, {
+                                scheduledExpenses: (currentCommunity.scheduledExpenses || []).filter((x) => x.id !== se.id),
+                                expenses: [cleanExp, ...(currentCommunity.expenses || [])]
+                              });
+                            }}
+                            className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[10.5px] cursor-pointer"
+                            title="Mover este gasto al mes actual en curso"
+                          >
+                            Traer a este mes
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           ) : expensesSubTab === 'proveedores' ? (
             /* VISTA SUB-PESTAÑA 2: DIRECTORIO DE PROVEEDORES Y CONTRATISTAS */

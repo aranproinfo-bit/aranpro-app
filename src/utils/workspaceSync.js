@@ -124,6 +124,13 @@ export function stripHeavyInlineDataForLocalStorage(communities) {
             : e
         )
       : c.expenses,
+    scheduledExpenses: Array.isArray(c.scheduledExpenses)
+      ? c.scheduledExpenses.map((e) =>
+          typeof e?.receiptUrl === 'string' && e.receiptUrl.startsWith('data:') && e.receiptUrl.length > 24000
+            ? { ...e, receiptUrl: IDB_LIVE_RECEIPT_MARKER, _hasIdbReceipt: true }
+            : e
+        )
+      : c.scheduledExpenses,
     documents: Array.isArray(c.documents)
       ? c.documents.map((d) =>
           typeof d?.fileUrl === 'string' && d.fileUrl.startsWith('data:') && d.fileUrl.length > 24000
@@ -145,6 +152,7 @@ export function hasCompactedIdbMarkers(communities) {
   if (!Array.isArray(communities)) return false;
   return communities.some((c) =>
     (c.expenses || []).some((e) => e?.receiptUrl === IDB_LIVE_RECEIPT_MARKER) ||
+    (c.scheduledExpenses || []).some((e) => e?.receiptUrl === IDB_LIVE_RECEIPT_MARKER) ||
     (c.documents || []).some((d) => d?.fileUrl === IDB_LIVE_RECEIPT_MARKER) ||
     (c.fundRequests || []).some((fr) => fr?.attachmentUrl === IDB_LIVE_RECEIPT_MARKER || fr?.voucherUrl === IDB_LIVE_RECEIPT_MARKER)
   );

@@ -115,6 +115,7 @@ export const CommunityProvider = ({ children }) => {
             historicalExpenses: Array.isArray(c.historicalExpenses)
               ? (c.historicalExpenses.length > 0 ? c.historicalExpenses : (initialMatch ? (initialMatch.historicalExpenses || initialHistoricalExpenses || []) : []))
               : (initialMatch ? (initialMatch.historicalExpenses || initialHistoricalExpenses || []) : []),
+            scheduledExpenses: Array.isArray(c.scheduledExpenses) ? c.scheduledExpenses : [],
             writtenConsultations: Array.isArray(c.writtenConsultations)
               ? (c.writtenConsultations.length > 0 ? c.writtenConsultations : (initialMatch ? INITIAL_WRITTEN_CONSULTATIONS : []))
               : (initialMatch ? INITIAL_WRITTEN_CONSULTATIONS : []),
@@ -1813,8 +1814,16 @@ export const CommunityProvider = ({ children }) => {
       }));
 
       const nextHistoricalExpenses = [...archivedExpenses, ...(c.historicalExpenses || [])];
-      // Para el nuevo mes abierto, comenzar con nómina de gastos limpia
-      const nextExpenses = [];
+      // Al abrir el nuevo mes, cargar automáticamente cualquier gasto ya rendido y programado para este período
+      const nextPeriodKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+      const existingScheduled = Array.isArray(c.scheduledExpenses) ? c.scheduledExpenses : [];
+      const dueForNextMonth = existingScheduled
+        .filter((se) => se.targetPeriod === nextPeriodKey)
+        .map(({ targetPeriod: _tp, targetPeriodLabel: _tpl, ...rest }) => rest);
+      const remainingScheduledExpenses = existingScheduled.filter(
+        (se) => se.targetPeriod !== nextPeriodKey
+      );
+      const nextExpenses = dueForNextMonth;
 
       // El % de fondo de reserva ajustado para un solo mes vuelve a su valor base al cerrar el período
       const restoredReservePct = c.reserveFundOverride?.base ?? c.reserveFundPercentage;
@@ -1827,6 +1836,7 @@ export const CommunityProvider = ({ children }) => {
         accumulatedReserveFund: totals.accumulatedReserveFund,
         periodHistory: [archiveEntry, ...(c.periodHistory || [])],
         historicalExpenses: nextHistoricalExpenses,
+        scheduledExpenses: remainingScheduledExpenses,
         expenses: nextExpenses,
         units: rolledUnits,
         activePeriod: {
