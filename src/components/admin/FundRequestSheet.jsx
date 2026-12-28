@@ -342,6 +342,8 @@ export function FundRequestSheet({ community, company, request: r, report = fals
               {(r.expenses || []).map((row, i) => {
                 const reqAmt = Number(row.requestedAmount || 0);
                 const realAmt = Number(row.amount || 0);
+                const fullBoleta = Number(row.fullReceiptAmount || 0);
+                const isSplit = fullBoleta > realAmt;
                 const diff = reqAmt > 0 ? realAmt - reqAmt : 0;
                 return (
                   <tr
@@ -356,6 +358,13 @@ export function FundRequestSheet({ community, company, request: r, report = fals
                         {row.documentNumber || 'S/N'}
                         {row.receipt?.url ? ' · Con respaldo adjunto' : ''}
                       </div>
+                      {isSplit && (
+                        <div className="text-[10px] font-semibold text-sky-900 bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5 mt-0.5 inline-block">
+                          Boleta total {formatCLP(fullBoleta)} · Cubierto en {r.folio}: {formatCLP(realAmt)} +{' '}
+                          {formatCLP(row.splitOtherAmount || fullBoleta - realAmt)} en{' '}
+                          {row.splitWithFolio || 'otro fondo'}
+                        </div>
+                      )}
                     </td>
                     <td className="py-1.5 px-2">
                       <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${fundBadgeClass(row.fundSource)}`}>

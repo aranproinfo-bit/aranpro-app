@@ -576,6 +576,7 @@ function RequestForm({
  */
 function ItemRenditionForm({
   request,
+  allRequests = [],
   community,
   item,
   itemIndex,
@@ -590,6 +591,15 @@ function ItemRenditionForm({
     : reqAmount > 0
       ? String(reqAmount)
       : '';
+
+  const deliveredInThisReq = Number(request.delivery?.amount || 0);
+  const spentSoFarInThisReq = renderedTotal(request);
+  const availableInThisReq = Math.max(0, deliveredInThisReq - spentSoFarInThisReq);
+
+  const otherRequests = useMemo(
+    () => (allRequests || []).filter((x) => x.id !== request.id && x.stage !== 'rechazada'),
+    [allRequests, request.id]
+  );
 
   const [realAmount, setRealAmount] = useState(initialReal);
   const [fundSource, setFundSource] = useState(
@@ -621,15 +631,57 @@ function ItemRenditionForm({
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Estados para dividir una boleta entre este fondo (ej. saldo $6.880) y otro fondo / Caja Chica (ej. $100.000)
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [primaryShare, setPrimaryShare] = useState('');
+  const [secondaryRequestId, setSecondaryRequestId] = useState(
+    () => otherRequests.find((x) => x.stage === 'por rendir')?.id || otherRequests[0]?.id || '__NEW_CAJA_CHICA__'
+  );
+  const [newCashPurpose, setNewCashPurpose] = useState('Fondo de Caja Chica Operacional');
+  const [newCashAmount, setNewCashAmount] = useState('100000');
+  const [newCashMethod, setNewCashMethod] = useState('Transferencia');
+  const [newCashRef, setNewCashRef] = useState('');
+  const [newCashDate, setNewCashDate] = useState(today());
+  const [newCashCustomFolio, setNewCashCustomFolio] = useState('');
+
   const parsedReal = Math.round(Number(realAmount || 0));
   const variance = reqAmount > 0 ? parsedReal - reqAmount : 0;
+  const exceedsAvailable = deliveredInThisReq > 0 && availableInThisReq > 0 && parsedReal > availableInThisReq;
+
+  const parsedPrimaryShare = Math.round(Number(primaryShare || 0));
+  const parsedSecondaryShare = splitEnabled ? Math.max(0, parsedReal - parsedPrimaryShare) : 0;
+  const splitIsValid =
+    !splitEnabled ||
+    (parsedPrimaryShare > 0 &&
+      parsedSecondaryShare > 0 &&
+      parsedPrimaryShare + parsedSecondaryShare === parsedReal &&
+      (secondaryRequestId !== '__NEW_CAJA_CHICA__' ||
+        Math.round(Number(newCashAmount || 0)) >= parsedSecondaryShare));
+
+  const handleToggleSplit = (checked) => {
+    setSplitEnabled(checked);
+    if (checked) {
+      const suggestedPrimary =
+        availableInThisReq > 0 && availableInThisReq < parsedReal
+          ? availableInThisReq
+          : parsedReal > 1
+            ? Math.floor(parsedReal / 2)
+            : 0;
+      if (suggestedPrimary > 0) setPrimaryShare(String(suggestedPrimary));
+      if (!secondaryRequestId) {
+        setSecondaryRequestId(
+          otherRequests.find((x) => x.stage === 'por rendir')?.id || otherRequests[0]?.id || '__NEW_CAJA_CHICA__'
+        );
+      }
+    }
+  };
 
   return (
     <form
       className="mt-3 rounded-xl border-2 border-[#0f3d2e]/30 bg-[#FDFBF7] p-4 space-y-3 text-xs"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (submitting || parsedReal <= 0 || !description.trim()) return;
+        if (submitting || parsedReal <= 0 || !description.trim() || !splitIsValid) return;
         setSubmitting(true);
         try {
           await onConfirm({
@@ -650,6 +702,26 @@ function ItemRenditionForm({
             fileName,
             notes: notes.trim(),
             existingExpenseId: sourcePendingExp?.id || '',
+            splitConfig: splitEnabled
+              ? {
+                  primaryAmount: parsedPrimaryShare,
+                  secondaryAmount: parsedSecondaryShare,
+                  secondaryRequestId:
+                    secondaryRequestId === '__NEW_CAJA_CHICA__' ? '' : secondaryRequestId,
+                  newSecondaryFund:
+                    secondaryRequestId === '__NEW_CAJA_CHICA__'
+                      ? {
+                          purpose: newCashPurpose.trim() || 'Fondo de Caja Chica Operacional',
+                          amount: Math.round(Number(newCashAmount || 0)),
+                          method: newCashMethod,
+                          bank: community?.bankInfo?.bank || 'Banco Santander',
+                          reference: newCashRef.trim(),
+                          date: newCashDate || date,
+                          customFolio: newCashCustomFolio.trim(),
+                        }
+                      : null,
+                }
+              : null,
           });
         } finally {
           setSubmitting(false);
@@ -703,10 +775,23 @@ function ItemRenditionForm({
             step="1"
             required
             value={realAmount}
-            onChange={(e) => setRealAmount(e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setRealAmount(nextVal);
+              const nextNum = Math.round(Number(nextVal || 0));
+              if (splitEnabled && availableInThisReq > 0 && availableInThisReq < nextNum && !primaryShare) {
+                setPrimaryShare(String(availableInThisReq));
+              }
+            }}
             placeholder="Ej: 25000 o 85000"
             className="w-full px-3 py-2 rounded-lg border-2 border-[#0f3d2e]/40 bg-white text-sm font-mono font-black text-[#0f3d2e]"
           />
+          {deliveredInThisReq > 0 && (
+            <span className="text-[10.5px] text-slate-500 mt-0.5 block">
+              Saldo disponible por rendir en <b>{request.folio}</b>:{' '}
+              <b className="text-[#0f3d2e]">{formatCLP(availableInThisReq)}</b>
+            </span>
+          )}
         </div>
 
         <div>
@@ -741,6 +826,232 @@ function ItemRenditionForm({
           </select>
         </div>
       </div>
+
+      {/* BLOQUE PARA DIVIDIR UNA BOLETA ENTRE ESTE FONDO Y OTRO FONDO / CAJA CHICA */}
+      {parsedReal > 0 && (
+        <div
+          className={`rounded-xl p-3.5 border transition-all space-y-3 ${
+            splitEnabled
+              ? 'bg-sky-50/90 border-sky-400'
+              : exceedsAvailable
+                ? 'bg-amber-50/90 border-amber-300'
+                : 'bg-white border-slate-200'
+          }`}
+        >
+          <label className="flex items-start justify-between gap-2.5 cursor-pointer">
+            <div className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={splitEnabled}
+                onChange={(e) => handleToggleSplit(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded text-[#0f3d2e]"
+              />
+              <div>
+                <span className="font-black text-[#0f3d2e] block text-xs">
+                  Dividir esta boleta entre {request.folio} y otro Fondo por Rendir / Caja Chica
+                </span>
+                <span className="text-[11px] text-slate-600 block">
+                  {exceedsAvailable ? (
+                    <>
+                      En <b>{request.folio}</b> solo quedan <b>{formatCLP(availableInThisReq)}</b> disponibles y la
+                      boleta es por <b>{formatCLP(parsedReal)}</b>. Activa esta opción para cubrir{' '}
+                      <b>{formatCLP(availableInThisReq)}</b> aquí (dejando {request.folio} 100% cuadrado en $0) y cargar
+                      la diferencia de <b>{formatCLP(parsedReal - availableInThisReq)}</b> a tu otro fondo o Caja Chica,
+                      creando <b>un solo gasto de {formatCLP(parsedReal)}</b> en la Nómina.
+                    </>
+                  ) : (
+                    <>
+                      Úsalo si pagaste una parte de esta boleta con el saldo de <b>{request.folio}</b> y la diferencia
+                      con otro fondo o Caja Chica (sin duplicar el gasto en Nómina).
+                    </>
+                  )}
+                </span>
+              </div>
+            </div>
+            {exceedsAvailable && !splitEnabled && (
+              <button
+                type="button"
+                onClick={() => handleToggleSplit(true)}
+                className="px-3 py-1.5 rounded-lg bg-[#0f3d2e] hover:bg-[#16523e] text-white font-bold text-[11px] shrink-0 cursor-pointer"
+              >
+                Dividir con Caja Chica
+              </button>
+            )}
+          </label>
+
+          {splitEnabled && (
+            <div className="pt-2.5 border-t border-sky-200 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    1. Monto cubierto con {request.folio} ($ CLP)
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="number"
+                      min="1"
+                      max={Math.max(1, parsedReal - 1)}
+                      required
+                      value={primaryShare}
+                      onChange={(e) => setPrimaryShare(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white font-mono font-black text-[#0f3d2e]"
+                    />
+                    {availableInThisReq > 0 && availableInThisReq < parsedReal && parsedPrimaryShare !== availableInThisReq && (
+                      <button
+                        type="button"
+                        onClick={() => setPrimaryShare(String(availableInThisReq))}
+                        className="px-2 py-1 rounded-lg bg-white border border-sky-300 text-[10px] font-bold text-sky-900 hover:bg-sky-100 whitespace-nowrap cursor-pointer"
+                        title="Usar exactamente el saldo disponible para cuadrar este fondo en $0"
+                      >
+                        Usar {formatCLP(availableInThisReq)}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    2. Diferencia al segundo fondo
+                  </label>
+                  <div className="px-3 py-1.5 rounded-lg bg-white border border-sky-200 font-mono font-black text-sky-900 text-sm">
+                    {formatCLP(parsedSecondaryShare)}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    3. Segundo Fondo / Caja Chica destino
+                  </label>
+                  <select
+                    value={secondaryRequestId}
+                    onChange={(e) => setSecondaryRequestId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white font-bold text-slate-800"
+                  >
+                    {otherRequests.map((or) => {
+                      const orDeliv = Number(or.delivery?.amount || 0) || requestedTotal(or);
+                      const orSpent = renderedTotal(or);
+                      const orAvail = orDeliv - orSpent;
+                      return (
+                        <option key={or.id} value={or.id}>
+                          {or.folio} · {or.detail?.purpose} (Disp: {formatCLP(orAvail)})
+                        </option>
+                      );
+                    })}
+                    <option value="__NEW_CAJA_CHICA__">
+                      + Registrar nuevo Fondo / Caja Chica aquí (ej. $100.000)
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              {secondaryRequestId === '__NEW_CAJA_CHICA__' && (
+                <div className="p-3 rounded-xl bg-white border border-sky-300 space-y-2.5">
+                  <span className="text-[11px] font-black text-sky-950 block">
+                    Datos del Fondo de Caja Chica donde se cargarán los {formatCLP(parsedSecondaryShare)} restantes:
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        Nombre / Materia del Fondo
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newCashPurpose}
+                        onChange={(e) => setNewCashPurpose(e.target.value)}
+                        placeholder="Ej: Fondo de Caja Chica Operacional"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        Monto Total Caja Chica ($)
+                      </label>
+                      <input
+                        type="number"
+                        min={Math.max(1, parsedSecondaryShare)}
+                        required
+                        value={newCashAmount}
+                        onChange={(e) => setNewCashAmount(e.target.value)}
+                        placeholder="100000"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-black text-[#0f3d2e]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        Folio (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={newCashCustomFolio}
+                        onChange={(e) => setNewCashCustomFolio(e.target.value)}
+                        placeholder="Automático"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        Medio entrega
+                      </label>
+                      <select
+                        value={newCashMethod}
+                        onChange={(e) => setNewCashMethod(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      >
+                        <option value="Transferencia">Transferencia</option>
+                        <option value="Cheque">Cheque</option>
+                        <option value="Efectivo / Caja Chica">Efectivo / Caja Chica</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        N.º Cheque / Operación
+                      </label>
+                      <input
+                        type="text"
+                        value={newCashRef}
+                        onChange={(e) => setNewCashRef(e.target.value)}
+                        placeholder="Ej: 501 o TEF"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        Fecha entrega
+                      </label>
+                      <input
+                        type="date"
+                        value={newCashDate}
+                        onChange={(e) => setNewCashDate(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                    </div>
+                    <div className="flex items-center text-[10.5px] text-emerald-800 font-bold">
+                      Saldo libre en Caja Chica tras este gasto:{' '}
+                      {formatCLP(Math.max(0, Math.round(Number(newCashAmount || 0)) - parsedSecondaryShare))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-lg bg-white/90 border border-sky-200 px-3 py-2 text-[11px] text-sky-950">
+                ✓ <b>Resumen de cuadratura combinada:</b> En <b>{request.folio}</b> se rendirán{' '}
+                <b>{formatCLP(parsedPrimaryShare)}</b>{' '}
+                {availableInThisReq === parsedPrimaryShare && deliveredInThisReq > 0
+                  ? '(quedando cuadrado exacto con $0 sobrante)'
+                  : ''}{' '}
+                y los restantes <b>{formatCLP(parsedSecondaryShare)}</b> quedarán rendidos en{' '}
+                <b>
+                  {secondaryRequestId === '__NEW_CAJA_CHICA__'
+                    ? newCashPurpose || 'la nueva Caja Chica'
+                    : otherRequests.find((x) => x.id === secondaryRequestId)?.folio || 'el segundo fondo'}
+                </b>
+                . En la Nómina del mes se creará <b>un único gasto por {formatCLP(parsedReal)}</b> con su boleta adjunta.
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Explicación clara del impacto contable elegido */}
       <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-[11px] text-slate-700">
@@ -896,14 +1207,16 @@ function ItemRenditionForm({
         <button type="button" onClick={onCancel} className={secondary + ' !text-xs'}>
           Cancelar
         </button>
-        <button type="submit" disabled={submitting || parsedReal <= 0} className={primary + ' text-xs'}>
+        <button type="submit" disabled={submitting || parsedReal <= 0 || !splitIsValid} className={primary + ' text-xs'}>
           {submitting
             ? 'Guardando…'
-            : sourcePendingExp
-              ? `✓ Actualizar gasto en Nómina (${formatCLP(parsedReal)}) y Rendir`
-              : fundSource === 'historico_sin_duplicar'
-                ? `✓ Cuadrar Partida (${formatCLP(parsedReal)}) sin duplicar en Nómina`
-                : `✓ Guardar Rendición (${formatCLP(parsedReal)}) y Registrar en Nómina`}
+            : splitEnabled
+              ? `✓ Rendir Boleta Compartida (${formatCLP(parsedPrimaryShare)} + ${formatCLP(parsedSecondaryShare)}) y Registrar ${formatCLP(parsedReal)} en Nómina`
+              : sourcePendingExp
+                ? `✓ Actualizar gasto en Nómina (${formatCLP(parsedReal)}) y Rendir`
+                : fundSource === 'historico_sin_duplicar'
+                  ? `✓ Cuadrar Partida (${formatCLP(parsedReal)}) sin duplicar en Nómina`
+                  : `✓ Guardar Rendición (${formatCLP(parsedReal)}) y Registrar en Nómina`}
         </button>
       </div>
     </form>
@@ -912,8 +1225,9 @@ function ItemRenditionForm({
 
 function ProcessRequest({
   r,
+  allRequests = [],
   community,
-  used,
+  allocatedByExpense = {},
   onSave,
   onNewExpense,
   onRenderItemWithReceipt,
@@ -925,12 +1239,16 @@ function ProcessRequest({
   const [activeItemFormIdx, setActiveItemFormIdx] = useState(null); // number | 'extra' | null
   const [selectedExpense, setSelectedExpense] = useState('');
   const [selectedItemIdx, setSelectedItemIdx] = useState('0');
+  const [partialLinkAmount, setPartialLinkAmount] = useState('');
+
+  const remainingForPoolExp = (e) =>
+    Math.max(0, Math.round(Number(e.amount || 0)) - Math.round(Number(allocatedByExpense[cleanId(e.id)] || 0)));
 
   const currentExpenses = (community.expenses || []).filter(
-    (e) => Number(e.amount) > 0 && !used.has(cleanId(e.id))
+    (e) => Number(e.amount) > 0 && remainingForPoolExp(e) > 0
   );
   const historicalExpenses = (community.historicalExpenses || []).filter(
-    (e) => Number(e.amount) > 0 && !used.has(cleanId(e.id))
+    (e) => Number(e.amount) > 0 && remainingForPoolExp(e) > 0
   );
 
   const delivered = Number(r.delivery?.amount || 0);
@@ -1167,6 +1485,7 @@ function ProcessRequest({
           {activeItemFormIdx === 'extra' && (
             <ItemRenditionForm
               request={r}
+              allRequests={allRequests}
               community={community}
               item={null}
               itemIndex={undefined}
@@ -1187,9 +1506,10 @@ function ProcessRequest({
               const linkedSum = linkedForItem.reduce((s, e) => s + Number(e.amount || 0), 0);
               const isRendered = linkedForItem.length > 0;
               const diff = linkedSum - Number(item.amount || 0);
+              const splitInfoEntry = linkedForItem.find((e) => Number(e.fullReceiptAmount || 0) > Number(e.amount || 0));
               const sourcePendingExp = item.sourceExpenseId
                 ? (community.expenses || []).find(
-                    (e) => e.id === item.sourceExpenseId && !used.has(cleanId(e.id))
+                    (e) => e.id === item.sourceExpenseId && remainingForPoolExp(e) > 0
                   )
                 : null;
               const isOpen = activeItemFormIdx === idx;
@@ -1215,23 +1535,34 @@ function ProcessRequest({
                         {isRendered ? (
                           <>
                             <span>
-                              · Rendido con boleta: <b className="text-[#0f3d2e]">{formatCLP(linkedSum)}</b>
+                              · Rendido en {r.folio}: <b className="text-[#0f3d2e]">{formatCLP(linkedSum)}</b>
                             </span>
-                            <span
-                              className={`font-bold ${
-                                diff === 0
-                                  ? 'text-emerald-700'
+                            {splitInfoEntry ? (
+                              <span className="font-bold text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">
+                                Boleta total {formatCLP(splitInfoEntry.fullReceiptAmount)} (+
+                                {formatCLP(
+                                  splitInfoEntry.splitOtherAmount ||
+                                    splitInfoEntry.fullReceiptAmount - splitInfoEntry.amount
+                                )}{' '}
+                                en {splitInfoEntry.splitWithFolio || 'otro fondo'})
+                              </span>
+                            ) : (
+                              <span
+                                className={`font-bold ${
+                                  diff === 0
+                                    ? 'text-emerald-700'
+                                    : diff < 0
+                                      ? 'text-emerald-800'
+                                      : 'text-amber-800'
+                                }`}
+                              >
+                                ({diff === 0
+                                  ? 'Monto exacto'
                                   : diff < 0
-                                    ? 'text-emerald-800'
-                                    : 'text-amber-800'
-                              }`}
-                            >
-                              ({diff === 0
-                                ? 'Monto exacto'
-                                : diff < 0
-                                  ? `−${formatCLP(Math.abs(diff))} menor a lo solicitado`
-                                  : `+${formatCLP(diff)} mayor a lo solicitado`})
-                            </span>
+                                    ? `−${formatCLP(Math.abs(diff))} menor a lo solicitado`
+                                    : `+${formatCLP(diff)} mayor a lo solicitado`})
+                              </span>
+                            )}
                           </>
                         ) : (
                           <span className="text-amber-800 font-semibold">· Pendiente de rendir</span>
@@ -1272,6 +1603,7 @@ function ProcessRequest({
                   {isOpen && (
                     <ItemRenditionForm
                       request={r}
+                      allRequests={allRequests}
                       community={community}
                       item={item}
                       itemIndex={idx}
@@ -1316,11 +1648,18 @@ function ProcessRequest({
                     </div>
                     <div className="text-slate-600">
                       {e.provider} · {e.documentType || 'Doc.'} <b>{e.documentNumber || 'S/N'}</b> · Fecha: {e.date} ·{' '}
-                      Rendido: <b className="text-[#0f3d2e] text-sm">{formatCLP(e.amount)}</b>
-                      {reqAmt > 0 && diff !== 0 && (
-                        <span className={`ml-1.5 font-bold ${diff < 0 ? 'text-emerald-700' : 'text-amber-800'}`}>
-                          (Solicitado {formatCLP(reqAmt)} · {diff > 0 ? '+' : '−'}{formatCLP(Math.abs(diff))})
+                      Rendido aquí: <b className="text-[#0f3d2e] text-sm">{formatCLP(e.amount)}</b>
+                      {Number(e.fullReceiptAmount || 0) > Number(e.amount || 0) ? (
+                        <span className="ml-1.5 font-bold text-sky-800">
+                          (Boleta total {formatCLP(e.fullReceiptAmount)} · +{formatCLP(e.splitOtherAmount || e.fullReceiptAmount - e.amount)} en {e.splitWithFolio || 'otro fondo'})
                         </span>
+                      ) : (
+                        reqAmt > 0 &&
+                        diff !== 0 && (
+                          <span className={`ml-1.5 font-bold ${diff < 0 ? 'text-emerald-700' : 'text-amber-800'}`}>
+                            (Solicitado {formatCLP(reqAmt)} · {diff > 0 ? '+' : '−'}{formatCLP(Math.abs(diff))})
+                          </span>
+                        )
                       )}
                     </div>
                   </div>
@@ -1373,11 +1712,13 @@ function ProcessRequest({
                 concept: item?.concept || 'Gasto vinculado',
                 requestedAmount: item?.amount || 0,
                 requestedFundSource: item?.fundSource || 'ordinario',
+                ...(Number(partialLinkAmount) > 0 ? { coveredAmount: Math.round(Number(partialLinkAmount)) } : {}),
               });
               setSelectedExpense('');
+              setPartialLinkAmount('');
             }}
           >
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className="grid sm:grid-cols-3 gap-3">
               <Field label="Gasto existente en Nómina actual o Histórico">
                 <select
                   className={control}
@@ -1388,22 +1729,33 @@ function ProcessRequest({
                   <option value="">Seleccionar gasto existente…</option>
                   {currentExpenses.length > 0 && (
                     <optgroup label="📌 Gastos en Nómina del Mes Actual">
-                      {currentExpenses.map((e) => (
-                        <option key={e.id} value={e.id}>
-                          {e.date} · {e.provider || 'Comunidad'} · {e.description} · {formatCLP(e.amount)} [
-                          {fundSourceLabel(e.fundSource)}]
-                        </option>
-                      ))}
+                      {currentExpenses.map((e) => {
+                        const rem = remainingForPoolExp(e);
+                        const isPart = rem < Math.round(Number(e.amount || 0));
+                        return (
+                          <option key={e.id} value={e.id}>
+                            {e.date} · {e.provider || 'Comunidad'} · {e.description} ·{' '}
+                            {isPart
+                              ? `Saldo por imputar ${formatCLP(rem)} (de ${formatCLP(e.amount)})`
+                              : formatCLP(e.amount)}{' '}
+                            [{fundSourceLabel(e.fundSource)}]
+                          </option>
+                        );
+                      })}
                     </optgroup>
                   )}
                   {historicalExpenses.length > 0 && (
                     <optgroup label="🕓 Histórico / Meses Anteriores">
-                      {historicalExpenses.map((e) => (
-                        <option key={e.id} value={e.id}>
-                          [{e.periodLabel || e.period || 'Histórico'}] {e.provider || 'Proveedor'} · {e.description} ·{' '}
-                          {formatCLP(e.amount)}
-                        </option>
-                      ))}
+                      {historicalExpenses.map((e) => {
+                        const rem = remainingForPoolExp(e);
+                        const isPart = rem < Math.round(Number(e.amount || 0));
+                        return (
+                          <option key={e.id} value={e.id}>
+                            [{e.periodLabel || e.period || 'Histórico'}] {e.provider || 'Proveedor'} · {e.description} ·{' '}
+                            {isPart ? `Saldo ${formatCLP(rem)} (de ${formatCLP(e.amount)})` : formatCLP(e.amount)}
+                          </option>
+                        );
+                      })}
                     </optgroup>
                   )}
                 </select>
@@ -1421,6 +1773,25 @@ function ProcessRequest({
                     </option>
                   ))}
                 </select>
+              </Field>
+
+              <Field
+                label="Monto que cubre este fondo (opcional)"
+                hint={
+                  netBalance > 0
+                    ? `Vacío = 100%. Para cuadrar saldo escribe ${netBalance}.`
+                    : 'Déjalo vacío para imputar el 100% del gasto.'
+                }
+              >
+                <input
+                  type="number"
+                  min="1"
+                  className={control}
+                  required={false}
+                  value={partialLinkAmount}
+                  onChange={(e) => setPartialLinkAmount(e.target.value)}
+                  placeholder="100% del comprobante"
+                />
               </Field>
             </div>
 
@@ -1681,34 +2052,55 @@ export default function FundRequestsPanel({
   // Rendir partida ajustando monto real de boleta + fondo definitivo y traspasando a Nómina de Respaldos
   async function handleRenderItemWithReceipt(req, payload) {
     const curExpenses = communityRef.current.expenses || [];
+    const split = payload.splitConfig || null;
 
     // Caso especial: Mes anterior / reemplazo de cheque (cuadra la solicitud sin crear gasto nuevo en Nómina)
     if (payload.fundSource === 'historico_sin_duplicar') {
-      await save('link', {
-        id: req.id,
-        revision: req.revision,
-        itemIndex: payload.itemIndex,
-        concept: payload.concept,
-        requestedAmount: payload.requestedAmount,
-        requestedFundSource: payload.requestedFundSource,
+      const directPayload = {
+        id: `hist-link-${Date.now()}`,
+        amount: payload.realAmount,
         fundSource: 'historico_sin_duplicar',
-        notes: payload.notes,
-        directEntry: {
-          id: `hist-link-${Date.now()}`,
-          amount: payload.realAmount,
+        period: 'mes_anterior',
+        description: payload.description,
+        provider: payload.provider,
+        providerRut: payload.providerRut,
+        documentType: payload.documentType,
+        documentNumber: payload.documentNumber,
+        date: payload.date,
+        receiptUrl: payload.receiptUrl,
+        fileName: payload.fileName,
+        receiptNotes: payload.notes,
+      };
+      if (split) {
+        await save('link_split', {
+          id: req.id,
+          revision: req.revision,
+          itemIndex: payload.itemIndex,
+          concept: payload.concept,
+          requestedAmount: payload.requestedAmount,
+          requestedFundSource: payload.requestedFundSource,
           fundSource: 'historico_sin_duplicar',
-          period: 'mes_anterior',
-          description: payload.description,
-          provider: payload.provider,
-          providerRut: payload.providerRut,
-          documentType: payload.documentType,
-          documentNumber: payload.documentNumber,
-          date: payload.date,
-          receiptUrl: payload.receiptUrl,
-          fileName: payload.fileName,
-          receiptNotes: payload.notes,
-        },
-      });
+          fullReceiptAmount: payload.realAmount,
+          primaryAmount: split.primaryAmount,
+          secondaryAmount: split.secondaryAmount,
+          secondaryRequestId: split.secondaryRequestId,
+          newSecondaryFund: split.newSecondaryFund,
+          notes: payload.notes,
+          directEntry: directPayload,
+        });
+      } else {
+        await save('link', {
+          id: req.id,
+          revision: req.revision,
+          itemIndex: payload.itemIndex,
+          concept: payload.concept,
+          requestedAmount: payload.requestedAmount,
+          requestedFundSource: payload.requestedFundSource,
+          fundSource: 'historico_sin_duplicar',
+          notes: payload.notes,
+          directEntry: directPayload,
+        });
+      }
       setNotice(`Partida "${payload.description}" cuadrada por ${formatCLP(payload.realAmount)} sin duplicar gasto en el mes actual.`);
       setTimeout(() => setNotice(''), 6500);
       return;
@@ -1716,6 +2108,14 @@ export default function FundRequestsPanel({
 
     let targetExpenseId = payload.existingExpenseId;
     let nextExpenses;
+    const secFolioLabel = split
+      ? split.newSecondaryFund
+        ? split.newSecondaryFund.purpose || 'Caja Chica'
+        : rows.find((x) => x.id === split.secondaryRequestId)?.folio || 'segundo fondo'
+      : '';
+    const autoSplitNote = split
+      ? `Boleta total ${formatCLP(payload.realAmount)} cubierta combinando ${formatCLP(split.primaryAmount)} de ${req.folio} + ${formatCLP(split.secondaryAmount)} de ${secFolioLabel}.`
+      : '';
 
     if (targetExpenseId && curExpenses.some((e) => e.id === targetExpenseId)) {
       // Actualizar gasto pendiente existente con el monto real, fondo definitivo, boleta y estado pagado
@@ -1734,7 +2134,9 @@ export default function FundRequestsPanel({
               fundSource: payload.fundSource,
               status: 'pagado',
               paymentDate: req.delivery?.date || payload.date,
-              paymentReference: req.delivery?.reference || req.folio,
+              paymentReference: split
+                ? `${req.folio} + ${secFolioLabel}`
+                : req.delivery?.reference || req.folio,
               paymentMethod: (req.delivery?.method || 'cheque').toLowerCase(),
               approvedByCommittee: true,
               approvedAt: req.decision?.date || today(),
@@ -1742,13 +2144,14 @@ export default function FundRequestsPanel({
               fileName: payload.fileName || e.fileName || '',
               receiptNotes:
                 payload.notes ||
+                autoSplitNote ||
                 e.receiptNotes ||
                 `Rendido en ${req.folio} (${fundSourceLabel(payload.fundSource)}).`,
             }
           : e
       );
     } else {
-      // Crear el nuevo gasto respaldado directamente en la Nómina de Respaldos de la comunidad
+      // Crear un ÚNICO gasto respaldado en la Nómina de Respaldos de la comunidad por el total de la boleta
       targetExpenseId = `exp-sf-${Date.now()}`;
       const newExp = {
         id: targetExpenseId,
@@ -1767,7 +2170,9 @@ export default function FundRequestsPanel({
         isRecurring: false,
         status: 'pagado',
         paymentDate: req.delivery?.date || payload.date,
-        paymentReference: req.delivery?.reference || req.folio,
+        paymentReference: split
+          ? `${req.folio} + ${secFolioLabel}`
+          : req.delivery?.reference || req.folio,
         paymentMethod: (req.delivery?.method || 'cheque').toLowerCase(),
         approvedByCommittee: true,
         approvedAt: req.decision?.date || today(),
@@ -1775,9 +2180,39 @@ export default function FundRequestsPanel({
         fileName: payload.fileName || '',
         receiptNotes:
           payload.notes ||
+          autoSplitNote ||
           `Rendido desde Solicitud de Fondos ${req.folio} (${fundSourceLabel(payload.fundSource)}).`,
       };
       nextExpenses = [newExp, ...curExpenses];
+    }
+
+    if (split) {
+      await save(
+        'link_split',
+        {
+          id: req.id,
+          revision: req.revision,
+          expenseId: targetExpenseId,
+          fullReceiptAmount: payload.realAmount,
+          primaryAmount: split.primaryAmount,
+          secondaryAmount: split.secondaryAmount,
+          secondaryRequestId: split.secondaryRequestId,
+          newSecondaryFund: split.newSecondaryFund,
+          itemIndex: payload.itemIndex,
+          concept: payload.concept,
+          requestedAmount: payload.requestedAmount,
+          requestedFundSource: payload.requestedFundSource,
+          fundSource: payload.fundSource,
+          notes: payload.notes || autoSplitNote,
+        },
+        { expenses: nextExpenses }
+      );
+
+      setNotice(
+        `✓ Boleta de ${formatCLP(payload.realAmount)} dividida con éxito: ${formatCLP(split.primaryAmount)} rendidos en ${req.folio} y ${formatCLP(split.secondaryAmount)} en ${secFolioLabel} (1 solo gasto registrado en Nómina).`
+      );
+      setTimeout(() => setNotice(''), 7500);
+      return;
     }
 
     await save(
@@ -1803,10 +2238,11 @@ export default function FundRequestsPanel({
   }
 
   async function handleUnlinkRenderedItem(req, renderedEntry) {
-    // Si el gasto en Nómina fue autogenerado desde esta solicitud (exp-sf-...), quitarlo también de Nómina para poder corregirlo limpio sin duplicar
-    const isAutoCreated = String(renderedEntry.id || '').startsWith('exp-sf-');
+    // Si el gasto en Nómina fue autogenerado desde Solicitud de Fondos (exp-sf-...), quitarlo también de Nómina (y su par si fue boleta compartida)
+    const baseExpId = String(renderedEntry.sharedExpenseId || renderedEntry.id || '');
+    const isAutoCreated = baseExpId.startsWith('exp-sf-');
     const nextExpenses = isAutoCreated
-      ? (communityRef.current.expenses || []).filter((e) => e.id !== renderedEntry.id)
+      ? (communityRef.current.expenses || []).filter((e) => e.id !== baseExpId)
       : null;
 
     await save(
@@ -1817,7 +2253,8 @@ export default function FundRequestsPanel({
   }
 
   function handleViewReceipt(entry) {
-    const live = (community.expenses || []).find((e) => cleanId(e.id) === cleanId(entry.id));
+    const baseLookupId = cleanId(entry.sharedExpenseId || entry.id);
+    const live = (community.expenses || []).find((e) => cleanId(e.id) === baseLookupId);
     const url = entry?.receipt?.url || live?.receiptUrl || '';
     if (!url) {
       setError('Este ítem aún no tiene archivo PDF o imagen adjunta.');
@@ -2138,14 +2575,16 @@ export default function FundRequestsPanel({
               <ProcessRequest
                 key={r.id + '-' + r.revision}
                 r={r}
+                allRequests={rows}
                 community={community}
-                used={
-                  new Set(
-                    rows.flatMap((x) =>
-                      (x.expenses || []).filter((e) => !e.directOnly).map((e) => cleanId(e.id))
-                    )
-                  )
-                }
+                allocatedByExpense={rows.reduce((acc, x) => {
+                  (x.expenses || []).forEach((e) => {
+                    if (e.directOnly) return;
+                    const cid = cleanId(e.sharedExpenseId || e.id);
+                    acc[cid] = (acc[cid] || 0) + Number(e.amount || 0);
+                  });
+                  return acc;
+                }, {})}
                 onSave={save}
                 onNewExpense={onNewExpense}
                 onRenderItemWithReceipt={handleRenderItemWithReceipt}

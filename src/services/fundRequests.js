@@ -42,11 +42,12 @@ const nextCorrelativeFolio = (rows, dateStr) => {
 
 const matchesPoolExpense = (pool, entry) => {
   if (entry?.directOnly || entry?.fundSource === 'historico_sin_duplicar') return true;
-  const targetId = cleanId(entry?.id);
+  const targetId = cleanId(entry?.sharedExpenseId || entry?.id);
+  const expectedAmount = Number(entry?.fullReceiptAmount || entry?.amount || 0);
   return pool.some(
     (e) =>
       cleanId(e.id) === targetId &&
-      Number(e.amount) === Number(entry.amount)
+      Number(e.amount) === expectedAmount
   );
 };
 
@@ -230,7 +231,8 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
 
   if (action === 'proof') {
     const linked = (current.expenses || []).find((e) => cleanId(e.id) === cleanId(data.expenseId));
-    const live = pool.find((e) => cleanId(e.id) === cleanId(data.expenseId));
+    const baseId = cleanId(linked?.sharedExpenseId || data.expenseId);
+    const live = pool.find((e) => cleanId(e.id) === baseId);
     const url = linked?.receipt?.url || live?.receiptUrl || '';
     const name = linked?.receipt?.name || live?.fileName || 'Respaldo';
     if (!url) throw new Error('No se encontró el archivo de respaldo de este gasto.');
@@ -315,12 +317,33 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
     if (!eligible || Number(eligible.amount || 0) <= 0) {
       throw new Error('Ingresa o selecciona un comprobante con monto válido en pesos.');
     }
+    const fullReceiptAmt = Math.round(Number(eligible.amount));
+    const coveredAmt =
+      data.coveredAmount !== undefined && Number(data.coveredAmount) > 0
+        ? Math.round(Number(data.coveredAmount))
+        : fullReceiptAmt;
+
+    if (coveredAmt <= 0 || coveredAmt > fullReceiptAmt) {
+      throw new Error('El monto imputado a este fondo no puede superar el total de la boleta.');
+    }
+
     const concept = String(data.concept || eligible.description || 'Gasto rendido').trim();
-    const alreadyUsed =
-      !data.directEntry &&
-      rows.some((r) => (r.expenses || []).some((e) => !e.directOnly && cleanId(e.id) === linkedId));
-    if (alreadyUsed) {
-      throw new Error('Este comprobante ya está vinculado a una solicitud.');
+    if (!data.directEntry) {
+      const alreadyAllocated = rows.reduce(
+        (sum, r) =>
+          sum +
+          (r.expenses || [])
+            .filter((e) => !e.directOnly && cleanId(e.sharedExpenseId || e.id) === linkedId)
+            .reduce((s, e) => s + Number(e.amount || 0), 0),
+        0
+      );
+      if (alreadyAllocated + coveredAmt > fullReceiptAmt) {
+        throw new Error(
+          alreadyAllocated >= fullReceiptAmt
+            ? 'Este comprobante ya está vinculado por su monto total.'
+            : `Solo quedan $${(fullReceiptAmt - alreadyAllocated).toLocaleString('es-CL')} por imputar de este comprobante.`
+        );
+      }
     }
 
     const matchedItem =
@@ -336,15 +359,24 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
       data.requestedFundSource || matchedItem?.fundSource || 'ordinario'
     );
     const finalFundSource = normalizeFundSource(data.fundSource || eligible.fundSource || requestedFundSource);
+    const isPartial = coveredAmt < fullReceiptAmt;
 
     const entry = {
       ...info,
-      id: linkedId || `rend-${Date.now()}`,
+      id: isPartial ? `${linkedId || 'rend'}-${Date.now()}` : linkedId || `rend-${Date.now()}`,
+      ...(linkedId ? { sharedExpenseId: linkedId } : {}),
       itemIndex: typeof data.itemIndex === 'number' ? data.itemIndex : undefined,
       concept,
       requestedAmount,
-      amount: Math.round(Number(eligible.amount)),
-      variance: Math.round(Number(eligible.amount)) - requestedAmount,
+      amount: coveredAmt,
+      ...(isPartial
+        ? {
+            fullReceiptAmount: fullReceiptAmt,
+            splitOtherAmount: fullReceiptAmt - coveredAmt,
+            splitWithFolio: String(data.splitWithFolio || 'Otro fondo / Caja Chica'),
+          }
+        : {}),
+      variance: coveredAmt - requestedAmount,
       requestedFundSource,
       fundSource: finalFundSource,
       directOnly: Boolean(data.directEntry),
@@ -368,12 +400,224 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
       expenses: [...(current.expenses || []), entry],
       revision: Number(current.revision || 1) + 1,
     };
+  } else if (action === 'link_split' && current.stage === 'por rendir') {
+    const linkedId = cleanId(data.expenseId);
+    const eligible = data.directEntry || pool.find((e) => cleanId(e.id) === linkedId);
+    if (!eligible || Number(eligible.amount || 0) <= 0) {
+      throw new Error('Ingresa un comprobante con monto válido en pesos.');
+    }
+    const fullReceiptAmt = Math.round(Number(data.fullReceiptAmount || eligible.amount || 0));
+    const primaryAmt = Math.round(Number(data.primaryAmount || 0));
+    const secondaryAmt = Math.round(Number(data.secondaryAmount || 0));
+    if (primaryAmt <= 0 || secondaryAmt <= 0 || primaryAmt + secondaryAmt !== fullReceiptAmt) {
+      throw new Error('La suma de ambos fondos debe coincidir exactamente con el valor total de la boleta.');
+    }
+
+    const concept = String(data.concept || eligible.description || 'Gasto rendido').trim();
+    const matchedItem =
+      typeof data.itemIndex === 'number' && current.detail.items?.[data.itemIndex]
+        ? current.detail.items[data.itemIndex]
+        : (current.detail.items || []).find((i) => i.concept === concept);
+    const requestedAmount =
+      data.requestedAmount !== undefined
+        ? Math.round(Number(data.requestedAmount || 0))
+        : Math.round(Number(matchedItem?.amount || 0));
+    const requestedFundSource = normalizeFundSource(
+      data.requestedFundSource || matchedItem?.fundSource || 'ordinario'
+    );
+    const finalFundSource = normalizeFundSource(data.fundSource || eligible.fundSource || requestedFundSource);
+
+    // Resolver o crear el segundo fondo (ej. Caja Chica $100.000)
+    let secondaryReq = null;
+    let isNewSecondary = false;
+
+    if (data.newSecondaryFund) {
+      isNewSecondary = true;
+      const nf = data.newSecondaryFund;
+      const secTotalAmt = Math.round(Number(nf.amount || 0));
+      if (!Number.isFinite(secTotalAmt) || secTotalAmt < secondaryAmt) {
+        throw new Error(
+          `El monto del nuevo fondo de Caja Chica debe ser al menos $${secondaryAmt.toLocaleString('es-CL')}.`
+        );
+      }
+      const secDate = String(nf.date || eligible.date || current.detail.date).trim();
+      const autoFolio = nextCorrelativeFolio(rows, secDate);
+      const customFolio = String(nf.customFolio || '').trim();
+      const secFolio = customFolio || autoFolio.folio;
+      const seqMatch = customFolio.match(/(\d+)\s*$/);
+      const secSeq = seqMatch ? Math.max(autoFolio.folioSeq, Number(seqMatch[1])) : autoFolio.folioSeq;
+      const secPurpose = String(nf.purpose || 'Fondo de Caja Chica Operacional').trim();
+      const secMethod = nf.method || 'Transferencia';
+      const secBank = String(nf.bank || community?.bankInfo?.bank || 'Banco Comunidad').trim();
+      const secRef = String(nf.reference || secFolio).trim();
+      const secId =
+        typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sf-${Date.now()}-cc`;
+
+      secondaryReq = {
+        id: secId,
+        folio: secFolio,
+        folioSeq: secSeq,
+        stage: 'por rendir',
+        revision: 1,
+        detail: {
+          date: secDate,
+          purpose: secPurpose,
+          responsible: current.detail.responsible || info.actor,
+          salutation: current.detail.salutation || '',
+          argument: `Fondo de Caja Chica habilitado para cubrir gastos operacionales, notariales e imprevistos menores de ${community.name || 'la comunidad'}.`,
+          conditions: current.detail.conditions || '',
+          proposedAmount: secTotalAmt,
+          proposedCheque: secRef,
+          proposedDate: secDate,
+          proposedNote: 'Fondo entregado para rendición documentada con boletas.',
+          items: [
+            {
+              concept: secPurpose,
+              amount: secTotalAmt,
+              fundSource: finalFundSource === 'historico_sin_duplicar' ? 'fondo_operaciones' : finalFundSource,
+            },
+          ],
+          actor: info.actor,
+        },
+        decision: {
+          ...info,
+          date: secDate,
+          outcome: 'aprobada',
+          amount: secTotalAmt,
+          members: 'Comité de Administración',
+          note: 'Fondo de Caja Chica autorizado y entregado.',
+        },
+        delivery: {
+          ...info,
+          date: secDate,
+          reference: secRef,
+          method: secMethod,
+          bank: secBank,
+          amount: secTotalAmt,
+        },
+        settlement: null,
+        signed: false,
+        signedPdf: '',
+        expenses: [],
+        createdAt: new Date().toISOString(),
+      };
+    } else {
+      secondaryReq = rows.find((x) => x.id === data.secondaryRequestId);
+      if (!secondaryReq || secondaryReq.id === current.id) {
+        throw new Error('Selecciona el segundo fondo o Caja Chica donde se imputará la diferencia.');
+      }
+    }
+
+    const splitGroupId = `split-${Date.now()}`;
+    const commonFields = {
+      ...info,
+      ...(linkedId ? { sharedExpenseId: linkedId } : {}),
+      splitGroupId,
+      fullReceiptAmount: fullReceiptAmt,
+      fundSource: finalFundSource,
+      directOnly: Boolean(data.directEntry),
+      periodOrigin: eligible.period || 'activo',
+      description: eligible.description || concept,
+      documentType: eligible.documentType || 'Boleta / Comprobante',
+      documentNumber: eligible.documentNumber || 'S/N',
+      date: eligible.date || current.delivery?.date || current.detail.date,
+      provider: eligible.provider || 'Proveedor',
+      providerRut: eligible.providerRut || '',
+      receipt: {
+        url: eligible.receiptUrl || '',
+        name: eligible.fileName || (eligible.receiptUrl ? 'Respaldo adjunto' : ''),
+      },
+      matches: true,
+    };
+
+    const primaryEntry = {
+      ...commonFields,
+      id: `${linkedId || 'rend'}-p1-${Date.now()}`,
+      itemIndex: typeof data.itemIndex === 'number' ? data.itemIndex : undefined,
+      concept,
+      requestedAmount,
+      amount: primaryAmt,
+      variance: primaryAmt - requestedAmount,
+      requestedFundSource,
+      splitWithFolio: secondaryReq.folio,
+      splitWithRequestId: secondaryReq.id,
+      splitOtherAmount: secondaryAmt,
+      notes: String(
+        data.notes ||
+          `Boleta total $${fullReceiptAmt.toLocaleString('es-CL')}: cubierto $${primaryAmt.toLocaleString('es-CL')} en ${current.folio} y $${secondaryAmt.toLocaleString('es-CL')} en ${secondaryReq.folio}.`
+      ).trim(),
+    };
+
+    const secItemIdx =
+      typeof data.secondaryItemIndex === 'number' && secondaryReq.detail?.items?.[data.secondaryItemIndex]
+        ? data.secondaryItemIndex
+        : isNewSecondary
+          ? 0
+          : undefined;
+    const secMatchedItem = secItemIdx !== undefined ? secondaryReq.detail?.items?.[secItemIdx] : null;
+
+    const secondaryEntry = {
+      ...commonFields,
+      id: `${linkedId || 'rend'}-p2-${Date.now()}`,
+      itemIndex: secItemIdx,
+      concept: secMatchedItem?.concept || `Complemento boleta (${current.folio}): ${concept}`,
+      requestedAmount: 0,
+      amount: secondaryAmt,
+      variance: secondaryAmt,
+      requestedFundSource: normalizeFundSource(secMatchedItem?.fundSource || finalFundSource),
+      splitWithFolio: current.folio,
+      splitWithRequestId: current.id,
+      splitOtherAmount: primaryAmt,
+      notes: String(
+        data.notes ||
+          `Complemento de boleta total $${fullReceiptAmt.toLocaleString('es-CL')} ($${primaryAmt.toLocaleString('es-CL')} rendidos en ${current.folio} + $${secondaryAmt.toLocaleString('es-CL')} en ${secondaryReq.folio}).`
+      ).trim(),
+    };
+
+    const fallbackSecAmt =
+      Number(secondaryReq.delivery?.amount || 0) ||
+      Number(secondaryReq.decision?.amount || 0) ||
+      (secondaryReq.detail?.items || []).reduce((s, i) => s + Number(i.amount || 0), 0);
+
+    const updatedSecondary = {
+      ...secondaryReq,
+      stage: 'por rendir',
+      settlement: null,
+      delivery: secondaryReq.delivery || {
+        ...info,
+        date: secondaryReq.detail?.proposedDate || secondaryReq.detail?.date || primaryEntry.date,
+        reference: secondaryReq.detail?.proposedCheque || secondaryReq.folio,
+        method: 'Cheque',
+        bank: community?.bankInfo?.bank || 'Banco Comunidad',
+        amount: fallbackSecAmt,
+      },
+      expenses: [...(secondaryReq.expenses || []), secondaryEntry],
+      revision: Number(secondaryReq.revision || 1) + 1,
+    };
+
+    updated = {
+      ...current,
+      expenses: [...(current.expenses || []), primaryEntry],
+      revision: Number(current.revision || 1) + 1,
+    };
+
+    let nextRows = rows.map((r, i) => {
+      if (i === idx) return updated;
+      if (!isNewSecondary && r.id === updatedSecondary.id) return updatedSecondary;
+      return r;
+    });
+    if (isNewSecondary) {
+      nextRows = [updatedSecondary, ...nextRows];
+    }
+    if (typeof onSaveRequests === 'function') onSaveRequests(nextRows);
+    return current.id;
   } else if (action === 'unlink' && (current.stage === 'por rendir' || current.stage === 'rendida')) {
     const targetId = cleanId(data.expenseId);
-    const nextExpenses = (current.expenses || []).filter((e) => cleanId(e.id) !== targetId);
-    if (nextExpenses.length === (current.expenses || []).length) {
+    const removedEntry = (current.expenses || []).find((e) => cleanId(e.id) === targetId);
+    if (!removedEntry) {
       throw new Error('El comprobante no está vinculado.');
     }
+    const nextExpenses = (current.expenses || []).filter((e) => cleanId(e.id) !== targetId);
     updated = {
       ...current,
       stage: 'por rendir',
@@ -381,6 +625,23 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
       expenses: nextExpenses,
       revision: Number(current.revision || 1) + 1,
     };
+
+    if (removedEntry.splitGroupId) {
+      const nextRows = rows.map((r, i) => {
+        if (i === idx) return updated;
+        const hasTwin = (r.expenses || []).some((e) => e.splitGroupId === removedEntry.splitGroupId);
+        if (!hasTwin) return r;
+        return {
+          ...r,
+          stage: 'por rendir',
+          settlement: null,
+          expenses: (r.expenses || []).filter((e) => e.splitGroupId !== removedEntry.splitGroupId),
+          revision: Number(r.revision || 1) + 1,
+        };
+      });
+      if (typeof onSaveRequests === 'function') onSaveRequests(nextRows);
+      return current.id;
+    }
   } else if (action === 'reopen' && current.stage === 'rendida') {
     updated = {
       ...current,
