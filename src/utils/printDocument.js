@@ -414,6 +414,7 @@ export const printDocumentDirectly = (elementOrId, documentTitle = 'Documento_Of
             #assembly-budget-printable-doc,
             #resident-brochure-printable-doc,
             #official-registry-printable-doc,
+            #financial-registry-printable-doc,
             #assembly-citation-printable-doc,
             #assembly-minutes-draft-doc,
             #voting-brochure-printable-doc,

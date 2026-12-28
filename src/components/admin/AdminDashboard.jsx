@@ -387,6 +387,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [selectedTowerFilter, setSelectedTowerFilter] = useState('ALL'); // 'ALL' o nombre de torre ('Torre A', 'Torre B', etc.)
   const [selectedFinancialFilter, setSelectedFinancialFilter] = useState('ALL'); // 'ALL' | 'AL_DIA' | 'DEUDA_1_MES' | 'DEUDA_2_MESES' | 'DEUDA_3_MAS' | 'A_FAVOR' | 'REPACTADO'
   const [showOfficialRegistryModal, setShowOfficialRegistryModal] = useState(false);
+  const [showFinancialRegistryModal, setShowFinancialRegistryModal] = useState(false);
+  const [financialRegistryScope, setFinancialRegistryScope] = useState('ALL'); // 'ALL' | 'CON_DEUDA' | 'CON_ATRASO' | 'AL_DIA'
   const [bitacoraUnit, setBitacoraUnit] = useState(null);
   const [collectionLetterUnit, setCollectionLetterUnit] = useState(null);
   const [previewAgreementData, setPreviewAgreementData] = useState(null);
@@ -465,6 +467,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
         else if (showNewExpenseModal) { setShowNewExpenseModal(false); setEditingExpense(null); }
         else if (collectionLetterUnit) setCollectionLetterUnit(null);
         else if (showOfficialRegistryModal) setShowOfficialRegistryModal(false);
+        else if (showFinancialRegistryModal) setShowFinancialRegistryModal(false);
         else if (bitacoraUnit) setBitacoraUnit(null);
         else if (activeUnitBill) setActiveUnitBill(null);
         else if (showBulkEmailModal) setShowBulkEmailModal(false);
@@ -474,7 +477,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [previewAgreementData, showExpenseReportModal, showAssemblyBudgetModal, showResidentBrochureModal, showIncreaseExplainerModal, showNewExpenseModal, collectionLetterUnit, showOfficialRegistryModal, bitacoraUnit, activeUnitBill, showBulkEmailModal, showCommitteeSignoffModal, showClosingConfirmModal]);
+  }, [previewAgreementData, showExpenseReportModal, showAssemblyBudgetModal, showResidentBrochureModal, showIncreaseExplainerModal, showNewExpenseModal, collectionLetterUnit, showOfficialRegistryModal, showFinancialRegistryModal, bitacoraUnit, activeUnitBill, showBulkEmailModal, showCommitteeSignoffModal, showClosingConfirmModal]);
 
   // Formularios de Mural de Avisos y Documentos
   const [annForm, setAnnForm] = useState({ title: '', content: '', priority: 'Importante' });
@@ -2024,8 +2027,8 @@ _Administración ARANPRO_`;
 
   // Impresión directa aislada y generación de PDF formal delegada a la utilidad estándar ARANPRO
   const printDocumentDirectly = (elementId, documentTitle = 'Documento Oficial ARANPRO', options = {}) => {
-    const isLandscapeRegistry = elementId === 'official-registry-printable-doc';
-    const accounting = ['expense-voucher-printable-doc','assembly-budget-printable-doc','resident-brochure-printable-doc','committee-report-printable-doc','unit-bitacora-printable-doc','collection-letter-printable-doc','payment-agreement-printable-doc','official-registry-printable-doc'].includes(elementId);
+    const isLandscapeRegistry = elementId === 'official-registry-printable-doc' || elementId === 'financial-registry-printable-doc';
+    const accounting = ['expense-voucher-printable-doc','assembly-budget-printable-doc','resident-brochure-printable-doc','committee-report-printable-doc','unit-bitacora-printable-doc','collection-letter-printable-doc','payment-agreement-printable-doc','official-registry-printable-doc','financial-registry-printable-doc'].includes(elementId);
     if (accounting) {
       return printFormalDocument(elementId, documentTitle, {
         pdfStyle: 'neutral',
@@ -2044,7 +2047,7 @@ _Administración ARANPRO_`;
   const downloadHtmlDocument = (elementId, filename = 'Documento_ARANPRO.html') => {
     const elem = document.getElementById(elementId);
     if (!elem) return;
-    const isLandscapeDoc = elementId === 'official-registry-printable-doc';
+    const isLandscapeDoc = elementId === 'official-registry-printable-doc' || elementId === 'financial-registry-printable-doc';
     const copy = elem.cloneNode(true);
     copy.querySelectorAll('.no-print,button,form').forEach(node=>node.remove());
     const contentHtml = copy.innerHTML.replace(/src="\/brand\//g, `src="${window.location.origin}/brand/`);
@@ -5628,6 +5631,20 @@ _Administración ARANPRO_`;
                     >
                       <FileCheck className="w-3.5 h-3.5 mr-1 text-[#0F3D2E]" />
                       Registro Ley 21.442
+                    </button>
+
+                    {/* Reporte Simplificado Solo Financiero */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFinancialRegistryScope('ALL');
+                        setShowFinancialRegistryModal(true);
+                      }}
+                      className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
+                      title="Ver e imprimir en PDF el Registro Financiero Simplificado (último cobro, deuda arrastrada, origen GC/multas, último pago, último registro y estado)"
+                    >
+                      <DollarSign className="w-3.5 h-3.5 mr-1 text-[#0F3D2E]" />
+                      Registro Financiero
                     </button>
 
                     {/* Control Segmentado Excel: Importar | Exportar */}
@@ -19386,6 +19403,19 @@ _Administración ARANPRO_`;
 
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
+                    onClick={() => {
+                      setShowOfficialRegistryModal(false);
+                      setFinancialRegistryScope('ALL');
+                      setShowFinancialRegistryModal(true);
+                    }}
+                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-[#D4B895] border border-[#D4B895]/40 font-bold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                    title="Abrir la versión simplificada exclusivamente financiera"
+                  >
+                    <DollarSign className="w-3.5 h-3.5 mr-1 text-[#D4B895]" />
+                    Versión Financiera →
+                  </button>
+                  <button
                     onClick={() => printDocumentDirectly('official-registry-printable-doc', `Registro_Oficial_Ley_21442_${currentCommunity.name.replace(/\s+/g, '_')}`)}
                     className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
                     title="Imprimir documento oficial o guardar en PDF"
@@ -19589,6 +19619,825 @@ _Administración ARANPRO_`;
                   <button
                     type="button"
                     onClick={() => printDocumentDirectly('official-registry-printable-doc', `Registro_Oficial_Ley_21442_${currentCommunity.name.replace(/\s+/g, '_')}`)}
+                    className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                    🖨️ Imprimir / Guardar en PDF
+                  </button>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL REGISTRO FINANCIERO SIMPLIFICADO DE COPROPIETARIOS (SIN DATOS DE CONTACTO, VEHÍCULOS NI MASCOTAS) */}
+      {showFinancialRegistryModal && currentCommunity && (() => {
+        const allUnits = currentCommunity.units || [];
+        const unitSingular = getUnitLabel(currentCommunity.type, false);
+        const unitPlural = getUnitLabel(currentCommunity.type, true);
+        const monthNamesShort = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+        const monthNamesFull = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        const activeMonthNum = Number(currentCommunity.activePeriod?.month) || (new Date().getMonth() + 1);
+        const activeYearNum = Number(currentCommunity.activePeriod?.year) || new Date().getFullYear();
+        const activePeriodShort = `${monthNamesShort[Math.max(0, Math.min(11, activeMonthNum - 1))]} ${activeYearNum}`;
+        const activePeriodFull = `${monthNamesFull[Math.max(0, Math.min(11, activeMonthNum - 1))]} ${activeYearNum}`;
+
+        const formatShortClDate = (rawDate) => {
+          if (!rawDate) return '';
+          const clean = String(rawDate).slice(0, 10);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+            const [y, m, d] = clean.split('-');
+            return `${d}-${m}-${y}`;
+          }
+          return clean;
+        };
+
+        const sortedHistoryPeriods = [...(currentCommunity.periodHistory || [])].sort(
+          (a, b) => ((Number(b.year) || 0) * 100 + (Number(b.month) || 0)) - ((Number(a.year) || 0) * 100 + (Number(a.month) || 0))
+        );
+
+        const buildUnitFinancialDetail = (unit) => {
+          const fin = getUnitFinancials(unit);
+          const extraDesc = (unit.extraChargeDescription || '').trim();
+          const hasFineKeyword = /multa|sanci[oó]n|infracci[oó]n|ruido|mascota|estacionamiento|reglamento/i.test(extraDesc);
+          const hasFineWarning = Array.isArray(unit.warningsHistory) && unit.warningsHistory.some(
+            (w) => (parseFloat(w.fineAmount) || 0) > 0 || /multa/i.test(w.type || '')
+          );
+          const isFineCharge = fin.extraCharge > 0 && (hasFineKeyword || hasFineWarning);
+
+          // 1. Clasificación del origen del cobro / deuda
+          let originTitle = 'Al Día (Sin Deuda)';
+          let originDetail = fin.extraCharge > 0
+            ? (isFineCharge ? 'GC + Multa pagados' : 'GC + Cargo extra pagados')
+            : 'Gasto Común al día';
+          let originTone = 'emerald';
+
+          if (fin.pendingDebt <= 0 && fin.favorBalance > 0) {
+            originTitle = 'Saldo a Favor';
+            originDetail = `Abono excedente (+${formatCLP(fin.favorBalance)})`;
+            originTone = 'emerald';
+          } else if (fin.pendingDebt > 0) {
+            if (fin.previousDebt > 0 && fin.extraCharge > 0) {
+              originTitle = `GC Atrasado + ${isFineCharge ? 'Multa' : 'Cargo Extra'}`;
+              originDetail = `Arrastre ${formatCLP(fin.previousDebt)} + ${isFineCharge ? 'Multa' : 'Extra'} ${formatCLP(fin.extraCharge)}${extraDesc ? ` (${extraDesc})` : ''}`;
+              originTone = 'rose';
+            } else if (fin.previousDebt > 0 && fin.repactacionActive) {
+              originTitle = 'GC Atrasado + Convenio';
+              originDetail = `${fin.monthsInDebt} mes(es) · Cuota ${Math.min(fin.repactacionPaidInstallments + 1, fin.repactacionTotalInstallments)}/${fin.repactacionTotalInstallments}`;
+              originTone = 'rose';
+            } else if (fin.previousDebt > 0) {
+              originTitle = 'Gastos Comunes (Arrastre)';
+              originDetail = fin.monthsInDebt >= 3
+                ? `Mes + Saldo ant. (${fin.monthsInDebt} meses · Art. 20)`
+                : `Mes + Saldo ant. (${fin.monthsInDebt} meses)`;
+              originTone = 'rose';
+            } else if (fin.extraCharge > 0 && fin.pendingDebt <= fin.extraCharge) {
+              originTitle = isFineCharge ? 'Multa Reglamentaria' : 'Cargo Individual';
+              originDetail = `${extraDesc || 'Cobro individual del período'} (${formatCLP(fin.extraCharge)})`;
+              originTone = 'amber';
+            } else if (fin.extraCharge > 0) {
+              originTitle = `Gasto Común + ${isFineCharge ? 'Multa' : 'Cargo Extra'}`;
+              originDetail = `GC ${formatCLP(fin.currentCharge)} + ${isFineCharge ? 'Multa' : 'Extra'} ${formatCLP(fin.extraCharge)}${extraDesc ? ` (${extraDesc})` : ''}`;
+              originTone = 'amber';
+            } else if (fin.repactacionActive) {
+              originTitle = 'Gasto Común + Convenio';
+              originDetail = `Cuota ${Math.min(fin.repactacionPaidInstallments + 1, fin.repactacionTotalInstallments)}/${fin.repactacionTotalInstallments} (Resta ${formatCLP(fin.repactacionRemainingAfterThisMonth)})`;
+              originTone = 'amber';
+            } else {
+              originTitle = 'Gasto Común (Mes Actual)';
+              originDetail = fin.paidAmount > 0
+                ? `Saldo tras abono parcial (${formatCLP(fin.paidAmount)})`
+                : `Cuota ordinaria ${activePeriodShort} (1 mes)`;
+              originTone = 'amber';
+            }
+          }
+
+          // 2. Último pago registrado (en período activo o en cierres históricos)
+          const unitReports = (currentCommunity.paymentReports || [])
+            .filter((p) => p.unitId === unit.id || String(p.unitNumber) === String(unit.number))
+            .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+          const approvedPayments = unitReports.filter((p) => p.status === 'APROBADO');
+
+          let lastPaymentAmount = 0;
+          let lastPaymentText = '$ 0';
+          let lastPaymentMeta = 'Sin pagos registrados';
+
+          if (approvedPayments.length > 0) {
+            const lp = approvedPayments[0];
+            lastPaymentAmount = parseFloat(lp.amount) || 0;
+            lastPaymentText = formatCLP(lastPaymentAmount);
+            const refTag = lp.receiptFolio || lp.transferNumber || 'Validado';
+            lastPaymentMeta = [formatShortClDate(lp.date), refTag].filter(Boolean).join(' · ');
+            if (fin.paidAmount > lastPaymentAmount) {
+              lastPaymentMeta += ` (Mes: ${formatCLP(fin.paidAmount)})`;
+            }
+          } else if (fin.paidAmount > 0) {
+            lastPaymentAmount = fin.paidAmount;
+            lastPaymentText = formatCLP(fin.paidAmount);
+            lastPaymentMeta = `Abonado en ${activePeriodShort}`;
+          } else {
+            let foundHistoricalPay = null;
+            for (const hp of sortedHistoryPeriods) {
+              const hRow = (hp.allocationRows || []).find((r) =>
+                r.unitId ? r.unitId === unit.id : String(r.number) === String(unit.number) && (r.tower || '') === (unit.tower || '')
+              );
+              if (hRow && (parseFloat(hRow.paidAmount) || 0) > 0) {
+                const hm = Number(hp.month) || 1;
+                const hy = Number(hp.year) || activeYearNum;
+                foundHistoricalPay = {
+                  amount: parseFloat(hRow.paidAmount) || 0,
+                  label: `${monthNamesShort[Math.max(0, Math.min(11, hm - 1))]} ${hy}`
+                };
+                break;
+              }
+            }
+            if (foundHistoricalPay) {
+              lastPaymentAmount = foundHistoricalPay.amount;
+              lastPaymentText = formatCLP(foundHistoricalPay.amount);
+              lastPaymentMeta = `Período ${foundHistoricalPay.label} (ant.)`;
+            }
+          }
+
+          // 3. Último registro financiero / movimiento de la unidad
+          const datedEvents = [];
+          unitReports.forEach((p) => {
+            if (p.status === 'APROBADO') {
+              datedEvents.push({
+                sortDate: String(p.date || ''),
+                title: `Pago ${p.receiptFolio || 'validado'}`,
+                meta: `${formatShortClDate(p.date) || activePeriodShort} · ${formatCLP(parseFloat(p.amount) || 0)}`
+              });
+            } else if (p.status === 'PENDIENTE') {
+              datedEvents.push({
+                sortDate: String(p.date || ''),
+                title: 'Respaldo por validar',
+                meta: `${formatShortClDate(p.date) || activePeriodShort} · ${formatCLP(parseFloat(p.amount) || 0)}`
+              });
+            } else {
+              datedEvents.push({
+                sortDate: String(p.date || ''),
+                title: 'Comprobante observado',
+                meta: formatShortClDate(p.date) || activePeriodShort
+              });
+            }
+          });
+
+          (unit.notesHistory || []).forEach((n) => {
+            const snippet = String(n.text || '').trim();
+            datedEvents.push({
+              sortDate: String(n.date || ''),
+              title: `Bitácora (${n.type || 'Cobranza'})`,
+              meta: [formatShortClDate(n.date), snippet ? (snippet.length > 26 ? `${snippet.slice(0, 26)}…` : snippet) : ''].filter(Boolean).join(' · ')
+            });
+          });
+
+          (unit.warningsHistory || []).forEach((w) => {
+            const fAmt = parseFloat(w.fineAmount) || 0;
+            datedEvents.push({
+              sortDate: String(w.issuedDate || ''),
+              title: fAmt > 0 ? 'Multa aplicada' : 'Acta / Amonestación',
+              meta: [formatShortClDate(w.issuedDate), fAmt > 0 ? formatCLP(fAmt) : ''].filter(Boolean).join(' · ')
+            });
+          });
+
+          datedEvents.sort((a, b) => b.sortDate.localeCompare(a.sortDate));
+
+          let lastRecordTitle = `Cobro ${activePeriodShort}`;
+          let lastRecordMeta = `Cuota ${formatCLP(fin.currentCharge + fin.extraCharge + fin.repactedInstallment)}`;
+
+          if (datedEvents.length > 0) {
+            lastRecordTitle = datedEvents[0].title;
+            lastRecordMeta = datedEvents[0].meta;
+          } else if (fin.paidAmount > 0) {
+            lastRecordTitle = 'Abono registrado';
+            lastRecordMeta = `${activePeriodShort} · ${formatCLP(fin.paidAmount)}`;
+          } else if (fin.repactacionActive) {
+            lastRecordTitle = 'Convenio activo';
+            lastRecordMeta = `Cuota ${Math.min(fin.repactacionPaidInstallments + 1, fin.repactacionTotalInstallments)}/${fin.repactacionTotalInstallments}`;
+          } else if (fin.extraCharge > 0) {
+            lastRecordTitle = isFineCharge ? 'Cargo por multa' : 'Cargo individual';
+            lastRecordMeta = `${activePeriodShort} · ${formatCLP(fin.extraCharge)}`;
+          } else if (fin.currentCharge === 0 && fin.previousDebt > 0) {
+            lastRecordTitle = 'Saldo inicial traspaso';
+            lastRecordMeta = `Arrastre ${formatCLP(fin.previousDebt)}`;
+          }
+
+          return {
+            unit,
+            fin,
+            isFineCharge,
+            extraDesc,
+            originTitle,
+            originDetail,
+            originTone,
+            lastPaymentAmount,
+            lastPaymentText,
+            lastPaymentMeta,
+            lastRecordTitle,
+            lastRecordMeta
+          };
+        };
+
+        const allDetails = allUnits.map(buildUnitFinancialDetail);
+        const filteredDetails = allDetails.filter(({ fin }) => {
+          if (financialRegistryScope === 'CON_DEUDA') return fin.pendingDebt > 0;
+          if (financialRegistryScope === 'CON_ATRASO') return fin.pendingDebt > 0 && (fin.previousDebt > 0 || fin.monthsInDebt >= 2);
+          if (financialRegistryScope === 'AL_DIA') return fin.pendingDebt <= 0;
+          return true;
+        });
+
+        const calcSummary = (rows) =>
+          rows.reduce(
+            (acc, { unit, fin, isFineCharge }) => {
+              acc.count += 1;
+              acc.sharePct += parseFloat(unit.sharePercentage) || 0;
+              acc.baseGcTotal += fin.currentCharge || 0;
+              acc.extraTotal += fin.extraCharge || 0;
+              if (fin.extraCharge > 0) {
+                acc.extraUnitsCount += 1;
+                if (isFineCharge) acc.finesTotal += fin.extraCharge;
+              }
+              acc.repactedInstallmentTotal += fin.repactedInstallment || 0;
+              acc.repactedFutureTotal += fin.repactacionRemainingAfterThisMonth || 0;
+              if (fin.repactacionActive) acc.repactadoCount += 1;
+              acc.monthBilledTotal += (fin.currentCharge || 0) + (fin.extraCharge || 0) + (fin.repactedInstallment || 0);
+              acc.previousDebtTotal += fin.previousDebt || 0;
+              acc.creditBeforeTotal += fin.creditBalance || 0;
+              acc.totalExigible += fin.totalBilledThisPeriod || 0;
+              acc.totalPaidMonth += fin.paidAmount || 0;
+              acc.totalPendingDebt += fin.pendingDebt || 0;
+              acc.totalFavorBalance += fin.favorBalance || 0;
+
+              if (fin.pendingDebt <= 0) {
+                acc.alDiaCount += 1;
+                if (fin.favorBalance > 0) acc.aFavorCount += 1;
+              } else {
+                acc.conDeudaCount += 1;
+                if (fin.previousDebt > 0 || fin.monthsInDebt >= 2) {
+                  acc.conAtrasoCount += 1;
+                  acc.conAtrasoDebt += fin.pendingDebt;
+                } else {
+                  acc.soloMesCount += 1;
+                  acc.soloMesDebt += fin.pendingDebt;
+                }
+                if (fin.monthsInDebt >= 3) {
+                  acc.art20Count += 1;
+                  acc.art20Debt += fin.pendingDebt;
+                }
+              }
+              return acc;
+            },
+            {
+              count: 0,
+              sharePct: 0,
+              baseGcTotal: 0,
+              extraTotal: 0,
+              extraUnitsCount: 0,
+              finesTotal: 0,
+              repactedInstallmentTotal: 0,
+              repactedFutureTotal: 0,
+              repactadoCount: 0,
+              monthBilledTotal: 0,
+              previousDebtTotal: 0,
+              creditBeforeTotal: 0,
+              totalExigible: 0,
+              totalPaidMonth: 0,
+              totalPendingDebt: 0,
+              totalFavorBalance: 0,
+              alDiaCount: 0,
+              aFavorCount: 0,
+              conDeudaCount: 0,
+              soloMesCount: 0,
+              soloMesDebt: 0,
+              conAtrasoCount: 0,
+              conAtrasoDebt: 0,
+              art20Count: 0,
+              art20Debt: 0
+            }
+          );
+
+        const globalSummary = calcSummary(allDetails);
+        const summary = calcSummary(filteredDetails);
+        const scopeLabelMap = {
+          ALL: 'Nómina completa',
+          CON_DEUDA: 'Unidades con deuda',
+          CON_ATRASO: 'Unidades con atraso anterior',
+          AL_DIA: 'Unidades al día'
+        };
+
+        const exportFinancialRegistryCSV = () => {
+          const headers = [
+            'Unidad',
+            'Alicuota_%',
+            'Copropietario_Titular',
+            'RUT',
+            'Responsable_Pago',
+            `Cobro_GC_${activePeriodShort}`,
+            'Multas_o_Cargos_Extras',
+            'Cuota_Convenio_Mes',
+            'Deuda_Arrastrada_Anterior',
+            'Total_Exigible_Periodo',
+            'Origen_Concepto_Deuda',
+            'Detalle_Concepto',
+            'Pagado_En_Periodo',
+            'Ultimo_Pago_Monto',
+            'Ultimo_Pago_Referencia',
+            'Ultimo_Registro',
+            'Detalle_Ultimo_Registro',
+            'Estado',
+            'Deuda_Pendiente_Final',
+            'Saldo_A_Favor_Final'
+          ];
+          const csvRows = filteredDetails.map((d) => {
+            const { unit, fin } = d;
+            const mainSub = unit.additionalUsers?.[0];
+            const payerLabel = unit.payerSameAsOwner ? 'Propietario' : (mainSub?.name || 'Arrendatario / Pagador');
+            const statusLabel = fin.favorBalance > 0
+              ? 'Saldo a Favor'
+              : fin.pendingDebt > 0
+              ? (fin.monthsInDebt >= 3 ? `Moroso (${fin.monthsInDebt}m - Art. 20)` : `Con Deuda (${fin.monthsInDebt}m)`)
+              : 'Al Dia';
+            return [
+              `"${(unit.tower ? `${unit.tower} - ` : '')}${unitSingular} ${unit.number}"`,
+              unit.sharePercentage || 0,
+              `"${(unit.owner || '').replace(/"/g, '""')}"`,
+              unit.rut || '',
+              `"${payerLabel.replace(/"/g, '""')}"`,
+              fin.currentCharge,
+              fin.extraCharge,
+              fin.repactedInstallment,
+              fin.previousDebt,
+              fin.totalBilledThisPeriod,
+              `"${d.originTitle.replace(/"/g, '""')}"`,
+              `"${d.originDetail.replace(/"/g, '""')}"`,
+              fin.paidAmount,
+              d.lastPaymentAmount,
+              `"${d.lastPaymentMeta.replace(/"/g, '""')}"`,
+              `"${d.lastRecordTitle.replace(/"/g, '""')}"`,
+              `"${d.lastRecordMeta.replace(/"/g, '""')}"`,
+              `"${statusLabel}"`,
+              fin.pendingDebt,
+              fin.favorBalance
+            ].join(';');
+          });
+          const csvContent = '\uFEFF' + [headers.join(';'), ...csvRows].join('\n');
+          const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `Registro_Financiero_${currentCommunity.name.replace(/\s+/g, '_')}_${activePeriodShort.replace(/\s+/g, '_')}.csv`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        };
+
+        const pdfFileName = `Registro_Financiero_${currentCommunity.name.replace(/\s+/g, '_')}_${activePeriodShort.replace(/\s+/g, '_')}`;
+
+        return (
+          <div
+            onClick={(e) => { if (e.target === e.currentTarget) setShowFinancialRegistryModal(false); }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-xs overflow-hidden print:p-0 print:bg-white print:static print:inset-auto"
+          >
+            <div className="w-full max-w-6xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[94vh] max-h-[94vh] print:h-auto print:max-h-none print:border-none print:shadow-none print:max-w-none print:rounded-none">
+
+              {/* Barra Superior Fija (No imprimible) */}
+              <div className="flex-shrink-0 p-3 sm:p-4 bg-slate-900 text-white flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 border-b border-slate-800 no-print">
+                <div className="flex items-center space-x-3 flex-wrap gap-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowFinancialRegistryModal(false)}
+                    className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-[#D4B895] hover:text-white border border-slate-700 font-black text-xs rounded-xl flex items-center transition-all cursor-pointer shadow-xs"
+                  >
+                    <ChevronLeft className="w-4 h-4 mr-1 text-[#D4B895]" />
+                    Volver a Unidades
+                  </button>
+                  <div className="hidden sm:flex items-center space-x-2">
+                    <div className="w-8 h-8 rounded-xl bg-[#0F3D2E] text-[#D4B895] flex items-center justify-center font-bold">
+                      <DollarSign className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-black text-white">
+                        Registro Financiero de Copropietarios • {activePeriodFull}
+                      </h3>
+                      <p className="text-[10px] text-slate-400">
+                        {currentCommunity.name} • Versión ejecutiva solo financiera ({summary.count} de {allUnits.length} {unitPlural.toLowerCase()})
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Selector rápido de alcance para imprimir toda la comunidad o solo morosos */}
+                  <div className="inline-flex rounded-xl bg-slate-800 p-0.5 border border-slate-700 text-[10.5px] font-bold">
+                    {[
+                      { id: 'ALL', label: `Todas (${globalSummary.count})` },
+                      { id: 'CON_DEUDA', label: `Con Deuda (${globalSummary.conDeudaCount})` },
+                      { id: 'CON_ATRASO', label: `Atraso Ant. (${globalSummary.conAtrasoCount})` },
+                      { id: 'AL_DIA', label: `Al Día (${globalSummary.alDiaCount})` }
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setFinancialRegistryScope(opt.id)}
+                        className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                          financialRegistryScope === opt.id
+                            ? 'bg-[#0F3D2E] text-[#D4B895] border border-[#D4B895]/50'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFinancialRegistryModal(false);
+                      setShowOfficialRegistryModal(true);
+                    }}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                    title="Cambiar al Registro Oficial completo con correos, teléfonos, vehículos y mascotas"
+                  >
+                    <FileCheck className="w-3.5 h-3.5 mr-1 text-[#D4B895]" />
+                    Registro Legal
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => printDocumentDirectly('financial-registry-printable-doc', pdfFileName)}
+                    className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                    Imprimir / Guardar en PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadHtmlDocument('financial-registry-printable-doc', `${pdfFileName}.html`)}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 mr-1" />
+                    HTML
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exportFinancialRegistryCSV}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 mr-1" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFinancialRegistryModal(false)}
+                    className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800"
+                    title="Cerrar modal"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              {/* CUERPO IMPRIMIBLE (MISMO FORMATO HORIZONTAL CORPORATIVO ARANPRO QUE EL REGISTRO OFICIAL) */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100/60 print:p-0 print:overflow-visible">
+                <div id="financial-registry-printable-doc" className="print-area bg-white p-6 sm:p-8 rounded-2xl shadow-sm text-slate-900 print:p-0">
+                  <div className="finance-closing-sheet closing-record space-y-3">
+                    <FinanceHeader
+                      community={currentCommunity}
+                      title="Registro financiero de copropietarios"
+                      reference={`${activePeriodFull} · Corte ${new Date().toLocaleDateString('es-CL')}${financialRegistryScope !== 'ALL' ? ` · ${scopeLabelMap[financialRegistryScope]}` : ''}`}
+                    />
+
+                    <FinanceHero
+                      items={[
+                        ['Unidades al día / Total', `${summary.alDiaCount} de ${summary.count}`],
+                        ['Recaudado en el mes', formatCLP(summary.totalPaidMonth)],
+                        ['Deuda arrastrada ant.', formatCLP(summary.previousDebtTotal)],
+                        ['Deuda total exigible', formatCLP(summary.totalPendingDebt)]
+                      ]}
+                    />
+
+                    {/* Resumen Complementario Exclusivamente Financiero */}
+                    <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div>
+                        <span className="text-[9.5px] text-slate-500 block uppercase font-bold">
+                          Último Cobro Emitido ({activePeriodShort})
+                        </span>
+                        <strong className="text-slate-900 text-sm font-black font-mono">
+                          {formatCLP(summary.monthBilledTotal)}
+                        </strong>
+                        <span className="text-[10px] text-slate-500 block">
+                          GC: {formatCLP(summary.baseGcTotal)}
+                          {summary.extraTotal > 0 ? ` + Extras/Multas: ${formatCLP(summary.extraTotal)}` : ''}
+                        </span>
+                      </div>
+
+                      <div>
+                        <span className="text-[9.5px] text-slate-500 block uppercase font-bold">
+                          Deuda Solo del Mes Actual
+                        </span>
+                        <strong className="text-amber-900 text-sm font-black font-mono">
+                          {formatCLP(summary.soloMesDebt)}
+                        </strong>
+                        <span className="text-[10px] text-slate-500 block">
+                          {summary.soloMesCount} {unitPlural.toLowerCase()} sin atraso previo
+                        </span>
+                      </div>
+
+                      <div>
+                        <span className="text-[9.5px] text-slate-500 block uppercase font-bold">
+                          Con Montos Atrasados (Arrastre)
+                        </span>
+                        <strong className="text-rose-800 text-sm font-black font-mono">
+                          {formatCLP(summary.conAtrasoDebt)}
+                        </strong>
+                        <span className="text-[10px] text-slate-500 block">
+                          {summary.conAtrasoCount} morosas ({summary.art20Count} en tramo 3+ meses Art. 20)
+                        </span>
+                      </div>
+
+                      <div>
+                        <span className="text-[9.5px] text-slate-500 block uppercase font-bold">
+                          Multas, Convenios y A Favor
+                        </span>
+                        <strong className="text-[#0F3D2E] text-sm font-black font-mono">
+                          {summary.extraUnitsCount > 0
+                            ? `${formatCLP(summary.extraTotal)} (${summary.extraUnitsCount})`
+                            : '$ 0'}
+                        </strong>
+                        <span className="text-[10px] text-slate-500 block">
+                          Convenios: {summary.repactadoCount}
+                          {summary.totalFavorBalance > 0 ? ` · A favor: +${formatCLP(summary.totalFavorBalance)}` : ' · Sin saldos a favor'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Glosa Contable Formal */}
+                    <p className="text-[10px] text-slate-600 bg-amber-50/80 p-2.5 rounded-xl border border-amber-200 leading-snug">
+                      <strong>Estado Ejecutivo de Cartera y Morosidad (Ley N° 21.442):</strong> Documento simplificado de carácter estrictamente financiero. Consigna por unidad el último cobro del período, saldos arrastrados de meses anteriores, origen de la obligación (gastos comunes ordinarios, multas, cargos individuales o convenios), último pago acreditado, último movimiento registrado y saldo final exigible, resguardando los datos personales de contacto y anexos domésticos.
+                    </p>
+
+                    {/* TABLA FINANCIERA HORIZONTAL (TODAS LAS COLUMNAS EN 1 HOJA DE ANCHO) */}
+                    <div className="border border-slate-200 rounded-2xl overflow-hidden print:border-slate-400">
+                      <table className="w-full table-fixed text-left text-[10px] leading-snug">
+                        <colgroup>
+                          <col style={{ width: '7.5%' }} />
+                          <col style={{ width: '17.5%' }} />
+                          <col style={{ width: '11%' }} />
+                          <col style={{ width: '11%' }} />
+                          <col style={{ width: '16%' }} />
+                          <col style={{ width: '12.5%' }} />
+                          <col style={{ width: '13.5%' }} />
+                          <col style={{ width: '11%' }} />
+                        </colgroup>
+                        <thead className="bg-[#0F3D2E] text-white uppercase text-[8.5px] font-bold tracking-wider">
+                          <tr>
+                            <th className="px-2 py-2">Unidad</th>
+                            <th className="px-2 py-2">Copropietario / Responsable</th>
+                            <th className="px-2 py-2 text-right">Último Cobro ({activePeriodShort})</th>
+                            <th className="px-2 py-2 text-right">Deuda Arrastrada</th>
+                            <th className="px-2 py-2">Origen / Tipo Deuda</th>
+                            <th className="px-2 py-2 text-right">Último Pago</th>
+                            <th className="px-2 py-2">Último Registro</th>
+                            <th className="px-2 py-2 text-right">Estado / Saldo</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 print:divide-slate-300">
+                          {filteredDetails.map((item, idx) => {
+                            const { unit, fin, isFineCharge } = item;
+                            const hasSubUsers = Array.isArray(unit.additionalUsers) && unit.additionalUsers.length > 0;
+                            const mainSub = hasSubUsers ? unit.additionalUsers[0] : null;
+
+                            return (
+                              <tr key={unit.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
+                                {/* 1. Unidad y Alícuota */}
+                                <td className="px-2 py-1.5 font-black align-top">
+                                  {unit.tower ? `${unit.tower} • ` : ''}{unitSingular} {unit.number}
+                                  <span className="block text-[8px] text-slate-400 font-normal">{unit.sharePercentage}% alíc.</span>
+                                </td>
+
+                                {/* 2. Copropietario / Responsable de Pago (sin correo ni teléfono) */}
+                                <td className="px-2 py-1.5 align-top break-words">
+                                  <span className="font-bold text-slate-900 block">{unit.owner}</span>
+                                  <span className="font-mono text-[8.5px] text-slate-500 block">{unit.rut || 'S/RUT'}</span>
+                                  {!unit.payerSameAsOwner && mainSub && (
+                                    <span className="text-[8px] font-semibold text-[#0F3D2E] block">
+                                      Pagador: {mainSub.name}
+                                    </span>
+                                  )}
+                                  {unit.isCommittee && (
+                                    <span className="text-[8px] font-black text-[#0F3D2E] block">
+                                      🛡️ {unit.committeeRole || 'Comité'}
+                                    </span>
+                                  )}
+                                </td>
+
+                                {/* 3. Último Cobro del Período */}
+                                <td className="px-2 py-1.5 text-right font-mono align-top whitespace-nowrap">
+                                  <span className="font-bold text-slate-900 block">{formatCLP(fin.currentCharge)}</span>
+                                  {fin.extraCharge > 0 && (
+                                    <span className="text-[8px] font-bold text-amber-800 block">
+                                      + {formatCLP(fin.extraCharge)} {isFineCharge ? 'Multa' : 'Extra'}
+                                    </span>
+                                  )}
+                                  {fin.repactedInstallment > 0 && (
+                                    <span className="text-[8px] font-bold text-amber-900 block">
+                                      + {formatCLP(fin.repactedInstallment)} Conv.
+                                    </span>
+                                  )}
+                                </td>
+
+                                {/* 4. Deuda Arrastrada (Saldo Anterior) */}
+                                <td className="px-2 py-1.5 text-right font-mono align-top whitespace-nowrap">
+                                  {fin.previousDebt > 0 ? (
+                                    <div>
+                                      <span className="font-bold text-rose-600 block">{formatCLP(fin.previousDebt)}</span>
+                                      <span className="text-[8px] text-rose-700 font-sans block">
+                                        {fin.monthsInDebt >= 3 ? `${fin.monthsInDebt}m acum.` : 'Saldo anterior'}
+                                      </span>
+                                    </div>
+                                  ) : fin.creditBalance > 0 ? (
+                                    <div>
+                                      <span className="font-bold text-emerald-700 block">+ {formatCLP(fin.creditBalance)}</span>
+                                      <span className="text-[8px] text-emerald-700 font-sans block">Favor anterior</span>
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-400">$ 0</span>
+                                  )}
+                                </td>
+
+                                {/* 5. Origen / Concepto (Gasto Común, Multa, Extra, Convenio) */}
+                                <td className="px-2 py-1.5 align-top break-words">
+                                  <span
+                                    className={`font-bold block ${
+                                      item.originTone === 'rose'
+                                        ? 'text-rose-800'
+                                        : item.originTone === 'amber'
+                                        ? 'text-amber-900'
+                                        : 'text-emerald-800'
+                                    }`}
+                                  >
+                                    {item.originTitle}
+                                  </span>
+                                  <span className="text-[8px] text-slate-500 block leading-tight">
+                                    {item.originDetail}
+                                  </span>
+                                </td>
+
+                                {/* 6. Último Pago */}
+                                <td className="px-2 py-1.5 text-right align-top break-words">
+                                  <span
+                                    className={`font-mono font-bold block ${
+                                      item.lastPaymentAmount > 0 ? 'text-emerald-800' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {item.lastPaymentText}
+                                  </span>
+                                  <span className="text-[8px] text-slate-500 block leading-tight">
+                                    {item.lastPaymentMeta}
+                                  </span>
+                                </td>
+
+                                {/* 7. Último Registro */}
+                                <td className="px-2 py-1.5 align-top break-words">
+                                  <span className="font-bold text-slate-800 block">{item.lastRecordTitle}</span>
+                                  <span className="text-[8px] text-slate-500 block leading-tight">
+                                    {item.lastRecordMeta}
+                                  </span>
+                                </td>
+
+                                {/* 8. Estado / Saldo Final */}
+                                <td className="px-2 py-1.5 text-right font-bold align-top whitespace-nowrap">
+                                  {fin.favorBalance > 0 ? (
+                                    <div>
+                                      <span className="font-mono text-emerald-700 block">+ {formatCLP(fin.favorBalance)}</span>
+                                      <span className="text-[8px] font-bold text-emerald-800 block">Saldo a Favor</span>
+                                    </div>
+                                  ) : fin.pendingDebt > 0 ? (
+                                    <div>
+                                      <span className="font-mono text-rose-600 block">- {formatCLP(fin.pendingDebt)}</span>
+                                      <span
+                                        className={`text-[8px] font-bold block ${
+                                          fin.monthsInDebt >= 3 ? 'text-rose-800' : 'text-amber-800'
+                                        }`}
+                                      >
+                                        {fin.monthsInDebt >= 3
+                                          ? `Corte Art. 20 (${fin.monthsInDebt}m)`
+                                          : fin.previousDebt > 0
+                                          ? `Con atraso (${fin.monthsInDebt}m)`
+                                          : 'Mes actual (1m)'}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <div>
+                                      <span className="text-emerald-800 font-black block">Al Día</span>
+                                      <span className="text-[8px] font-mono text-slate-400 block">$ 0</span>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+
+                          {/* FILA FINAL DE TOTALES DE CARTERA (SE IMPRIME UNA SOLA VEZ AL FINAL DEL LISTADO) */}
+                          {filteredDetails.length > 0 && (
+                            <tr className="bg-[#0F3D2E] text-white font-black text-[9.5px] border-t-2 border-[#D4B895]">
+                              <td className="px-2 py-2.5 align-middle text-[#D4B895]">
+                                TOTAL ({summary.count})
+                                <span className="block text-[8px] font-normal text-white/80">
+                                  {Number(summary.sharePct.toFixed(3))}% alíc.
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5 align-middle">
+                                <span className="uppercase tracking-wider text-[#D4B895] block">
+                                  Totales Generales por Columna
+                                </span>
+                                <span className="text-[8px] font-normal text-white/85 block">
+                                  {summary.alDiaCount} al día · {summary.conDeudaCount} con deuda
+                                  {summary.aFavorCount > 0 ? ` · ${summary.aFavorCount} a favor` : ''}
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5 text-right font-mono align-middle whitespace-nowrap">
+                                {formatCLP(summary.monthBilledTotal)}
+                                <span className="block text-[7.5px] font-sans font-normal text-white/75 uppercase">
+                                  Cobro Mes
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5 text-right font-mono align-middle whitespace-nowrap text-rose-200">
+                                {formatCLP(summary.previousDebtTotal)}
+                                <span className="block text-[7.5px] font-sans font-normal text-white/75 uppercase">
+                                  Arrastre Ant.
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5 align-middle">
+                                <span className="text-white block">
+                                  Exigible: <strong className="font-mono">{formatCLP(summary.totalExigible)}</strong>
+                                </span>
+                                <span className="text-[8px] font-normal text-white/80 block">
+                                  {summary.extraTotal > 0 ? `Multas/Extras: ${formatCLP(summary.extraTotal)}` : '100% Gastos Comunes'}
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5 text-right font-mono align-middle whitespace-nowrap text-emerald-300">
+                                {formatCLP(summary.totalPaidMonth)}
+                                <span className="block text-[7.5px] font-sans font-normal text-emerald-200/85 uppercase">
+                                  Ingresado Mes
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5 align-middle">
+                                <span className="text-amber-200 block">
+                                  Solo mes: <strong className="font-mono">{formatCLP(summary.soloMesDebt)}</strong>
+                                </span>
+                                <span className="text-[8px] font-normal text-rose-200 block">
+                                  Atrasos: <strong className="font-mono">{formatCLP(summary.conAtrasoDebt)}</strong>
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5 text-right font-mono align-middle whitespace-nowrap text-[#D4B895]">
+                                - {formatCLP(summary.totalPendingDebt)}
+                                <span className="block text-[7.5px] font-sans font-normal text-white/80 uppercase">
+                                  {summary.totalFavorBalance > 0
+                                    ? `A favor +${formatCLP(summary.totalFavorBalance)}`
+                                    : 'Deuda Final'}
+                                </span>
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* PIE LEGAL Y FIRMAS CORPORATIVAS ARANPRO */}
+                    <div className="pt-2 space-y-3">
+                      <div className="text-[10px] text-slate-600 border-t border-slate-200 pt-2.5 text-justify leading-relaxed">
+                        <strong>CERTIFICACIÓN FINANCIERA DE LA ADMINISTRACIÓN:</strong> El suscrito, en su calidad de Administrador Profesional de la Comunidad {currentCommunity.name}, inscrito en el Registro Nacional de Administradores de Copropiedad Inmobiliaria (MINVU), certifica que el presente estado refleja fielmente los cobros emitidos, saldos arrastrados, pagos acreditados y obligaciones pendientes de las unidades al día de emisión conforme a los libros y respaldos contables de la comunidad.
+                      </div>
+
+                      <FinanceSigningBlock
+                        company={companySettings}
+                        roles={['Comité de Administración']}
+                        label={`Registro financiero de copropietarios y estado de cartera · ${activePeriodFull} · Ley N° 21.442`}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Barra Inferior Fija (No imprimible) */}
+              <div className="flex-shrink-0 p-3 bg-white border-t border-slate-200 flex items-center justify-between no-print">
+                <button
+                  type="button"
+                  onClick={() => setShowFinancialRegistryModal(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4 mr-1 text-slate-600" />
+                  Volver al Panel de Unidades
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => printDocumentDirectly('financial-registry-printable-doc', pdfFileName)}
                     className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
