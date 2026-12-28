@@ -12,7 +12,9 @@ import {
   Eye,
   Zap,
   X,
-  RefreshCw
+  RefreshCw,
+  FlaskConical,
+  Download
 } from 'lucide-react';
 import { formatCLP } from '../../utils/formatters';
 import { getUnitFinancials } from '../../utils/unitFinancials';
@@ -26,7 +28,8 @@ import {
   getLatestApprovedUnitPayment,
   resolveAutoCollectionLetterType,
   buildUnitDocumentEmailContent,
-  sendUnitDocumentInPlatform
+  sendUnitDocumentInPlatform,
+  generateUnitDocumentPdfBase64
 } from '../../services/unitDocumentEmailService';
 
 const AUDIENCE_FILTERS = [
@@ -72,6 +75,19 @@ export function UnitDocumentsDispatchModal({
   const [progressInfo, setProgressInfo] = useState({ current: 0, total: 0, currentLabel: '' });
   const [singleResult, setSingleResult] = useState(null);
   const [bulkReport, setBulkReport] = useState(null);
+  const [testEmailInput, setTestEmailInput] = useState('');
+  const [testScenario, setTestScenario] = useState({
+    number: 'PRUEBA-99',
+    owner: 'John Andrés Arancibia Maureira (Prueba)',
+    rut: '16.012.871-2',
+    sharePercentage: 3.125,
+    currentCharge: 22783,
+    previousDebt: 91132,
+    extraCharge: 15000,
+    extraChargeDescription: 'Multa infracción Reglamento Interno',
+    paidAmount: 10000
+  });
+  const [testResult, setTestResult] = useState(null);
   const cancelRef = useRef(false);
 
   const units = useMemo(() => community?.units || [], [community?.units]);
@@ -104,8 +120,27 @@ export function UnitDocumentsDispatchModal({
     setExcludedUnitIds({});
     setSingleResult(null);
     setBulkReport(null);
+    setTestResult(null);
+    const baseQuota =
+      Math.round(parseFloat(community.units?.[0]?.currentCharge) || 0) || 22783;
+    const baseShare = parseFloat(community.units?.[0]?.sharePercentage) || 3.125;
+    setTestEmailInput(
+      [companySettings?.email, 'aranpro.info@gmail.com']
+        .filter((v) => v && String(v).includes('@'))[0] || 'aranpro.info@gmail.com'
+    );
+    setTestScenario({
+      number: 'PRUEBA-99',
+      owner: `${companySettings?.administratorName || 'John Andrés Arancibia Maureira'} (Casa Prueba)`,
+      rut: companySettings?.administratorRut || '16.012.871-2',
+      sharePercentage: baseShare,
+      currentCharge: baseQuota,
+      previousDebt: baseQuota * 3,
+      extraCharge: 15000,
+      extraChargeDescription: 'Multa infracción Reglamento Interno',
+      paidAmount: 10000
+    });
     cancelRef.current = false;
-  }, [isOpen, initialMode, initialUnit, initialDocType, initialAudience, community]);
+  }, [isOpen, initialMode, initialUnit, initialDocType, initialAudience, community, companySettings]);
 
   // Actualizar destinatario y asunto sugerido en modo individual cuando cambia la unidad o el tipo de documento
   useEffect(() => {
@@ -433,6 +468,231 @@ export function UnitDocumentsDispatchModal({
 
   const singleDocOptions = UNIT_DISPATCH_DOCUMENT_OPTIONS.filter((d) => !d.bulkOnly);
 
+  // Construcción de la Casa Virtual de Prueba (100% aislada: NO modifica las 32 casas reales de la comunidad)
+  const virtualTestUnit = {
+    id: 'unit-virtual-test-99',
+    tower: '',
+    number: String(testScenario.number || 'PRUEBA-99').trim(),
+    owner: String(testScenario.owner || 'Propietario de Prueba').trim(),
+    rut: String(testScenario.rut || '16.012.871-2').trim(),
+    email: testEmailInput,
+    sharePercentage: parseFloat(testScenario.sharePercentage) || 3.125,
+    currentCharge: parseFloat(testScenario.currentCharge) || 0,
+    previousDebt: parseFloat(testScenario.previousDebt) || 0,
+    extraCharge: parseFloat(testScenario.extraCharge) || 0,
+    extraChargeDescription: testScenario.extraChargeDescription || '',
+    paidAmount: parseFloat(testScenario.paidAmount) || 0,
+    creditBalance: 0,
+    payerSameAsOwner: true,
+    additionalUsers: []
+  };
+
+  const virtualTestFin = getUnitFinancials(virtualTestUnit);
+  const virtualTestBeforeDebt =
+    (virtualTestUnit.currentCharge || 0) +
+    (virtualTestUnit.previousDebt || 0) +
+    (virtualTestUnit.extraCharge || 0);
+  const virtualTestPayment = {
+    id: 'pay-virtual-test-001',
+    unitId: virtualTestUnit.id,
+    unitNumber: virtualTestUnit.number,
+    owner: virtualTestUnit.owner,
+    amount: Math.max(10000, virtualTestUnit.paidAmount || 10000),
+    date: new Date().toISOString().split('T')[0],
+    transferNumber: 'TRF-PRUEBA-9901',
+    status: 'APROBADO',
+    receiptFolio: 'REC-PRUEBA-001',
+    accountSnapshot: {
+      period: `${community.activePeriod?.year || 2026}-${String(
+        community.activePeriod?.month || 12
+      ).padStart(2, '0')}`,
+      before: virtualTestBeforeDebt,
+      after: Math.max(0, virtualTestBeforeDebt - Math.max(10000, virtualTestUnit.paidAmount || 10000))
+    }
+  };
+
+  const virtualTestCommunity = {
+    ...community,
+    paymentReports: [virtualTestPayment, ...(community.paymentReports || [])]
+  };
+
+  const applyTestPreset = (presetKey) => {
+    const q = Math.round(parseFloat(community.units?.[0]?.currentCharge) || 0) || 22783;
+    setTestResult(null);
+    if (presetKey === '1m') {
+      setTestScenario((prev) => ({
+        ...prev,
+        currentCharge: q,
+        previousDebt: 0,
+        extraCharge: 0,
+        extraChargeDescription: '',
+        paidAmount: 0
+      }));
+      setDocType('recordatorio_mes');
+    } else if (presetKey === '2m') {
+      setTestScenario((prev) => ({
+        ...prev,
+        currentCharge: q,
+        previousDebt: q,
+        extraCharge: 15000,
+        extraChargeDescription: 'Multa infracción Reglamento Interno',
+        paidAmount: 0
+      }));
+      setDocType('primer_aviso_mora');
+    } else {
+      setTestScenario((prev) => ({
+        ...prev,
+        currentCharge: q,
+        previousDebt: q * 3,
+        extraCharge: 15000,
+        extraChargeDescription: 'Multa infracción Reglamento Interno',
+        paidAmount: 10000
+      }));
+      setDocType('corte_aviso_1');
+    }
+  };
+
+  const handleDownloadTestPdf = async () => {
+    if (isSending) return;
+    const chosenDoc = docType === 'auto_cobranza' ? 'corte_aviso_1' : docType;
+    setIsSending(true);
+    setTestResult(null);
+    setProgressInfo({
+      current: 1,
+      total: 1,
+      currentLabel: `Generando PDF de prueba (${chosenDoc}) para descarga directa…`
+    });
+    try {
+      const pdfData = await generateUnitDocumentPdfBase64({
+        docType: chosenDoc,
+        community: virtualTestCommunity,
+        companySettings,
+        unit: virtualTestUnit,
+        communityTotals,
+        payment: virtualTestPayment,
+        noticeDays
+      });
+      const byteChars = atob(pdfData.base64);
+      const byteNums = new Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) byteNums[i] = byteChars.charCodeAt(i);
+      const blob = new Blob([new Uint8Array(byteNums)], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `PRUEBA_${pdfData.filename}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setTestResult({
+        success: true,
+        title: `PDF descargado: PRUEBA_${pdfData.filename}`,
+        detail: 'La nómina real de tu comunidad no fue modificada.'
+      });
+    } catch (err) {
+      setTestResult({
+        success: false,
+        title: 'No se pudo generar el PDF de prueba',
+        detail: err?.message || 'Error inesperado'
+      });
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleSendTestFormats = async (sendAllNine = false) => {
+    if (isSending) return;
+    const recipients = parseEmailList(testEmailInput);
+    if (recipients.length === 0) {
+      setTestResult({
+        success: false,
+        title: 'Falta tu correo de prueba',
+        detail: 'Escribe tu correo electrónico para recibir los documentos de prueba.'
+      });
+      return;
+    }
+
+    const docsToSend = sendAllNine
+      ? singleDocOptions.map((d) => d.id)
+      : [docType === 'auto_cobranza' ? 'corte_aviso_1' : docType];
+
+    cancelRef.current = false;
+    setIsSending(true);
+    setTestResult(null);
+
+    const okList = [];
+    const errList = [];
+
+    for (let i = 0; i < docsToSend.length; i++) {
+      if (cancelRef.current) break;
+      const currentDocId = docsToSend[i];
+      const docMeta = singleDocOptions.find((d) => d.id === currentDocId);
+      const docLabel = docMeta?.label || currentDocId;
+
+      setProgressInfo({
+        current: i + 1,
+        total: docsToSend.length,
+        currentLabel: `Casa Prueba (${virtualTestUnit.number}) → ${docLabel} → ${recipients.join(', ')}`
+      });
+
+      try {
+        const preview = buildUnitDocumentEmailContent({
+          docType: currentDocId,
+          community: virtualTestCommunity,
+          companySettings,
+          unit: virtualTestUnit,
+          payment: virtualTestPayment,
+          noticeDays,
+          customNote:
+            customNote ||
+            'ENVÍO DE PRUEBA DE FORMATO ARANPRO (Unidad simulada sin afectar la contabilidad real de la comunidad).',
+          hasPdfAttachment: true
+        });
+
+        const res = await sendUnitDocumentInPlatform({
+          docType: currentDocId,
+          community: virtualTestCommunity,
+          companySettings,
+          unit: virtualTestUnit,
+          communityTotals,
+          payment: virtualTestPayment,
+          toEmails: recipients,
+          noticeDays,
+          attachPdf: true,
+          customSubject: `[PRUEBA] ${preview.subject}`,
+          customNote:
+            customNote ||
+            'ENVÍO DE PRUEBA DE FORMATO ARANPRO (Unidad simulada sin afectar las 32 casas reales de la comunidad).'
+        });
+
+        if (res?.success) {
+          okList.push(docMeta?.shortBadge || currentDocId);
+        } else {
+          errList.push(`${docMeta?.shortBadge || currentDocId}: ${res?.error || 'Error'}`);
+        }
+      } catch (err) {
+        errList.push(`${docMeta?.shortBadge || currentDocId}: ${err?.message || 'Error'}`);
+      }
+
+      if (i < docsToSend.length - 1 && !cancelRef.current) {
+        await waitMs(600);
+      }
+    }
+
+    setTestResult({
+      success: errList.length === 0,
+      title:
+        errList.length === 0
+          ? `¡${okList.length} correo(s) de prueba con PDF enviados a ${recipients.join(', ')}!`
+          : `Enviados ${okList.length} de ${docsToSend.length} (${errList.length} con observación)`,
+      detail:
+        errList.length === 0
+          ? `Formatos despachados: ${okList.join(' · ')}. Revisa tu bandeja de entrada (tus 32 unidades reales de ${community.name} permanecen 100% intactas).`
+          : errList.join(' | ')
+    });
+    setIsSending(false);
+  };
+
   return (
     <div
       onClick={(e) => {
@@ -454,13 +714,15 @@ export function UnitDocumentsDispatchModal({
               <h3 className="text-sm sm:text-base font-black text-white">
                 {mode === 'single'
                   ? `Enviar Documento por Correo • ${activeUnit ? getUnitFullName(community, activeUnit) : ''}`
+                  : mode === 'test'
+                  ? '🧪 Simulador Seguro: Casa de Prueba para Recibir Todos los Formatos en tu Correo'
                   : 'Centro de Envío Masivo de Cartas de Cobranza, Colillas y Recibos'}
               </h3>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Conmutador Individual <-> Masivo */}
+            {/* Conmutador Individual <-> Masivo <-> Casa de Prueba */}
             <div className="inline-flex rounded-xl bg-black/25 p-0.5 border border-[#D4B895]/35 text-xs font-bold">
               <button
                 type="button"
@@ -472,7 +734,7 @@ export function UnitDocumentsDispatchModal({
                   }
                   setBulkReport(null);
                 }}
-                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
                   mode === 'single'
                     ? 'bg-[#D4B895] text-[#0A291F] font-black shadow-xs'
                     : 'text-white/80 hover:text-white'
@@ -490,14 +752,32 @@ export function UnitDocumentsDispatchModal({
                   if (opt?.defaultScope) setAudienceScope(opt.defaultScope);
                   setSingleResult(null);
                 }}
-                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
                   mode === 'bulk'
                     ? 'bg-[#D4B895] text-[#0A291F] font-black shadow-xs'
                     : 'text-white/80 hover:text-white'
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
-                Envío Masivo
+                Masivo
+              </button>
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => {
+                  setMode('test');
+                  if (docType === 'auto_cobranza') setDocType('corte_aviso_1');
+                  setTestResult(null);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                  mode === 'test'
+                    ? 'bg-amber-300 text-slate-950 font-black shadow-xs'
+                    : 'text-amber-200 hover:text-white'
+                }`}
+                title="Probar el envío real a tu correo con una casa de prueba simulada sin alterar la nómina real"
+              >
+                <FlaskConical className="w-3.5 h-3.5" />
+                Casa Prueba
               </button>
             </div>
 
@@ -525,7 +805,7 @@ export function UnitDocumentsDispatchModal({
                     Despachando desde ARANPRO ({progressInfo.current} de {progressInfo.total})…
                   </strong>
                 </div>
-                {mode === 'bulk' && progressInfo.total > 1 && (
+                {(mode === 'bulk' || mode === 'test') && progressInfo.total > 1 && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1181,6 +1461,214 @@ export function UnitDocumentsDispatchModal({
               )}
             </div>
           )}
+
+          {/* ========================================================================= */}
+          {/* MODO 3: SIMULADOR SEGURO DE CASA DE PRUEBA (SIN ALTERAR LAS 32 CASAS)     */}
+          {/* ========================================================================= */}
+          {mode === 'test' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-3">
+                <FlaskConical className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" />
+                <div className="text-[11.5px] leading-relaxed">
+                  <strong>Modo Casa de Prueba 100% Seguro:</strong> simula una unidad con deuda, multa y abono usando el membrete, logo, banco y firma reales de{' '}
+                  <strong>{community.name}</strong>, pero <strong>NO agrega una casa 33 ni modifica los saldos, alícuotas ni bitácoras reales</strong> de tus copropietarios. Puedes enviarte un formato puntual o <strong>los 9 formatos juntos con sus 9 PDFs</strong> a tu correo en 1 clic.
+                </div>
+              </div>
+
+              {/* Configuración de la Casa de Prueba y Tu Correo */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-[#0F3D2E]">
+                    1. Tu Correo y Escenario de Deuda de la Casa de Prueba
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10.5px] font-bold text-slate-500">Escenarios rápidos:</span>
+                    <button
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => applyTestPreset('1m')}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 font-bold text-[10.5px] cursor-pointer"
+                    >
+                      Solo Mes (1m)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => applyTestPreset('2m')}
+                      className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10.5px] cursor-pointer"
+                    >
+                      2 Meses + Multa
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => applyTestPreset('4m')}
+                      className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 font-bold text-[10.5px] cursor-pointer"
+                    >
+                      4+ Meses Corte Art. 20 + Recibo
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="md:col-span-2">
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-[#0F3D2E] mb-1">
+                      Tu Correo para Recibir las Pruebas (puedes poner varios separados por coma)
+                    </label>
+                    <input
+                      type="text"
+                      value={testEmailInput}
+                      disabled={isSending}
+                      onChange={(e) => setTestEmailInput(e.target.value)}
+                      placeholder="tu-correo@ejemplo.cl"
+                      className="w-full px-3 py-2 rounded-xl border-2 border-[#0F3D2E]/40 focus:border-[#0F3D2E] bg-white font-mono font-bold text-xs text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">
+                      Identificador Unidad de Prueba
+                    </label>
+                    <input
+                      type="text"
+                      value={testScenario.number}
+                      disabled={isSending}
+                      onChange={(e) => setTestScenario({ ...testScenario, number: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-1">Gasto Mes ($)</label>
+                    <input
+                      type="number"
+                      value={testScenario.currentCharge}
+                      disabled={isSending}
+                      onChange={(e) => setTestScenario({ ...testScenario, currentCharge: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 font-mono font-bold text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-rose-700 mb-1">Deuda Arrastrada ($)</label>
+                    <input
+                      type="number"
+                      value={testScenario.previousDebt}
+                      disabled={isSending}
+                      onChange={(e) => setTestScenario({ ...testScenario, previousDebt: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50/30 font-mono font-bold text-xs text-rose-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-amber-800 mb-1">Multa / Extra ($)</label>
+                    <input
+                      type="number"
+                      value={testScenario.extraCharge}
+                      disabled={isSending}
+                      onChange={(e) => setTestScenario({ ...testScenario, extraCharge: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50/30 font-mono font-bold text-xs text-amber-950"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-emerald-800 mb-1">Abono / Recibo ($)</label>
+                    <input
+                      type="number"
+                      value={testScenario.paidAmount}
+                      disabled={isSending}
+                      onChange={(e) => setTestScenario({ ...testScenario, paidAmount: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/30 font-mono font-bold text-xs text-emerald-900"
+                    />
+                  </div>
+                  <div className="p-2 rounded-xl bg-[#F5F4EF] border border-[#D4B895] flex flex-col justify-center">
+                    <span className="text-[9.5px] font-black uppercase text-[#0F3D2E]">Deuda Simulada</span>
+                    <strong className="font-mono text-sm font-black text-rose-700">
+                      {formatCLP(virtualTestFin.pendingDebt)}
+                    </strong>
+                    <span className="text-[9.5px] font-bold text-slate-600">
+                      {virtualTestFin.monthsInDebt} mes(es) en mora
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Selección de formato individual a probar (o enviar los 9 juntos) */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-[#0F3D2E]">
+                    2. Elige un Formato Individual para Probar (o envía los 9 juntos abajo)
+                  </h4>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-600">Plazo cartas:</span>
+                    <select
+                      value={noticeDays}
+                      disabled={isSending}
+                      onChange={(e) => setNoticeDays(Number(e.target.value))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-bold text-xs"
+                    >
+                      <option value={3}>3 días hábiles</option>
+                      <option value={5}>5 días hábiles</option>
+                      <option value={10}>10 días corridos</option>
+                      <option value={15}>15 días corridos</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {singleDocOptions.map((opt) => {
+                    const selected = docType === opt.id;
+                    const isCut = opt.category === 'corte';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={isSending}
+                        onClick={() => {
+                          setDocType(opt.id);
+                          setTestResult(null);
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          selected
+                            ? isCut
+                              ? 'bg-rose-900 text-white border-rose-900 ring-2 ring-rose-300'
+                              : 'bg-[#0F3D2E] text-white border-[#0F3D2E] ring-2 ring-[#D4B895]'
+                            : 'bg-slate-50 hover:bg-[#F5F4EF] text-slate-800 border-slate-200'
+                        }`}
+                      >
+                        <div className="font-black text-[11px]">{opt.label}</div>
+                        <div
+                          className={`text-[10px] mt-0.5 leading-snug ${
+                            selected ? 'text-white/85' : 'text-slate-500'
+                          }`}
+                        >
+                          {opt.shortBadge} + PDF adjunto
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {testResult && (
+                <div
+                  className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
+                    testResult.success
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                      : 'bg-rose-50 border-rose-300 text-rose-950'
+                  }`}
+                >
+                  {testResult.success ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <strong className="block text-xs">{testResult.title}</strong>
+                    <p className="text-[11px] mt-0.5">{testResult.detail}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* PIE DE ACCIONES FIJO */}
@@ -1213,6 +1701,17 @@ export function UnitDocumentsDispatchModal({
                 Ver / Imprimir PDF antes
               </button>
             )}
+            {mode === 'test' && (
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={handleDownloadTestPdf}
+                className="px-3.5 py-2 rounded-xl bg-[#F5F4EF] hover:bg-[#eae6dc] text-[#0F3D2E] border border-[#D4B895] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Descargar PDF Seleccionado
+              </button>
+            )}
           </div>
 
           {mode === 'single' ? (
@@ -1227,6 +1726,29 @@ export function UnitDocumentsDispatchModal({
                 ? 'Enviando desde ARANPRO…'
                 : `Enviar Ahora a ${activeUnit ? getUnitFullName(community, activeUnit) : 'Unidad'}`}
             </button>
+          ) : mode === 'test' ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => handleSendTestFormats(false)}
+                className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 disabled:opacity-60 text-[#0F3D2E] border-2 border-[#0F3D2E] font-black text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5 text-[#0F3D2E]" />
+                Enviar Solo Este Formato
+              </button>
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => handleSendTestFormats(true)}
+                className="px-5 py-2.5 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] disabled:opacity-60 text-white border border-[#D4B895] font-black text-xs flex items-center gap-2 shadow-md cursor-pointer"
+              >
+                <FlaskConical className="w-4 h-4 text-[#D4B895]" />
+                {isSending
+                  ? `Enviando Prueba (${progressInfo.current}/${progressInfo.total})…`
+                  : 'Enviar los 9 Formatos + PDFs a Mi Correo'}
+              </button>
+            </div>
           ) : (
             <button
               type="button"

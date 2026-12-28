@@ -5620,6 +5620,21 @@ _Administración ARANPRO_`;
                       Cartas Masivas
                     </button>
 
+                    {/* Simulador Seguro de Casa de Prueba para enviar todos los formatos al correo propio */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUnitMailDispatchConfig({
+                          mode: 'test',
+                          docType: 'corte_aviso_1'
+                        })
+                      }
+                      className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
+                      title="Simular una Casa de Prueba con deuda y enviarte las cartas, colilla, estado de cuenta y recibo a tu propio correo sin alterar las casas reales"
+                    >
+                      🧪 Casa Prueba
+                    </button>
+
                     {/* Reporte Oficial Ley 21.442 */}
                     <button
                       type="button"
