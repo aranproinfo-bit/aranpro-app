@@ -7851,16 +7851,41 @@ _Administración ARANPRO_`;
               {/* TABLA DE GASTOS — DISEÑO CONTABLE ESTRUCTURADO */}
               {(() => {
                 const filteredTotalAmount = filteredExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
-                const filteredCommonAmount = filteredExpenses
-                  .filter((e) => !e.fundSource || e.fundSource === 'ordinario')
+                const filteredCommonList = filteredExpenses.filter((e) => !e.fundSource || e.fundSource === 'ordinario');
+                const filteredOperationalList = filteredExpenses.filter((e) => e.fundSource === 'fondo_operaciones');
+                const filteredReserveList = filteredExpenses.filter((e) => e.fundSource === 'fondo_reserva');
+
+                const filteredCommonAmount = filteredCommonList.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+                const filteredCommonPendingAmount = filteredCommonList
+                  .filter((e) => e.status !== 'pagado')
                   .reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
-                const filteredOperationalAmount = filteredExpenses
-                  .filter((e) => e.fundSource === 'fondo_operaciones')
-                  .reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
-                const filteredReserveAmount = filteredExpenses
-                  .filter((e) => e.fundSource === 'fondo_reserva')
-                  .reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+                const filteredOperationalAmount = filteredOperationalList.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+                const filteredReserveAmount = filteredReserveList.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
                 const filteredOwnFundsAmount = filteredOperationalAmount + filteredReserveAmount;
+                const filteredOwnFundsCount = filteredOperationalList.length + filteredReserveList.length;
+
+                const effectiveTableReservePct =
+                  reserveSim?.pct ??
+                  currentCommunity?.reserveFundOverride?.pct ??
+                  currentCommunity?.reserveFundPercentage ??
+                  5;
+                const filteredReserveContribution = Math.round(
+                  filteredCommonAmount * (Number(effectiveTableReservePct) / 100)
+                );
+                const filteredTotalToBillGC = filteredCommonAmount + filteredReserveContribution;
+                const unitsCountForAvg = (currentCommunity?.units || []).length;
+                const avgQuotaWithReserve =
+                  unitsCountForAvg > 0 ? Math.round(filteredTotalToBillGC / unitsCountForAvg) : 0;
+
+                const openFundRequests = (currentCommunity?.fundRequests || []).filter(
+                  (fr) => fr.stage === 'por rendir'
+                );
+                const pendingToRenderBalance = openFundRequests.reduce((sum, fr) => {
+                  const deliv = Number(fr.delivery?.amount || 0);
+                  const rend = (fr.expenses || []).reduce((a, x) => a + Number(x.amount || 0), 0);
+                  return sum + Math.max(0, deliv - rend);
+                }, 0);
+
                 const filteredPaidCount = filteredExpenses.filter((e) => e.status === 'pagado').length;
                 const filteredBackedCount = filteredExpenses.filter((e) => Boolean(e.receiptUrl)).length;
                 let globalRowCounter = 0;
@@ -8284,40 +8309,99 @@ _Administración ARANPRO_`;
                           )}
                         </tbody>
 
-                        {/* PIE DE TABLA CON DESGLOSE CONTABLE CLARO */}
+                        {/* PIE DE TABLA CON DESGLOSE SEPARADO: BASE GC, RESERVA + TOTAL GC, Y OTROS FONDOS SIN COBRO */}
                         {filteredExpenses.length > 0 && (
                           <tfoot>
-                            {filteredOwnFundsAmount > 0 && (
-                              <tr className="bg-[#F5F4EF] text-[#0F3D2E] text-[11px] font-bold border-t-2 border-[#D4B895]">
-                                <td colSpan={6} className="px-4 py-2 text-right">
-                                  <span className="inline-flex flex-wrap items-center justify-end gap-3">
-                                    <span>
-                                      A cobrar en Gasto Común:{' '}
-                                      <strong className="font-mono text-emerald-800">{formatCLP(filteredCommonAmount)}</strong>
-                                    </span>
-                                    <span className="text-slate-300">•</span>
-                                    <span>
-                                      Fondos Propios (sin cobro GC):{' '}
-                                      <strong className="font-mono text-sky-800">{formatCLP(filteredOwnFundsAmount)}</strong>
-                                    </span>
-                                  </span>
-                                </td>
-                                <td className="px-3 py-2 text-right font-mono font-extrabold text-emerald-900 border-l border-[#D4B895]/50">
-                                  {formatCLP(filteredCommonAmount)}
-                                  <span className="block text-[9px] font-semibold text-emerald-700 uppercase">Base GC</span>
-                                </td>
-                                <td className="px-2 py-2" />
-                              </tr>
-                            )}
+                            {/* 1. Base Gastos Ordinarios (a cobrar en Gasto Común, sin reserva aún) */}
+                            <tr className="bg-emerald-50/70 text-[#0F3D2E] text-[11.5px] font-bold border-t-2 border-[#D4B895]">
+                              <td colSpan={6} className="px-4 py-2 text-right">
+                                <span>
+                                  1. Gastos Ordinarios Base a Cobrar en Gasto Común ({filteredCommonList.length}{' '}
+                                  {filteredCommonList.length === 1 ? 'registro' : 'registros'}
+                                  {filteredCommonPendingAmount > 0
+                                    ? ` · Por pagar: ${formatCLP(filteredCommonPendingAmount)}`
+                                    : ' · 100% pagados'}
+                                  ):
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-extrabold text-emerald-950 tabular-nums border-l border-emerald-200">
+                                {formatCLP(filteredCommonAmount)}
+                              </td>
+                              <td className="px-2 py-2 text-center text-[10px] font-bold text-emerald-800 border-l border-emerald-200/70">
+                                Base GC
+                              </td>
+                            </tr>
+
+                            {/* 2. Aporte Fondo de Reserva del período */}
+                            <tr className="bg-[#FDFBF7] text-amber-950 text-[11.5px] font-bold border-t border-[#D4B895]/60">
+                              <td colSpan={6} className="px-4 py-2 text-right">
+                                <span>
+                                  2. + Recargo Fondo de Reserva del Mes ({effectiveTableReservePct}% sobre gastos ordinarios):
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-extrabold text-amber-900 tabular-nums border-l border-[#D4B895]/50">
+                                + {formatCLP(filteredReserveContribution)}
+                              </td>
+                              <td className="px-2 py-2 text-center text-[10px] font-bold text-amber-800 border-l border-[#D4B895]/40">
+                                Reserva {effectiveTableReservePct}%
+                              </td>
+                            </tr>
+
+                            {/* 3. TOTAL REAL A COBRAR EN GASTO COMÚN (BASE + RESERVA) */}
                             <tr className="bg-[#0F3D2E] text-white font-black text-xs border-t-2 border-[#D4B895]">
-                              <td colSpan={6} className="px-4 py-3 uppercase tracking-wider text-right text-white/90">
-                                Total General Nómina ({filteredExpenses.length}{' '}
-                                {filteredExpenses.length === 1 ? 'registro' : 'registros'}):
+                              <td colSpan={6} className="px-4 py-3 uppercase tracking-wider text-right text-white">
+                                Total a Cobrar en Gasto Común (Base Ordinaria + Fondo Reserva {effectiveTableReservePct}%):
                               </td>
                               <td className="px-3 py-3 text-right font-black text-sm text-[#D4B895] whitespace-nowrap font-mono tabular-nums border-l border-white/15">
+                                {formatCLP(filteredTotalToBillGC)}
+                              </td>
+                              <td className="px-2 py-3 text-center text-[#D4B895] text-[10px] font-bold border-l border-white/10">
+                                {avgQuotaWithReserve > 0 ? `~${formatCLP(avgQuotaWithReserve)}/u.` : 'Prorrateo'}
+                              </td>
+                            </tr>
+
+                            {/* 4. ADJUDICADO A OTROS FONDOS (NO SE COBRA EN GASTO COMÚN) */}
+                            <tr className="bg-sky-50 text-sky-950 text-[11.5px] font-bold border-t-2 border-sky-200">
+                              <td colSpan={6} className="px-4 py-2.5 text-right">
+                                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                                  <span>
+                                    Adjudicado a Otros Fondos — <strong>NO se cobra en Gasto Común</strong> ({filteredOwnFundsCount}{' '}
+                                    {filteredOwnFundsCount === 1 ? 'registro' : 'registros'}):
+                                  </span>
+                                  <span className="text-[10.5px] font-semibold text-sky-800 bg-white px-2 py-0.5 rounded border border-sky-200">
+                                    Fdo. Operaciones: <b className="font-mono">{formatCLP(filteredOperationalAmount)}</b> · Fdo. Reserva:{' '}
+                                    <b className="font-mono">{formatCLP(filteredReserveAmount)}</b>
+                                  </span>
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-black text-sky-900 tabular-nums border-l border-sky-200">
+                                {formatCLP(filteredOwnFundsAmount)}
+                              </td>
+                              <td className="px-2 py-2.5 text-center text-[10px] font-extrabold text-sky-800 border-l border-sky-200/80">
+                                Sin cobro GC
+                              </td>
+                            </tr>
+
+                            {/* 5. Referencia documental de carpeta + estado de fondos por rendir */}
+                            <tr className="bg-slate-100 text-slate-700 text-[11px] font-semibold border-t border-slate-300">
+                              <td colSpan={6} className="px-4 py-2 text-right">
+                                <span className="inline-flex flex-wrap items-center justify-end gap-2.5">
+                                  {openFundRequests.length > 0 && (
+                                    <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[10.5px]">
+                                      Saldo en Solicitudes por Rendir ({openFundRequests.length}):{' '}
+                                      <b className="font-mono">{formatCLP(pendingToRenderBalance)}</b>
+                                    </span>
+                                  )}
+                                  <span>
+                                    Suma documental de comprobantes en carpeta ({filteredExpenses.length} registros = Base GC{' '}
+                                    {formatCLP(filteredCommonAmount)} + Otros Fondos {formatCLP(filteredOwnFundsAmount)}):
+                                  </span>
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-bold text-slate-800 tabular-nums border-l border-slate-300">
                                 {formatCLP(filteredTotalAmount)}
                               </td>
-                              <td className="px-2 py-3 text-center text-white/85 text-[10px] font-bold border-l border-white/10">
+                              <td className="px-2 py-2 text-center text-[10px] font-bold text-slate-700 border-l border-slate-300">
                                 {filteredBackedCount}/{filteredExpenses.length} resp.
                               </td>
                             </tr>
@@ -8325,6 +8409,60 @@ _Administración ARANPRO_`;
                         )}
                       </table>
                     </div>
+
+                    {/* TARJETAS DE LECTURA RÁPIDA AL PIE DE LA NÓMINA */}
+                    {filteredExpenses.length > 0 && (
+                      <div className="p-3.5 bg-[#F8FAF8] border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                        <div className="p-3 rounded-xl bg-white border border-emerald-200 shadow-2xs">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 block">
+                            1. Gastos Ordinarios (Base GC)
+                          </span>
+                          <strong className="text-base font-black text-slate-900 font-mono block mt-0.5">
+                            {formatCLP(filteredCommonAmount)}
+                          </strong>
+                          <span className="text-[10.5px] text-slate-500 block">
+                            {filteredCommonList.length} ítems que entran al cobro del mes
+                          </span>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-[#0F3D2E] text-white border border-[#0F3D2E] shadow-2xs">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-[#D4B895] block">
+                            2. Total GC + Reserva ({effectiveTableReservePct}%)
+                          </span>
+                          <strong className="text-base font-black text-white font-mono block mt-0.5">
+                            {formatCLP(filteredTotalToBillGC)}
+                          </strong>
+                          <span className="text-[10.5px] text-white/80 block">
+                            Incluye +{formatCLP(filteredReserveContribution)} Reserva
+                            {avgQuotaWithReserve > 0 ? ` · ~${formatCLP(avgQuotaWithReserve)}/casa` : ''}
+                          </span>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-sky-50/90 border border-sky-200 shadow-2xs">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-sky-900 block">
+                            3. Otros Fondos (Sin Cobro GC)
+                          </span>
+                          <strong className="text-base font-black text-sky-950 font-mono block mt-0.5">
+                            {formatCLP(filteredOwnFundsAmount)}
+                          </strong>
+                          <span className="text-[10.5px] text-sky-800 block">
+                            Operaciones: {formatCLP(filteredOperationalAmount)} · Reserva: {formatCLP(filteredReserveAmount)}
+                          </span>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-white border border-slate-200 shadow-2xs">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                            4. Por Rendir &amp; Total Carpeta
+                          </span>
+                          <strong className="text-base font-black text-amber-900 font-mono block mt-0.5">
+                            {openFundRequests.length > 0 ? `${formatCLP(pendingToRenderBalance)} por rendir` : '✓ $0 por rendir'}
+                          </strong>
+                          <span className="text-[10.5px] text-slate-500 block">
+                            Total respaldos carpeta: {formatCLP(filteredTotalAmount)} ({filteredBackedCount}/{filteredExpenses.length})
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
