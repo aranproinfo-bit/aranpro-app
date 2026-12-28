@@ -114,6 +114,45 @@ const formatShortBankName = (bankName) => {
     .replace(/^Banco\s+/i, '');
 };
 
+const EXPENSE_SHORT_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const EXPENSE_FULL_MONTHS = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
+
+const getCommunityActivePeriodKey = (comm) => {
+  const yr = Number(comm?.activePeriod?.year || new Date().getFullYear());
+  const mo = Number(comm?.activePeriod?.month || (new Date().getMonth() + 1));
+  return `${yr}-${String(mo).padStart(2, '0')}`;
+};
+
+const buildExpenseRenditionPeriods = (comm, ensureKey = '') => {
+  const activeKey = getCommunityActivePeriodKey(comm);
+  const [actYr, actMo] = activeKey.split('-').map(Number);
+  const list = [];
+  for (let offset = -2; offset <= 6; offset += 1) {
+    const dt = new Date(actYr, actMo - 1 + offset, 1);
+    const yr = dt.getFullYear();
+    const mo = dt.getMonth() + 1;
+    const key = `${yr}-${String(mo).padStart(2, '0')}`;
+    const shortLabel = `${EXPENSE_SHORT_MONTHS[mo - 1]} ${yr}${offset === 0 ? ' (Este mes)' : offset > 0 ? ' (Precargar)' : ' (Hist.)'}`;
+    const fullLabel = `${EXPENSE_FULL_MONTHS[mo - 1]} ${yr}${offset === 0 ? ' (Mes actual en curso)' : offset > 0 ? ' (Precargar para ese mes)' : ' (Mes anterior / Histórico)'}`;
+    list.push({ key, shortLabel, fullLabel, isCurrent: offset === 0, isFuture: offset > 0 });
+  }
+  if (ensureKey && /^\d{4}-\d{2}$/.test(ensureKey) && !list.some((x) => x.key === ensureKey)) {
+    const [eYr, eMo] = ensureKey.split('-').map(Number);
+    list.push({
+      key: ensureKey,
+      shortLabel: `${EXPENSE_SHORT_MONTHS[(eMo || 1) - 1] || ''} ${eYr}`,
+      fullLabel: `${EXPENSE_FULL_MONTHS[(eMo || 1) - 1] || ''} ${eYr}`,
+      isCurrent: ensureKey === activeKey,
+      isFuture: ensureKey > activeKey
+    });
+    list.sort((a, b) => a.key.localeCompare(b.key));
+  }
+  return list;
+};
+
 // Agrupador ordenado de gastos por categoría con subtotales
 const groupExpensesByCategory = (expensesList) => {
   const map = {};
@@ -178,7 +217,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     getUnitFinancials, addUnit, updateUnit, deleteUnit, toggleUnitPaid,
     addUnitNote, deleteUnitNote,
     registerManualPayment, recordReceiptMail, changeApprovedReceipt, importUnitsFromExcel, toggleUnitCommittee,
-    addExpense, updateExpense, toggleExpenseStatus, toggleExpenseApproval,
+    addExpense, updateExpense, moveExpenseToPeriod, toggleExpenseStatus, toggleExpenseApproval,
     deleteExpense, duplicateRecurringExpenses,
     addProvider, updateProvider, deleteProvider,
     addHistoricalExpense, addHistoricalBatch, deleteHistoricalExpense, deleteHistoricalPeriod,
@@ -3130,7 +3169,8 @@ _Administración ARANPRO_`;
       approvedByCommittee: true,
       receiptUrl: '',
       fileName: '',
-      receiptNotes: ''
+      receiptNotes: '',
+      targetPeriod: getCommunityActivePeriodKey(currentCommunity)
     });
   };
 
@@ -3163,7 +3203,8 @@ _Administración ARANPRO_`;
       approvedByCommittee: Boolean(exp.approvedByCommittee),
       receiptUrl: exp.receiptUrl || '',
       fileName: exp.fileName || '',
-      receiptNotes: exp.receiptNotes || ''
+      receiptNotes: exp.receiptNotes || '',
+      targetPeriod: exp.targetPeriod || getCommunityActivePeriodKey(currentCommunity)
     });
     setShowNewExpenseModal(true);
   };
@@ -3171,8 +3212,20 @@ _Administración ARANPRO_`;
   const handleCreateExpense = (e) => {
     e.preventDefault();
     if (!currentCommunity) return;
+    const activePeriodKeyNow = getCommunityActivePeriodKey(currentCommunity);
+    const chosenTargetPeriod = newExpenseForm.targetPeriod || activePeriodKeyNow;
     if (editingExpense) {
-      updateExpense(currentCommunity.id, editingExpense.id, {...newExpenseForm, pensionProofVerified: newExpenseForm.pensionProofVerified && newExpenseForm.status === 'pagado' && !!newExpenseForm.receiptUrl});
+      updateExpense(currentCommunity.id, editingExpense.id, {
+        ...newExpenseForm,
+        pensionProofVerified:
+          newExpenseForm.pensionProofVerified &&
+          newExpenseForm.status === 'pagado' &&
+          !!newExpenseForm.receiptUrl
+      });
+      const prevPeriod = editingExpense.targetPeriod || activePeriodKeyNow;
+      if (chosenTargetPeriod !== prevPeriod && moveExpenseToPeriod) {
+        moveExpenseToPeriod(currentCommunity.id, editingExpense.id, chosenTargetPeriod);
+      }
     } else {
       addExpense(currentCommunity.id, newExpenseForm);
     }
@@ -7931,7 +7984,7 @@ _Administración ARANPRO_`;
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[1030px] table-fixed text-left text-xs border-collapse">
                         <colgroup>
-                          <col className="w-[152px]" />
+                          <col className="w-[158px]" />
                           <col />
                           <col className="w-[23%]" />
                           <col className="w-[132px]" />
@@ -8085,6 +8138,24 @@ _Administración ARANPRO_`;
                                             <option value="ordinario">Gasto Común</option>
                                             <option value="fondo_operaciones">Fdo. Operaciones</option>
                                             <option value="fondo_reserva">Fondo Reserva</option>
+                                          </select>
+                                          <select
+                                            value={getCommunityActivePeriodKey(currentCommunity)}
+                                            onChange={(e) => {
+                                              const nextP = e.target.value;
+                                              if (nextP !== getCommunityActivePeriodKey(currentCommunity) && moveExpenseToPeriod) {
+                                                moveExpenseToPeriod(currentCommunity.id, exp.id, nextP);
+                                              }
+                                            }}
+                                            aria-label="Elegir mes en que se rinde este ítem"
+                                            title="Cambiar el mes en que se rinde este ítem (ej. pasarlo a Enero para que quede precargado al abrir Enero)"
+                                            className="mt-1 w-full text-[9.5px] font-bold px-1.5 py-0.5 rounded-md cursor-pointer bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-900 border border-slate-200 hover:border-indigo-300 focus:outline-none"
+                                          >
+                                            {buildExpenseRenditionPeriods(currentCommunity).map((pOpt) => (
+                                              <option key={pOpt.key} value={pOpt.key}>
+                                                📅 {pOpt.shortLabel}
+                                              </option>
+                                            ))}
                                           </select>
                                         </td>
 
@@ -8469,60 +8540,114 @@ _Administración ARANPRO_`;
 
               {/* BANDEJA INFORMATIVA DE GASTOS YA RENDIDOS Y PROGRAMADOS PARA PRÓXIMOS PERÍODOS (EJ. ENERO 2027) */}
               {Array.isArray(currentCommunity?.scheduledExpenses) && currentCommunity.scheduledExpenses.length > 0 && (
-                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5 text-xs">
+                <div className="rounded-2xl border-2 border-indigo-300 bg-indigo-50/80 p-4 space-y-3 text-xs shadow-2xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="inline-flex items-center gap-1.5 font-black text-indigo-950 uppercase tracking-wider text-[11px]">
-                        <Calendar className="w-3.5 h-3.5 text-indigo-700" />
-                        Gastos ya rendidos y programados para próximos meses ({currentCommunity.scheduledExpenses.length})
+                      <span className="inline-flex items-center gap-1.5 font-black text-indigo-950 uppercase tracking-wider text-xs">
+                        <Calendar className="w-4 h-4 text-indigo-700" />
+                        Ítems precargados para rendir en próximos meses ({currentCommunity.scheduledExpenses.length})
                       </span>
-                      <p className="text-[11px] text-indigo-900/85 mt-0.5">
-                        Estos comprobantes fueron rendidos con respaldo en <b>Fondos por Rendir</b> para un período futuro: <b>NO se cobran en este mes</b> y entrarán automáticamente a la Nómina al abrir ese mes.
+                      <p className="text-[11px] text-indigo-900/90 mt-0.5">
+                        Estos conceptos individuales ya están respaldados, <b>NO entran al cierre de este mes</b> y aparecerán <b>precargados automáticamente en la Nómina</b> apenas abras el mes seleccionado.
                       </p>
                     </div>
-                    <span className="px-3 py-1 rounded-xl bg-white border border-indigo-200 font-mono font-black text-indigo-950">
-                      Total programado:{' '}
+                    <span className="px-3 py-1.5 rounded-xl bg-white border border-indigo-300 font-mono font-black text-indigo-950 text-xs">
+                      Total precargado:{' '}
                       {formatCLP(
                         currentCommunity.scheduledExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0)
                       )}
                     </span>
                   </div>
-                  <div className="divide-y divide-indigo-100 rounded-xl bg-white border border-indigo-200/80 px-3">
+                  <div className="divide-y divide-indigo-100 rounded-xl bg-white border border-indigo-200 px-3.5">
                     {currentCommunity.scheduledExpenses.map((se) => (
-                      <div key={se.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="inline-block px-2 py-0.5 rounded bg-indigo-100 text-indigo-950 font-bold text-[10px] mr-2">
-                            📅 {se.targetPeriodLabel || se.targetPeriod}
-                          </span>
-                          <strong className="text-slate-800">{se.description}</strong>
-                          <span className="text-slate-500 ml-2">
-                            · {se.provider} · Doc. #{se.documentNumber || 'S/N'}
-                          </span>
+                      <div key={se.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-block px-2 py-0.5 rounded bg-indigo-100 text-indigo-950 font-black text-[10px]">
+                              📅 Precargado: {se.targetPeriodLabel || se.targetPeriod}
+                            </span>
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded font-bold text-[10px] ${
+                                se.fundSource === 'fondo_reserva'
+                                  ? 'bg-amber-100 text-amber-950'
+                                  : se.fundSource === 'fondo_operaciones'
+                                    ? 'bg-sky-100 text-sky-950'
+                                    : 'bg-emerald-100 text-emerald-900'
+                              }`}
+                            >
+                              {se.fundSource === 'fondo_reserva'
+                                ? 'Fondo Reserva'
+                                : se.fundSource === 'fondo_operaciones'
+                                  ? 'Fdo. Operaciones'
+                                  : 'Gasto Común'}
+                            </span>
+                            <strong className="text-slate-900">{se.description}</strong>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {se.provider || 'Comunidad'} · {se.documentType || 'Doc.'} #{se.documentNumber || 'S/N'}
+                            {se.paymentReference ? ` · Ref: ${se.paymentReference}` : ''}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <strong className="font-mono text-indigo-950">{formatCLP(se.amount)}</strong>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <strong className="font-mono text-sm font-black text-indigo-950 mr-1">
+                            {formatCLP(se.amount)}
+                          </strong>
+
+                          <select
+                            value={se.fundSource || 'ordinario'}
+                            onChange={(ev) =>
+                              updateExpense(currentCommunity.id, se.id, { fundSource: ev.target.value })
+                            }
+                            className="px-2 py-1 rounded-lg border border-slate-300 bg-slate-50 font-bold text-[10.5px] cursor-pointer"
+                            title="Cambiar fondo contable para cuando se abra ese mes"
+                          >
+                            <option value="ordinario">Gasto Común</option>
+                            <option value="fondo_operaciones">Fdo. Operaciones</option>
+                            <option value="fondo_reserva">Fondo Reserva</option>
+                          </select>
+
+                          <select
+                            value={se.targetPeriod || getCommunityActivePeriodKey(currentCommunity)}
+                            onChange={(ev) =>
+                              moveExpenseToPeriod && moveExpenseToPeriod(currentCommunity.id, se.id, ev.target.value)
+                            }
+                            className="px-2 py-1 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-950 font-bold text-[10.5px] cursor-pointer"
+                            title="Cambiar mes de destino o devolver al mes actual"
+                          >
+                            {buildExpenseRenditionPeriods(currentCommunity, se.targetPeriod).map((pOpt) => (
+                              <option key={pOpt.key} value={pOpt.key}>
+                                📅 {pOpt.shortLabel}
+                              </option>
+                            ))}
+                          </select>
+
                           {se.receiptUrl && (
                             <button
                               type="button"
                               onClick={() => setActiveReceipt(se)}
-                              className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10.5px] cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-[#F5F4EF] hover:bg-[#D4B895]/30 text-[#0F3D2E] border border-[#D4B895] font-bold text-[10.5px] cursor-pointer"
                             >
                               Ver Boleta
                             </button>
                           )}
+
                           <button
                             type="button"
-                            onClick={() => {
-                              const { targetPeriod: _tp, targetPeriodLabel: _tpl, ...cleanExp } = se;
-                              updateCommunity(currentCommunity.id, {
-                                scheduledExpenses: (currentCommunity.scheduledExpenses || []).filter((x) => x.id !== se.id),
-                                expenses: [cleanExp, ...(currentCommunity.expenses || [])]
-                              });
-                            }}
-                            className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[10.5px] cursor-pointer"
-                            title="Mover este gasto al mes actual en curso"
+                            onClick={() => openEditExpenseModal(se)}
+                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                            title="Editar ítem precargado"
                           >
-                            Traer a este mes
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setExpensePendingDelete(se)}
+                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            title="Eliminar ítem precargado"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
@@ -13706,17 +13831,33 @@ _Administración ARANPRO_`;
                 </div>
               </div>
 
-              {/* Glosa / Detalle */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Glosa / Detalle Explicativo del Gasto *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Consumo alumbrado perimetral y energía motor de acceso vehicular"
-                  value={newExpenseForm.description}
-                  onChange={(e) => setNewExpenseForm({ ...newExpenseForm, description: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white font-medium"
-                />
+              {/* Glosa / Detalle y Mes Contable de Rendición */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">Glosa / Detalle Explicativo del Gasto *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ej: Consumo alumbrado perimetral y energía motor de acceso vehicular"
+                    value={newExpenseForm.description}
+                    onChange={(e) => setNewExpenseForm({ ...newExpenseForm, description: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">📅 Mes en que se rinde *</label>
+                  <select
+                    value={newExpenseForm.targetPeriod || getCommunityActivePeriodKey(currentCommunity)}
+                    onChange={(e) => setNewExpenseForm({ ...newExpenseForm, targetPeriod: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-indigo-300 bg-indigo-50/50 text-xs font-bold text-[#0F3D2E]"
+                  >
+                    {buildExpenseRenditionPeriods(currentCommunity, newExpenseForm.targetPeriod).map((pOpt) => (
+                      <option key={pOpt.key} value={pOpt.key}>
+                        {pOpt.fullLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {/* Proveedor y RUT */}

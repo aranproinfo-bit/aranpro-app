@@ -708,7 +708,23 @@ export const CommunityProvider = ({ children }) => {
   };
 
   const updateCommunity = (id, updatedFields) => {
-    setCommunities(prev => prev.map(c => c.id === id ? { ...c, ...updatedFields } : c));
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== id) return c;
+      const merged = { ...c, ...updatedFields };
+      // Si cambió activePeriod hacia un mes que ya tiene gastos precargados en scheduledExpenses, incorporarlos automáticamente
+      if (updatedFields?.activePeriod) {
+        const nextKey = `${merged.activePeriod?.year}-${String(merged.activePeriod?.month || 1).padStart(2, '0')}`;
+        const sched = Array.isArray(merged.scheduledExpenses) ? merged.scheduledExpenses : [];
+        const dueNow = sched.filter((se) => se.targetPeriod === nextKey);
+        if (dueNow.length > 0) {
+          const promoted = dueNow.map(({ targetPeriod: _tp, targetPeriodLabel: _tpl, ...rest }) => rest);
+          const existingIds = new Set((merged.expenses || []).map((e) => e.id));
+          merged.expenses = [...promoted.filter((p) => !existingIds.has(p.id)), ...(merged.expenses || [])];
+          merged.scheduledExpenses = sched.filter((se) => se.targetPeriod !== nextKey);
+        }
+      }
+      return merged;
+    }));
   };
 
   const deleteCommunity = (id) => {
@@ -1057,6 +1073,36 @@ export const CommunityProvider = ({ children }) => {
         fileName: expenseData.fileName || '',
         receiptNotes: expenseData.receiptNotes || ''
       };
+      const activeKey = `${c.activePeriod?.year || new Date().getFullYear()}-${String(c.activePeriod?.month || (new Date().getMonth() + 1)).padStart(2, '0')}`;
+      const targetKey = /^\d{4}-\d{2}$/.test(String(expenseData.targetPeriod || '').trim())
+        ? String(expenseData.targetPeriod).trim()
+        : activeKey;
+      const MONTH_NAMES_ADD = [
+        'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+        'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+      ];
+      if (targetKey > activeKey) {
+        const [tYr, tMo] = targetKey.split('-').map(Number);
+        const targetLabel = `${MONTH_NAMES_ADD[(tMo || 1) - 1] || ''} ${tYr}`.trim();
+        return {
+          ...c,
+          scheduledExpenses: [
+            { ...newExp, targetPeriod: targetKey, targetPeriodLabel: targetLabel },
+            ...(c.scheduledExpenses || [])
+          ]
+        };
+      }
+      if (targetKey < activeKey) {
+        const [tYr, tMo] = targetKey.split('-').map(Number);
+        const targetLabel = `${MONTH_NAMES_ADD[(tMo || 1) - 1] || ''} ${tYr}`.trim();
+        return {
+          ...c,
+          historicalExpenses: [
+            { ...newExp, id: `hexp-${newExp.id}`, period: targetKey, periodLabel: targetLabel },
+            ...(c.historicalExpenses || [])
+          ]
+        };
+      }
       return { ...c, expenses: [newExp, ...(c.expenses || [])] };
     }));
   };
@@ -1064,19 +1110,115 @@ export const CommunityProvider = ({ children }) => {
   const updateExpense = (communityId, expenseId, updatedData) => {
     setCommunities(prev => prev.map(c => {
       if (c.id !== communityId) return c;
+      const applyUpdate = (e) => {
+        if (e.id !== expenseId) return e;
+        return {
+          ...e,
+          ...updatedData,
+          amount: updatedData.amount !== undefined ? (parseFloat(updatedData.amount) || 0) : e.amount,
+          approvedAt: updatedData.approvedByCommittee !== undefined
+            ? (updatedData.approvedByCommittee ? (e.approvedAt || new Date().toISOString().split('T')[0]) : null)
+            : e.approvedAt
+        };
+      };
       return {
         ...c,
-        expenses: (c.expenses || []).map(e => {
-          if (e.id !== expenseId) return e;
-          return {
-            ...e,
-            ...updatedData,
-            amount: updatedData.amount !== undefined ? (parseFloat(updatedData.amount) || 0) : e.amount,
-            approvedAt: updatedData.approvedByCommittee !== undefined
-              ? (updatedData.approvedByCommittee ? (e.approvedAt || new Date().toISOString().split('T')[0]) : null)
-              : e.approvedAt
-          };
-        })
+        expenses: (c.expenses || []).map(applyUpdate),
+        scheduledExpenses: (c.scheduledExpenses || []).map(applyUpdate)
+      };
+    }));
+  };
+
+  // Mover un ítem/gasto individual a otro mes/período (ej. Enero 2027) precargándolo para cuando se abra ese mes y sincronizando Fondos por Rendir
+  const moveExpenseToPeriod = (communityId, expenseId, targetPeriodKey) => {
+    if (!/^\d{4}-\d{2}$/.test(String(targetPeriodKey || '').trim())) return;
+    const cleanTargetKey = String(targetPeriodKey).trim();
+    const stripHexp = (val) => String(val || '').replace(/^hexp-/, '');
+    const targetCleanId = stripHexp(expenseId);
+    const MONTH_NAMES_MV = [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ];
+    const [tYr, tMo] = cleanTargetKey.split('-').map(Number);
+    const targetLabel = `${MONTH_NAMES_MV[(tMo || 1) - 1] || ''} ${tYr}`.trim();
+
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      const activeKey = `${c.activePeriod?.year || new Date().getFullYear()}-${String(c.activePeriod?.month || (new Date().getMonth() + 1)).padStart(2, '0')}`;
+
+      let foundRecord = null;
+      const nextActive = (c.expenses || []).filter(e => {
+        if (stripHexp(e.id) === targetCleanId) {
+          foundRecord = { ...e, id: targetCleanId };
+          return false;
+        }
+        return true;
+      });
+      const nextScheduled = (c.scheduledExpenses || []).filter(e => {
+        if (stripHexp(e.id) === targetCleanId) {
+          const { targetPeriod: _tp, targetPeriodLabel: _tpl, ...rest } = e;
+          if (!foundRecord) foundRecord = { ...rest, id: targetCleanId };
+          return false;
+        }
+        return true;
+      });
+      const nextHistorical = (c.historicalExpenses || []).filter(e => {
+        if (stripHexp(e.id) === targetCleanId) {
+          const { period: _p, periodLabel: _pl, ...rest } = e;
+          if (!foundRecord) foundRecord = { ...rest, id: targetCleanId };
+          return false;
+        }
+        return true;
+      });
+
+      if (foundRecord) {
+        if (cleanTargetKey > activeKey) {
+          nextScheduled.unshift({
+            ...foundRecord,
+            targetPeriod: cleanTargetKey,
+            targetPeriodLabel: targetLabel
+          });
+        } else if (cleanTargetKey < activeKey) {
+          nextHistorical.unshift({
+            ...foundRecord,
+            id: `hexp-${targetCleanId}`,
+            period: cleanTargetKey,
+            periodLabel: targetLabel
+          });
+        } else {
+          nextActive.unshift(foundRecord);
+        }
+      }
+
+      // Sincronizar cualquier ítem vinculado en Solicitudes de Fondos (estén por rendir o ya cerradas) sin alterar su cuadratura
+      const nextFundRequests = Array.isArray(c.fundRequests)
+        ? c.fundRequests.map(fr => {
+            const hasMatch = (fr.expenses || []).some(
+              fe => stripHexp(fe.sharedExpenseId || fe.id) === targetCleanId
+            );
+            if (!hasMatch) return fr;
+            return {
+              ...fr,
+              expenses: (fr.expenses || []).map(fe =>
+                stripHexp(fe.sharedExpenseId || fe.id) === targetCleanId
+                  ? {
+                      ...fe,
+                      targetPeriod: cleanTargetKey,
+                      targetPeriodLabel: targetLabel,
+                      periodOrigin: cleanTargetKey === activeKey ? 'activo' : cleanTargetKey
+                    }
+                  : fe
+              )
+            };
+          })
+        : c.fundRequests;
+
+      return {
+        ...c,
+        expenses: nextActive,
+        scheduledExpenses: nextScheduled,
+        historicalExpenses: nextHistorical,
+        fundRequests: nextFundRequests
       };
     }));
   };
@@ -1130,7 +1272,8 @@ export const CommunityProvider = ({ children }) => {
       if (c.id !== communityId) return c;
       return {
         ...c,
-        expenses: (c.expenses || []).filter(e => e.id !== expenseId)
+        expenses: (c.expenses || []).filter(e => e.id !== expenseId),
+        scheduledExpenses: (c.scheduledExpenses || []).filter(e => e.id !== expenseId)
       };
     }));
   };
@@ -1814,7 +1957,7 @@ export const CommunityProvider = ({ children }) => {
       }));
 
       const nextHistoricalExpenses = [...archivedExpenses, ...(c.historicalExpenses || [])];
-      // Al abrir el nuevo mes, cargar automáticamente cualquier gasto ya rendido y programado para este período
+      // Al abrir el nuevo mes, precargar automáticamente cualquier gasto/ítem ya rendido para este período
       const nextPeriodKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
       const existingScheduled = Array.isArray(c.scheduledExpenses) ? c.scheduledExpenses : [];
       const dueForNextMonth = existingScheduled
@@ -1824,6 +1967,14 @@ export const CommunityProvider = ({ children }) => {
         (se) => se.targetPeriod !== nextPeriodKey
       );
       const nextExpenses = dueForNextMonth;
+      const nextFundRequestsOnClose = Array.isArray(c.fundRequests)
+        ? c.fundRequests.map((fr) => ({
+            ...fr,
+            expenses: (fr.expenses || []).map((fe) =>
+              fe.targetPeriod === nextPeriodKey ? { ...fe, periodOrigin: 'activo' } : fe
+            )
+          }))
+        : c.fundRequests;
 
       // El % de fondo de reserva ajustado para un solo mes vuelve a su valor base al cerrar el período
       const restoredReservePct = c.reserveFundOverride?.base ?? c.reserveFundPercentage;
@@ -1837,6 +1988,7 @@ export const CommunityProvider = ({ children }) => {
         periodHistory: [archiveEntry, ...(c.periodHistory || [])],
         historicalExpenses: nextHistoricalExpenses,
         scheduledExpenses: remainingScheduledExpenses,
+        fundRequests: nextFundRequestsOnClose,
         expenses: nextExpenses,
         units: rolledUnits,
         activePeriod: {
@@ -3036,6 +3188,7 @@ export const CommunityProvider = ({ children }) => {
       toggleUnitCommittee,
       addExpense,
       updateExpense,
+      moveExpenseToPeriod,
       toggleExpenseStatus,
       toggleExpenseApproval,
       deleteExpense,

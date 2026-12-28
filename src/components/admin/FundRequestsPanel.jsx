@@ -660,7 +660,7 @@ function ItemRenditionForm({
     normalizeFundSource(sourcePendingExp?.fundSource || item?.fundSource || 'ordinario')
   );
   const [targetPeriod, setTargetPeriod] = useState(
-    request.detail?.targetPeriod || getActivePeriodKey(community)
+    item?.targetPeriod || request.detail?.targetPeriod || getActivePeriodKey(community)
   );
   const itemPeriodOptions = useMemo(
     () => buildAccountingPeriodOptions(community, targetPeriod),
@@ -1319,6 +1319,7 @@ function ProcessRequest({
   allocatedByExpense = {},
   onSave,
   onChangeTargetPeriod,
+  onMoveItemToPeriod,
   onNewExpense,
   onRenderItemWithReceipt,
   onUnlinkRenderedItem,
@@ -1871,6 +1872,34 @@ function ProcessRequest({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {!e.directOnly && e.fundSource !== 'historico_sin_duplicar' && onMoveItemToPeriod && (() => {
+                      const activeKey = getActivePeriodKey(community);
+                      const curItemPeriod =
+                        /^\d{4}-\d{2}$/.test(String(e.targetPeriod || e.periodOrigin || ''))
+                          ? String(e.targetPeriod || e.periodOrigin)
+                          : activeKey;
+                      const rowPeriodOpts = buildAccountingPeriodOptions(community, curItemPeriod);
+                      return (
+                        <select
+                          value={curItemPeriod}
+                          onChange={(ev) => onMoveItemToPeriod(e, ev.target.value)}
+                          aria-label="Mes en que se rinde este concepto"
+                          title="Elegir el mes en que se rinde e imputa este concepto individual (sin mover los demás ítems de la solicitud)"
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            curItemPeriod !== activeKey
+                              ? 'bg-indigo-50 border-indigo-400 text-indigo-950'
+                              : 'bg-slate-50 border-slate-300 text-[#0f3d2e] hover:border-[#0f3d2e]'
+                          }`}
+                        >
+                          {rowPeriodOpts.map((opt) => (
+                            <option key={opt.key} value={opt.key}>
+                              📅 {formatAccountingPeriodLabel(opt.key)}
+                              {opt.isCurrent ? ' (Este mes)' : opt.isFuture ? ' (Precargar)' : ' (Histórico)'}
+                            </option>
+                          ))}
+                        </select>
+                      );
+                    })()}
                     {e.receipt?.url && (
                       <button
                         type="button"
@@ -2321,7 +2350,7 @@ export default function FundRequestsPanel({
   autoCreateFromPending = false,
   onConsumedAutoCreate,
 }) {
-  const { setActiveReceipt } = useCommunity();
+  const { setActiveReceipt, moveExpenseToPeriod } = useCommunity();
   const [rows, setRows] = useState([]);
   const [active, setActive] = useState('');
   const [creating, setCreating] = useState(Boolean(autoCreateFromPending));
@@ -2810,6 +2839,36 @@ export default function FundRequestsPanel({
     );
   }
 
+  function handleMoveSingleItemToPeriod(renderedEntry, nextPeriodKey) {
+    const baseExpId = cleanId(renderedEntry.sharedExpenseId || renderedEntry.id || '');
+    if (!baseExpId || !moveExpenseToPeriod) return;
+    moveExpenseToPeriod(community.id, baseExpId, nextPeriodKey);
+    const activeKey = getActivePeriodKey(community);
+    const nextLabel = formatAccountingPeriodLabel(nextPeriodKey);
+    // Actualizar vista inmediata de filas locales
+    setRows((prevRows) =>
+      prevRows.map((fr) => ({
+        ...fr,
+        expenses: (fr.expenses || []).map((fe) =>
+          cleanId(fe.sharedExpenseId || fe.id) === baseExpId
+            ? {
+                ...fe,
+                targetPeriod: nextPeriodKey,
+                targetPeriodLabel: nextLabel,
+                periodOrigin: nextPeriodKey === activeKey ? 'activo' : nextPeriodKey,
+              }
+            : fe
+        ),
+      }))
+    );
+    setNotice(
+      nextPeriodKey > activeKey
+        ? `📅 Ítem «${renderedEntry.description || renderedEntry.concept}» (${formatCLP(renderedEntry.fullReceiptAmount || renderedEntry.amount)}) precargado para «${nextLabel}». Ya se retiró de ${formatAccountingPeriodLabel(activeKey)} y aparecerá automático al abrir ${nextLabel}.`
+        : `📅 Ítem «${renderedEntry.description || renderedEntry.concept}» asignado al período «${nextLabel}».`
+    );
+    setTimeout(() => setNotice(''), 7000);
+  }
+
   function handleViewReceipt(entry) {
     const baseLookupId = cleanId(entry.sharedExpenseId || entry.id);
     const allPool = [
@@ -3150,6 +3209,7 @@ export default function FundRequestsPanel({
                 }, {})}
                 onSave={save}
                 onChangeTargetPeriod={handleChangeRequestTargetPeriod}
+                onMoveItemToPeriod={handleMoveSingleItemToPeriod}
                 onNewExpense={onNewExpense}
                 onRenderItemWithReceipt={handleRenderItemWithReceipt}
                 onUnlinkRenderedItem={handleUnlinkRenderedItem}
