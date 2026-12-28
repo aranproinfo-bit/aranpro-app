@@ -1241,6 +1241,38 @@ function ProcessRequest({
   const [selectedItemIdx, setSelectedItemIdx] = useState('0');
   const [partialLinkAmount, setPartialLinkAmount] = useState('');
 
+  // Estados para traspasar o solicitar un excedente de gasto (ej. +$25.000 sobre el cheque ya emitido) a otro fondo / Caja Chica
+  const otherFundsForExcess = useMemo(
+    () => (allRequests || []).filter((x) => x.id !== r.id && x.stage !== 'rechazada'),
+    [allRequests, r.id]
+  );
+  const [excessTargetChoice, setExcessTargetChoice] = useState(
+    () =>
+      otherFundsForExcess.find((x) => x.stage === 'por rendir')?.id ||
+      otherFundsForExcess[0]?.id ||
+      '__NEW_PETTY_CASH__'
+  );
+  const [excessReason, setExcessReason] = useState(() => {
+    const overItems = (r.expenses || []).filter(
+      (e) => !e.isExcessTransferOut && Number(e.requestedAmount || 0) > 0 && Number(e.amount) > Number(e.requestedAmount)
+    );
+    if (overItems.length > 0) {
+      return `Mayor valor en ${overItems.map((e) => e.description || e.concept).join(', ')}`;
+    }
+    return `Diferencia de boletas rendidas sobre ${r.delivery?.method || 'cheque'} N.º ${r.delivery?.reference || r.folio}`;
+  });
+  const [excessFundSource, setExcessFundSource] = useState(() => {
+    const overItem = (r.expenses || []).find(
+      (e) => !e.isExcessTransferOut && Number(e.requestedAmount || 0) > 0 && Number(e.amount) > Number(e.requestedAmount)
+    );
+    return normalizeFundSource(overItem?.fundSource || r.expenses?.[r.expenses.length - 1]?.fundSource || 'fondo_operaciones');
+  });
+  const [closeAfterExcessTransfer, setCloseAfterExcessTransfer] = useState(true);
+  const [newExcessCashPurpose, setNewExcessCashPurpose] = useState('Fondo de Caja Chica Operacional');
+  const [newExcessCashAmount, setNewExcessCashAmount] = useState('100000');
+  const [newExcessCashMethod, setNewExcessCashMethod] = useState('Transferencia');
+  const [newExcessCashRef, setNewExcessCashRef] = useState('');
+
   const remainingForPoolExp = (e) =>
     Math.max(0, Math.round(Number(e.amount || 0)) - Math.round(Number(allocatedByExpense[cleanId(e.id)] || 0)));
 
@@ -1630,6 +1662,33 @@ function ProcessRequest({
           </h4>
           <ul className="divide-y rounded-xl border border-slate-200 px-4 bg-white">
             {r.expenses.map((e) => {
+              if (e.isExcessTransferOut) {
+                return (
+                  <li key={e.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs bg-sky-50/60 -mx-4 px-4">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded bg-sky-200 text-sky-950 text-[10px] font-black">
+                          ⇄ EXCEDENTE TRASPASADO A {e.splitWithFolio}
+                        </span>
+                        <b className="text-sky-950">{e.description || e.concept}</b>
+                      </div>
+                      <div className="text-sky-900">
+                        {e.notes} · Descontado de este cheque:{' '}
+                        <b className="font-mono text-sm">−{formatCLP(Math.abs(Number(e.amount || 0)))}</b>
+                      </div>
+                    </div>
+                    {r.stage === 'por rendir' && (
+                      <button
+                        type="button"
+                        className="px-2.5 py-1 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 font-bold cursor-pointer"
+                        onClick={() => onUnlinkRenderedItem(r, e)}
+                      >
+                        Revertir traspaso
+                      </button>
+                    )}
+                  </li>
+                );
+              }
               const reqAmt = Number(e.requestedAmount || 0);
               const diff = reqAmt > 0 ? Number(e.amount || 0) - reqAmt : 0;
               return (
@@ -1807,85 +1866,283 @@ function ProcessRequest({
         </details>
       )}
 
-      {/* CIERRE DE LA RENDICIÓN Y CUADRATURA DE SALDOS (EXACTO, SOBRANTE O REEMBOLSO) */}
+      {/* CIERRE DE LA RENDICIÓN Y CUADRATURA DE SALDOS (EXACTO, SOBRANTE O EXCEDENTE CARGADO A OTRO FONDO) */}
       {r.stage === 'por rendir' && r.expenses.length > 0 && (
-        <div className="border-2 border-[#0f3d2e]/30 rounded-2xl bg-emerald-50/40 p-4 space-y-3">
+        <div className="border-2 border-[#0f3d2e]/30 rounded-2xl bg-emerald-50/40 p-4 space-y-3.5">
           <h3 className="font-black text-sm text-[#0f3d2e]">
             Cerrar y Cuadrar Rendición de {r.folio}
           </h3>
+
+          {/* BLOQUE ESPECIAL CUANDO HAY EXCEDENTE DE GASTO SOBRE EL CHEQUE YA EMITIDO (ej. +$25.000) */}
+          {netBalance < 0 && (() => {
+            const excessAmt = Math.abs(netBalance);
+            return (
+              <div className="rounded-xl border-2 border-sky-400 bg-sky-50/90 p-3.5 space-y-3 text-xs">
+                <div>
+                  <span className="inline-block px-2 py-0.5 rounded bg-sky-800 text-white text-[10px] font-black uppercase tracking-wider">
+                    ⇄ Excedente de gasto: +{formatCLP(excessAmt)} sobre {r.delivery?.method || 'cheque'} ya emitido
+                  </span>
+                  <p className="text-slate-700 mt-1">
+                    El {r.delivery?.method || 'cheque'} N.º <b>{r.delivery?.reference || r.folio}</b> fue emitido por{' '}
+                    <b>{formatCLP(delivered)}</b> y los comprobantes rendidos suman <b>{formatCLP(spent)}</b>. Como el
+                    monto del cheque no se puede variar, carga estos <b>{formatCLP(excessAmt)}</b> a tu <b>Caja Chica</b>{' '}
+                    u otro fondo (o genera una solicitud por el excedente) para dejar <b>{r.folio}</b> 100% cuadrado en{' '}
+                    <b>$0</b> sin duplicar gastos en Nómina:
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">
+                      1. ¿Dónde cargar los {formatCLP(excessAmt)} de excedente?
+                    </label>
+                    <select
+                      value={excessTargetChoice}
+                      onChange={(e) => setExcessTargetChoice(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg border border-sky-300 bg-white font-bold text-slate-800"
+                    >
+                      {otherFundsForExcess.map((of) => {
+                        const ofDeliv = Number(of.delivery?.amount || 0) || requestedTotal(of);
+                        const ofSpent = renderedTotal(of);
+                        const ofAvail = ofDeliv - ofSpent;
+                        return (
+                          <option key={of.id} value={of.id}>
+                            Cargar a {of.folio} · {of.detail?.purpose} (Disp: {formatCLP(ofAvail)})
+                          </option>
+                        );
+                      })}
+                      <option value="__REQUEST_NEW_AUTH__">
+                        📄 Solicitar nuevo Fondo al Comité por este excedente ({formatCLP(excessAmt)})
+                      </option>
+                      <option value="__NEW_PETTY_CASH__">
+                        + Crear aquí un Fondo de Caja Chica ya entregado y cargarle {formatCLP(excessAmt)}
+                      </option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">
+                      2. Concepto / motivo del excedente
+                    </label>
+                    <input
+                      type="text"
+                      value={excessReason}
+                      onChange={(e) => setExcessReason(e.target.value)}
+                      placeholder="Ej: Mayor valor en boleta rendida"
+                      className="w-full px-2.5 py-2 rounded-lg border border-sky-300 bg-white font-semibold text-slate-800"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">
+                      3. Clasificación contable del excedente
+                    </label>
+                    <select
+                      value={excessFundSource}
+                      onChange={(e) => setExcessFundSource(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg border border-sky-300 bg-white font-bold text-slate-800"
+                    >
+                      <option value="ordinario">Gasto Común Ordinario</option>
+                      <option value="fondo_operaciones">Fondo de Operaciones</option>
+                      <option value="fondo_reserva">Fondo de Reserva</option>
+                    </select>
+                  </div>
+                </div>
+
+                {excessTargetChoice === '__NEW_PETTY_CASH__' && (
+                  <div className="p-3 rounded-xl bg-white border border-sky-300 grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        Nombre del Fondo de Caja Chica
+                      </label>
+                      <input
+                        type="text"
+                        value={newExcessCashPurpose}
+                        onChange={(e) => setNewExcessCashPurpose(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        Monto total Caja Chica ($)
+                      </label>
+                      <input
+                        type="number"
+                        min={excessAmt}
+                        value={newExcessCashAmount}
+                        onChange={(e) => setNewExcessCashAmount(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-black"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                        Medio / N.º operación
+                      </label>
+                      <div className="flex gap-1">
+                        <select
+                          value={newExcessCashMethod}
+                          onChange={(e) => setNewExcessCashMethod(e.target.value)}
+                          className="px-1.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                        >
+                          <option value="Transferencia">TEF</option>
+                          <option value="Cheque">Cheque</option>
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Ref."
+                          value={newExcessCashRef}
+                          onChange={(e) => setNewExcessCashRef(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-bold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={closeAfterExcessTransfer}
+                      onChange={(e) => setCloseAfterExcessTransfer(e.target.checked)}
+                      className="w-4 h-4 rounded text-[#0f3d2e]"
+                    />
+                    <span>Cerrar inmediatamente la rendición de {r.folio} al quedar cuadrada en $0</span>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetMode =
+                        excessTargetChoice === '__REQUEST_NEW_AUTH__'
+                          ? 'request_new_authorization'
+                          : excessTargetChoice === '__NEW_PETTY_CASH__'
+                            ? 'new_petty_cash'
+                            : 'existing_fund';
+                      onSave('transfer_excess', {
+                        transferAmount: excessAmt,
+                        targetMode,
+                        targetRequestId: targetMode === 'existing_fund' ? excessTargetChoice : '',
+                        reasonNote: excessReason,
+                        fundSource: excessFundSource,
+                        date: today(),
+                        closeImmediately: closeAfterExcessTransfer,
+                        ...(targetMode === 'new_petty_cash'
+                          ? {
+                              newFund: {
+                                purpose: newExcessCashPurpose || 'Fondo de Caja Chica Operacional',
+                                amount: Math.max(excessAmt, Math.round(Number(newExcessCashAmount || excessAmt))),
+                                method: newExcessCashMethod,
+                                bank: community?.bankInfo?.bank || 'Banco Santander',
+                                reference: newExcessCashRef,
+                                date: today(),
+                              },
+                            }
+                          : {}),
+                      });
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#0f3d2e] hover:bg-[#16523e] text-white font-black text-xs shadow-xs cursor-pointer"
+                  >
+                    {excessTargetChoice === '__REQUEST_NEW_AUTH__'
+                      ? `📄 Generar Solicitud por ${formatCLP(excessAmt)} y Cuadrar ${r.folio}`
+                      : `⇄ Cargar Excedente (${formatCLP(excessAmt)}) al Fondo y ${closeAfterExcessTransfer ? `Cerrar ${r.folio}` : `Cuadrar ${r.folio}`}`}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           <form onSubmit={submit('close')} className="space-y-3">
-            <div className="grid sm:grid-cols-2 gap-3">
-              <Field
-                label="Fecha de cierre de rendición"
-                type="date"
-                name="date"
-                defaultValue={today()}
-              />
-              <Field
-                label="Constancia / Referencia en cartola o acta"
-                name="statement"
-                defaultValue={
-                  netBalance === 0
-                    ? `Rendición cuadrada al 100% con respaldos (${r.delivery?.method} ${r.delivery?.reference})`
-                    : netBalance > 0
-                      ? `Rendición con saldo a favor de la comunidad por ${formatCLP(netBalance)}`
-                      : `Rendición con mayor gasto respaldado por ${formatCLP(Math.abs(netBalance))}`
-                }
-              />
-            </div>
+            {netBalance < 0 ? (
+              <details className="rounded-xl bg-white/80 border border-slate-200 p-3 text-xs">
+                <summary className="font-bold text-slate-700 cursor-pointer">
+                  O bien: cerrar registrando reembolso bancario directo sin usar Caja Chica ni otra solicitud
+                </summary>
+                <div className="space-y-3 pt-3 mt-2 border-t border-slate-100">
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <Field label="Fecha de cierre de rendición" type="date" name="date" defaultValue={today()} />
+                    <Field
+                      label="Constancia / Referencia en cartola o acta"
+                      name="statement"
+                      defaultValue={`Rendición con mayor gasto respaldado por ${formatCLP(Math.abs(netBalance))}`}
+                    />
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-3 p-3 rounded-xl bg-sky-50 border border-sky-200">
+                    <Field
+                      label={`Monto reembolsado al responsable (Diferencia ${formatCLP(Math.abs(netBalance))})`}
+                      type="number"
+                      name="reimbursed"
+                      min="0"
+                      defaultValue={0}
+                    />
+                    <Field
+                      label="N.º operación de reembolso (opcional)"
+                      name="reimburseRef"
+                      required={false}
+                      placeholder="Si ya se reembolsó"
+                    />
+                    <Field
+                      label="Tratamiento de la diferencia"
+                      name="balanceDisposition"
+                      required={false}
+                      defaultValue="Pendiente de reembolso o compensación con próximo giro"
+                    />
+                  </div>
+                  <button className={secondary + ' !text-xs'}>
+                    Cerrar con reembolso directo
+                  </button>
+                </div>
+              </details>
+            ) : (
+              <>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <Field
+                    label="Fecha de cierre de rendición"
+                    type="date"
+                    name="date"
+                    defaultValue={today()}
+                  />
+                  <Field
+                    label="Constancia / Referencia en cartola o acta"
+                    name="statement"
+                    defaultValue={
+                      netBalance === 0
+                        ? `Rendición cuadrada al 100% con respaldos (${r.delivery?.method} ${r.delivery?.reference})`
+                        : `Rendición con saldo a favor de la comunidad por ${formatCLP(netBalance)}`
+                    }
+                  />
+                </div>
 
-            {netBalance > 0 && (
-              <div className="grid sm:grid-cols-3 gap-3 p-3 rounded-xl bg-amber-50 border border-amber-200">
-                <Field
-                  label={`Monto reintegrado al banco (Sobrante ${formatCLP(netBalance)})`}
-                  type="number"
-                  name="returned"
-                  min="0"
-                  max={netBalance}
-                  defaultValue={netBalance}
-                />
-                <Field
-                  label="N.º transferencia / depósito reintegro"
-                  name="returnRef"
-                  required={false}
-                  placeholder="Opcional si queda en caja chica"
-                />
-                <Field
-                  label="Destino si no se depositó aún"
-                  name="balanceDisposition"
-                  required={false}
-                  placeholder="Ej: Queda en caja chica a rendir"
-                />
-              </div>
+                {netBalance > 0 && (
+                  <div className="grid sm:grid-cols-3 gap-3 p-3 rounded-xl bg-amber-50 border border-amber-200">
+                    <Field
+                      label={`Monto reintegrado al banco (Sobrante ${formatCLP(netBalance)})`}
+                      type="number"
+                      name="returned"
+                      min="0"
+                      max={netBalance}
+                      defaultValue={netBalance}
+                    />
+                    <Field
+                      label="N.º transferencia / depósito reintegro"
+                      name="returnRef"
+                      required={false}
+                      placeholder="Opcional si queda en caja chica"
+                    />
+                    <Field
+                      label="Destino si no se depositó aún"
+                      name="balanceDisposition"
+                      required={false}
+                      placeholder="Ej: Queda en caja chica a rendir"
+                    />
+                  </div>
+                )}
+
+                <button className={primary}>
+                  ✓ Confirmar Cuadratura y Cerrar Rendición
+                </button>
+              </>
             )}
-
-            {netBalance < 0 && (
-              <div className="grid sm:grid-cols-3 gap-3 p-3 rounded-xl bg-sky-50 border border-sky-200">
-                <Field
-                  label={`Monto reembolsado al responsable (Diferencia ${formatCLP(Math.abs(netBalance))})`}
-                  type="number"
-                  name="reimbursed"
-                  min="0"
-                  defaultValue={0}
-                />
-                <Field
-                  label="N.º operación de reembolso (opcional)"
-                  name="reimburseRef"
-                  required={false}
-                  placeholder="Si ya se reembolsó"
-                />
-                <Field
-                  label="Tratamiento de la diferencia"
-                  name="balanceDisposition"
-                  required={false}
-                  defaultValue="Pendiente de reembolso o compensación con próximo giro"
-                />
-              </div>
-            )}
-
-            <button className={primary}>
-              ✓ Confirmar Cuadratura y Cerrar Rendición
-            </button>
           </form>
         </div>
       )}

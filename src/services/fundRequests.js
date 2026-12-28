@@ -631,17 +631,290 @@ function runWorkspaceFundAction(action, data = {}, context = {}) {
         if (i === idx) return updated;
         const hasTwin = (r.expenses || []).some((e) => e.splitGroupId === removedEntry.splitGroupId);
         if (!hasTwin) return r;
+        const filteredTwinExpenses = (r.expenses || []).filter((e) => e.splitGroupId !== removedEntry.splitGroupId);
         return {
           ...r,
-          stage: 'por rendir',
+          stage: r.stage === 'solicitada' ? 'solicitada' : 'por rendir',
           settlement: null,
-          expenses: (r.expenses || []).filter((e) => e.splitGroupId !== removedEntry.splitGroupId),
+          expenses: filteredTwinExpenses,
           revision: Number(r.revision || 1) + 1,
         };
       });
       if (typeof onSaveRequests === 'function') onSaveRequests(nextRows);
       return current.id;
     }
+  } else if (action === 'transfer_excess' && current.stage === 'por rendir') {
+    const delivered = Number(current.delivery?.amount || 0);
+    const spent = (current.expenses || []).reduce((s, e) => s + Number(e.amount || 0), 0);
+    const currentExcess = Math.round(spent - delivered);
+    if (currentExcess <= 0) {
+      throw new Error('Esta solicitud no presenta excedente de gasto por cubrir.');
+    }
+
+    const transferAmt = Math.round(Number(data.transferAmount || currentExcess));
+    if (!Number.isFinite(transferAmt) || transferAmt <= 0 || transferAmt > currentExcess) {
+      throw new Error(
+        `Ingresa un monto de excedente válido entre $1 y $${currentExcess.toLocaleString('es-CL')}.`
+      );
+    }
+
+    const transferDate = String(data.date || current.delivery?.date || current.detail.date).trim();
+    const reasonNote = String(
+      data.reasonNote || `Excedente de boletas rendidas sobre ${current.delivery?.method || 'cheque'} N.º ${current.delivery?.reference || current.folio}`
+    ).trim();
+    const chosenFundSource = normalizeFundSource(data.fundSource || 'fondo_operaciones');
+    const targetMode = data.targetMode || 'existing_fund'; // 'existing_fund' | 'new_petty_cash' | 'request_new_authorization'
+
+    let targetReq = null;
+    let isNewTarget = false;
+
+    if (targetMode === 'request_new_authorization') {
+      isNewTarget = true;
+      const autoFolio = nextCorrelativeFolio(rows, transferDate);
+      const customFolio = String(data.customFolio || '').trim();
+      const newFolio = customFolio || autoFolio.folio;
+      const seqMatch = customFolio.match(/(\d+)\s*$/);
+      const newSeq = seqMatch ? Math.max(autoFolio.folioSeq, Number(seqMatch[1])) : autoFolio.folioSeq;
+      const newId =
+        typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sf-exc-${Date.now()}`;
+      const newPurpose = String(
+        data.newPurpose || `Cobertura de excedente respaldado en rendición ${current.folio}`
+      ).trim();
+
+      targetReq = {
+        id: newId,
+        folio: newFolio,
+        folioSeq: newSeq,
+        stage: 'solicitada',
+        revision: 1,
+        detail: {
+          date: transferDate,
+          purpose: newPurpose,
+          responsible: current.detail.responsible || info.actor,
+          salutation: current.detail.salutation || '',
+          argument: `En la rendición documentada de ${current.folio} (${current.delivery?.method || 'Cheque'} N.º ${current.delivery?.reference || ''} por $${delivered.toLocaleString('es-CL')}), los comprobantes reales sumaron $${spent.toLocaleString('es-CL')}, originando una diferencia respaldada de $${transferAmt.toLocaleString('es-CL')} (${reasonNote}). Dado que el monto del documento de pago original ya emitido no puede variarse, se solicita autorizar la cobertura/reembolso de dicho excedente.`,
+          conditions: current.detail.conditions || '',
+          proposedAmount: transferAmt,
+          proposedCheque: '',
+          proposedDate: transferDate,
+          proposedNote: `Cubre excedente ya respaldado en expediente ${current.folio} (sin duplicar gasto en Nómina).`,
+          items: [
+            {
+              concept: `${newPurpose} (${reasonNote})`,
+              amount: transferAmt,
+              fundSource: chosenFundSource === 'historico_sin_duplicar' ? 'fondo_operaciones' : chosenFundSource,
+            },
+          ],
+          actor: info.actor,
+        },
+        decision: null,
+        delivery: null,
+        settlement: null,
+        signed: false,
+        signedPdf: '',
+        expenses: [],
+        createdAt: new Date().toISOString(),
+      };
+    } else if (targetMode === 'new_petty_cash') {
+      isNewTarget = true;
+      const nf = data.newFund || {};
+      const secTotalAmt = Math.round(Number(nf.amount || transferAmt));
+      if (!Number.isFinite(secTotalAmt) || secTotalAmt < transferAmt) {
+        throw new Error(
+          `El monto del nuevo fondo de Caja Chica debe ser al menos $${transferAmt.toLocaleString('es-CL')}.`
+        );
+      }
+      const secDate = String(nf.date || transferDate).trim();
+      const autoFolio = nextCorrelativeFolio(rows, secDate);
+      const customFolio = String(nf.customFolio || '').trim();
+      const secFolio = customFolio || autoFolio.folio;
+      const seqMatch = customFolio.match(/(\d+)\s*$/);
+      const secSeq = seqMatch ? Math.max(autoFolio.folioSeq, Number(seqMatch[1])) : autoFolio.folioSeq;
+      const secPurpose = String(nf.purpose || 'Fondo de Caja Chica Operacional').trim();
+      const secMethod = nf.method || 'Transferencia';
+      const secBank = String(nf.bank || community?.bankInfo?.bank || 'Banco Comunidad').trim();
+      const secRef = String(nf.reference || secFolio).trim();
+      const secId =
+        typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sf-${Date.now()}-cc`;
+
+      targetReq = {
+        id: secId,
+        folio: secFolio,
+        folioSeq: secSeq,
+        stage: 'por rendir',
+        revision: 1,
+        detail: {
+          date: secDate,
+          purpose: secPurpose,
+          responsible: current.detail.responsible || info.actor,
+          salutation: current.detail.salutation || '',
+          argument: `Fondo de Caja Chica habilitado para cubrir gastos operacionales y diferencias respaldadas de ${community.name || 'la comunidad'}.`,
+          conditions: current.detail.conditions || '',
+          proposedAmount: secTotalAmt,
+          proposedCheque: secRef,
+          proposedDate: secDate,
+          proposedNote: 'Fondo entregado para rendición documentada.',
+          items: [
+            {
+              concept: secPurpose,
+              amount: secTotalAmt,
+              fundSource: chosenFundSource === 'historico_sin_duplicar' ? 'fondo_operaciones' : chosenFundSource,
+            },
+          ],
+          actor: info.actor,
+        },
+        decision: {
+          ...info,
+          date: secDate,
+          outcome: 'aprobada',
+          amount: secTotalAmt,
+          members: 'Comité de Administración',
+          note: 'Fondo de Caja Chica autorizado y entregado.',
+        },
+        delivery: {
+          ...info,
+          date: secDate,
+          reference: secRef,
+          method: secMethod,
+          bank: secBank,
+          amount: secTotalAmt,
+        },
+        settlement: null,
+        signed: false,
+        signedPdf: '',
+        expenses: [],
+        createdAt: new Date().toISOString(),
+      };
+    } else {
+      targetReq = rows.find((x) => x.id === data.targetRequestId);
+      if (!targetReq || targetReq.id === current.id) {
+        throw new Error('Selecciona el fondo o Caja Chica donde se cargará el excedente.');
+      }
+    }
+
+    const transferGroupId = `exc-trf-${Date.now()}`;
+
+    const outEntry = {
+      ...info,
+      id: `exc-out-${Date.now()}`,
+      splitGroupId: transferGroupId,
+      isExcessTransferOut: true,
+      directOnly: true,
+      concept: `Excedente de gasto cargado a ${targetReq.folio} (${targetReq.detail?.purpose || 'Caja Chica'})`,
+      description: `Excedente de gasto cargado a ${targetReq.folio}${reasonNote ? ` · ${reasonNote}` : ''}`,
+      requestedAmount: 0,
+      amount: -transferAmt,
+      variance: -transferAmt,
+      requestedFundSource: chosenFundSource,
+      fundSource: chosenFundSource,
+      periodOrigin: 'traspaso_excedente',
+      documentType: targetMode === 'request_new_authorization' ? 'Solicitud de cobertura' : 'Traspaso a Fondo',
+      documentNumber: targetReq.folio,
+      date: transferDate,
+      provider: targetReq.detail?.purpose || targetReq.folio,
+      providerRut: '',
+      receipt: { url: '', name: '' },
+      splitWithFolio: targetReq.folio,
+      splitWithRequestId: targetReq.id,
+      notes: `Diferencia de $${transferAmt.toLocaleString('es-CL')} sobre ${current.delivery?.method || 'cheque'} N.º ${current.delivery?.reference || ''} traspasada a ${targetReq.folio}.`,
+      matches: true,
+    };
+
+    const inEntry = {
+      ...info,
+      id: `exc-in-${Date.now()}`,
+      splitGroupId: transferGroupId,
+      isExcessTransferIn: true,
+      directOnly: true,
+      itemIndex: isNewTarget ? 0 : undefined,
+      concept: `Cobertura de excedente respaldado en ${current.folio} (${reasonNote})`,
+      description: `Cobertura de excedente respaldado en ${current.folio} (${reasonNote})`,
+      requestedAmount: targetMode === 'request_new_authorization' ? transferAmt : 0,
+      amount: transferAmt,
+      variance: targetMode === 'request_new_authorization' ? 0 : transferAmt,
+      requestedFundSource: chosenFundSource,
+      fundSource: chosenFundSource,
+      periodOrigin: 'traspaso_excedente',
+      documentType: `Expediente ${current.folio}`,
+      documentNumber: current.delivery?.reference || current.folio,
+      date: transferDate,
+      provider: `Respaldos en ${current.folio}`,
+      providerRut: '',
+      receipt: { url: '', name: '' },
+      splitWithFolio: current.folio,
+      splitWithRequestId: current.id,
+      notes: `Cubre excedente de boletas ya registradas y respaldadas en ${current.folio} (sin duplicar gasto en Nómina).`,
+      matches: true,
+    };
+
+    const fallbackTargetAmt =
+      Number(targetReq.delivery?.amount || 0) ||
+      Number(targetReq.decision?.amount || 0) ||
+      (targetReq.detail?.items || []).reduce((s, i) => s + Number(i.amount || 0), 0);
+
+    const updatedTarget =
+      targetMode === 'request_new_authorization'
+        ? {
+            ...targetReq,
+            expenses: [inEntry],
+          }
+        : {
+            ...targetReq,
+            stage: 'por rendir',
+            settlement: null,
+            delivery: targetReq.delivery || {
+              ...info,
+              date: targetReq.detail?.proposedDate || targetReq.detail?.date || transferDate,
+              reference: targetReq.detail?.proposedCheque || targetReq.folio,
+              method: 'Transferencia',
+              bank: community?.bankInfo?.bank || 'Banco Comunidad',
+              amount: fallbackTargetAmt,
+            },
+            expenses: [...(targetReq.expenses || []), inEntry],
+            revision: Number(targetReq.revision || 1) + 1,
+          };
+
+    const nextCurrentExpenses = [...(current.expenses || []), outEntry];
+    const nextCurrentSpent = nextCurrentExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+    const nextNetDiff = delivered - nextCurrentSpent;
+    const shouldCloseNow = Boolean(data.closeImmediately) && nextNetDiff === 0;
+
+    updated = {
+      ...current,
+      expenses: nextCurrentExpenses,
+      ...(shouldCloseNow
+        ? {
+            stage: 'rendida',
+            settlement: {
+              ...info,
+              date: transferDate,
+              delivered,
+              spent: nextCurrentSpent,
+              netDiff: 0,
+              returned: 0,
+              returnRef: '',
+              reimbursed: 0,
+              reimburseRef: targetReq.folio,
+              balanceDisposition: `Excedente de $${transferAmt.toLocaleString('es-CL')} cargado a ${targetReq.folio}`,
+              statement:
+                String(data.statement || '').trim() ||
+                `Rendición cuadrada al 100%: ${current.delivery?.method || 'Cheque'} ${current.delivery?.reference || ''} ($${delivered.toLocaleString('es-CL')}) + excedente de $${transferAmt.toLocaleString('es-CL')} cargado a ${targetReq.folio}.`,
+            },
+          }
+        : {}),
+      revision: Number(current.revision || 1) + 1,
+    };
+
+    let nextRows = rows.map((r, i) => {
+      if (i === idx) return updated;
+      if (!isNewTarget && r.id === updatedTarget.id) return updatedTarget;
+      return r;
+    });
+    if (isNewTarget) {
+      nextRows = [updatedTarget, ...nextRows];
+    }
+    if (typeof onSaveRequests === 'function') onSaveRequests(nextRows);
+    return current.id;
   } else if (action === 'reopen' && current.stage === 'rendida') {
     updated = {
       ...current,

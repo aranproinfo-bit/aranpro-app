@@ -31,24 +31,81 @@ export const renderedTotal = (r) =>
 
 export const renderedByFund = (r) => {
   const items = r?.expenses || [];
-  const reserve = items
-    .filter((i) => i.fundSource === 'fondo_reserva')
+  let reserve = items
+    .filter((i) => !i.isExcessTransferOut && i.fundSource === 'fondo_reserva')
     .reduce((sum, i) => sum + Number(i.amount || 0), 0);
-  const operational = items
-    .filter((i) => i.fundSource === 'fondo_operaciones')
+  let operational = items
+    .filter((i) => !i.isExcessTransferOut && i.fundSource === 'fondo_operaciones')
     .reduce((sum, i) => sum + Number(i.amount || 0), 0);
-  const historical = items
-    .filter((i) => i.fundSource === 'historico_sin_duplicar')
+  let historical = items
+    .filter((i) => !i.isExcessTransferOut && i.fundSource === 'historico_sin_duplicar')
     .reduce((sum, i) => sum + Number(i.amount || 0), 0);
-  const ordinary = items
+  let ordinary = items
     .filter(
       (i) =>
+        !i.isExcessTransferOut &&
         i.fundSource !== 'fondo_reserva' &&
         i.fundSource !== 'fondo_operaciones' &&
         i.fundSource !== 'historico_sin_duplicar'
     )
     .reduce((sum, i) => sum + Number(i.amount || 0), 0);
-  return { ordinary, operational, reserve, historical, total: ordinary + operational + reserve + historical };
+
+  const transferredOut = items
+    .filter((i) => i.isExcessTransferOut)
+    .reduce((sum, i) => sum + Math.abs(Number(i.amount || 0)), 0);
+
+  // Descontar el excedente traspasado a otro fondo sin dejar ninguna categoría en negativo
+  let rem = transferredOut;
+  for (const outItem of items.filter((i) => i.isExcessTransferOut)) {
+    const amt = Math.abs(Number(outItem.amount || 0));
+    if (outItem.fundSource === 'fondo_operaciones' && operational > 0) {
+      const d = Math.min(operational, amt, rem);
+      operational -= d;
+      rem -= d;
+    } else if (outItem.fundSource === 'fondo_reserva' && reserve > 0) {
+      const d = Math.min(reserve, amt, rem);
+      reserve -= d;
+      rem -= d;
+    } else if (outItem.fundSource === 'historico_sin_duplicar' && historical > 0) {
+      const d = Math.min(historical, amt, rem);
+      historical -= d;
+      rem -= d;
+    } else if (ordinary > 0) {
+      const d = Math.min(ordinary, amt, rem);
+      ordinary -= d;
+      rem -= d;
+    }
+  }
+  if (rem > 0 && operational > 0) {
+    const d = Math.min(operational, rem);
+    operational -= d;
+    rem -= d;
+  }
+  if (rem > 0 && ordinary > 0) {
+    const d = Math.min(ordinary, rem);
+    ordinary -= d;
+    rem -= d;
+  }
+  if (rem > 0 && reserve > 0) {
+    const d = Math.min(reserve, rem);
+    reserve -= d;
+    rem -= d;
+  }
+  if (rem > 0 && historical > 0) {
+    const d = Math.min(historical, rem);
+    historical -= d;
+    rem -= d;
+  }
+
+  return {
+    ordinary,
+    operational,
+    reserve,
+    historical,
+    transferredOut,
+    grossTotal: ordinary + operational + reserve + historical + transferredOut,
+    total: ordinary + operational + reserve + historical,
+  };
 };
 
 function underThousandToWords(n) {
@@ -340,6 +397,26 @@ export function FundRequestSheet({ community, company, request: r, report = fals
             </thead>
             <tbody>
               {(r.expenses || []).map((row, i) => {
+                if (row.isExcessTransferOut) {
+                  return (
+                    <tr key={row.id || i} className="bg-sky-50/90 border-b border-sky-200 text-sky-950">
+                      <td className="py-1.5 px-2 font-bold text-sky-800">⇄</td>
+                      <td className="py-1.5 px-2" colSpan={2}>
+                        <div className="font-bold">{row.description || row.concept}</div>
+                        <div className="text-[10px] text-sky-800">
+                          {row.notes || `Ajuste de cuadratura traspasado a ${row.splitWithFolio}`}
+                        </div>
+                      </td>
+                      <td className="py-1.5 px-2 text-right font-mono text-sky-700 whitespace-nowrap">Traspaso</td>
+                      <td className="py-1.5 px-2 text-right font-mono font-bold text-sky-900 whitespace-nowrap">
+                        −{formatCLP(Math.abs(Number(row.amount || 0)))}
+                      </td>
+                      <td className="py-1.5 px-2 text-right font-mono font-semibold text-sky-800 whitespace-nowrap">
+                        En {row.splitWithFolio}
+                      </td>
+                    </tr>
+                  );
+                }
                 const reqAmt = Number(row.requestedAmount || 0);
                 const realAmt = Number(row.amount || 0);
                 const fullBoleta = Number(row.fullReceiptAmount || 0);
