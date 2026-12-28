@@ -5761,247 +5761,668 @@ _Administración ARANPRO_`;
             </div>
 
             {unitsSubTab === 'nomina' ? (
-              <>
+              (() => {
+                const allUnitsList = currentCommunity.units || [];
+                const unitLabelSingular = getUnitLabel(currentCommunity.type, false);
+                const unitLabelPlural = getUnitLabel(currentCommunity.type, true);
 
-            {/* BARRA DE FILTROS: TORRES, ESTADO FINANCIERO Y BUSCADOR INTELIGENTE */}
-            {(() => {
-              const allTowers = Array.from(
-                new Set((currentCommunity.units || []).map(u => u.tower?.trim()).filter(Boolean))
-              ).sort();
+                const summarizeUnitsPortfolio = (list) =>
+                  list.reduce(
+                    (acc, u) => {
+                      const f = getUnitFinancials(u);
+                      const monthCharge = (f.currentCharge || 0) + (f.extraCharge || 0);
+                      acc.count += 1;
+                      acc.monthChargeTotal += monthCharge;
+                      acc.previousDebtTotal += f.previousDebt || 0;
+                      acc.creditBeforeTotal += f.creditBalance || 0;
+                      acc.repactedInstallmentTotal += f.repactedInstallment || 0;
+                      acc.repactedFutureTotal += f.repactacionRemainingAfterThisMonth || 0;
+                      acc.totalExigibleMonth += f.totalBilledThisPeriod || 0;
+                      acc.totalPaidMonth += f.paidAmount || 0;
+                      acc.totalPendingDebt += f.pendingDebt || 0;
+                      acc.totalFavorBalance += f.favorBalance || 0;
 
-              const financialCounts = (currentCommunity.units || []).reduce((acc, unit) => {
-                const fin = getUnitFinancials(unit);
-                if (fin.favorBalance > 0) {
-                  acc.aFavor++;
-                } else if (fin.pendingDebt > 0) {
-                  acc.conDeuda++;
-                  if (fin.monthsInDebt === 1) acc.deuda1Mes++;
-                  else if (fin.monthsInDebt === 2) acc.deuda2Meses++;
-                  else if (fin.monthsInDebt >= 3) acc.deuda3Mas++;
-                } else {
-                  acc.alDia++;
-                }
-                if (fin.repactacionActive) acc.repactado++;
-                return acc;
-              }, { alDia: 0, conDeuda: 0, deuda1Mes: 0, deuda2Meses: 0, deuda3Mas: 0, aFavor: 0, repactado: 0 });
+                      if (f.favorBalance > 0) {
+                        acc.aFavorCount += 1;
+                        acc.alDiaOrFavorCount += 1;
+                        acc.alDiaPaidAmount += f.paidAmount || 0;
+                      } else if (f.pendingDebt > 0) {
+                        acc.conDeudaCount += 1;
+                        if (f.paidAmount > 0) {
+                          acc.partialPayersCount += 1;
+                          acc.partialPaidAmount += f.paidAmount || 0;
+                        }
+                        // Separar quienes deben SOLO este mes vs quienes traen montos atrasados de meses anteriores
+                        if ((f.previousDebt || 0) > 0 || f.monthsInDebt >= 2) {
+                          acc.conAtrasoCount += 1;
+                          acc.conAtrasoTotalDebt += f.pendingDebt || 0;
+                          acc.conAtrasoCarryover += f.previousDebt || 0;
+                        } else {
+                          acc.soloMesCount += 1;
+                          acc.soloMesDebt += f.pendingDebt || 0;
+                        }
 
-              return (
-                <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-2.5">
-                  {/* Fila 1: Filtro de Torres + Buscador */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0">
-                        Torres / Bloques:
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTowerFilter('ALL')}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                          selectedTowerFilter === 'ALL'
-                            ? 'bg-[#0F3D2E] text-[#D4B895] shadow-xs'
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        Todas ({currentCommunity.units.length})
-                      </button>
-                      {allTowers.map(tower => {
-                        const count = currentCommunity.units.filter(u => u.tower?.trim() === tower).length;
-                        return (
+                        if (f.monthsInDebt === 1) {
+                          acc.deuda1MesCount += 1;
+                          acc.deuda1MesAmount += f.pendingDebt || 0;
+                        } else if (f.monthsInDebt === 2) {
+                          acc.deuda2MesesCount += 1;
+                          acc.deuda2MesesAmount += f.pendingDebt || 0;
+                        } else if (f.monthsInDebt >= 3) {
+                          acc.deuda3MasCount += 1;
+                          acc.deuda3MasAmount += f.pendingDebt || 0;
+                        }
+                      } else {
+                        acc.alDiaExactoCount += 1;
+                        acc.alDiaOrFavorCount += 1;
+                        acc.alDiaPaidAmount += f.paidAmount || 0;
+                      }
+
+                      if (f.repactacionActive) {
+                        acc.repactadoCount += 1;
+                      }
+                      return acc;
+                    },
+                    {
+                      count: 0,
+                      monthChargeTotal: 0,
+                      previousDebtTotal: 0,
+                      creditBeforeTotal: 0,
+                      repactedInstallmentTotal: 0,
+                      repactedFutureTotal: 0,
+                      totalExigibleMonth: 0,
+                      totalPaidMonth: 0,
+                      totalPendingDebt: 0,
+                      totalFavorBalance: 0,
+                      alDiaExactoCount: 0,
+                      aFavorCount: 0,
+                      alDiaOrFavorCount: 0,
+                      alDiaPaidAmount: 0,
+                      conDeudaCount: 0,
+                      partialPayersCount: 0,
+                      partialPaidAmount: 0,
+                      soloMesCount: 0,
+                      soloMesDebt: 0,
+                      conAtrasoCount: 0,
+                      conAtrasoTotalDebt: 0,
+                      conAtrasoCarryover: 0,
+                      deuda1MesCount: 0,
+                      deuda1MesAmount: 0,
+                      deuda2MesesCount: 0,
+                      deuda2MesesAmount: 0,
+                      deuda3MasCount: 0,
+                      deuda3MasAmount: 0,
+                      repactadoCount: 0,
+                    }
+                  );
+
+                const matchesUnitFilters = (unit) => {
+                  const fin = getUnitFinancials(unit);
+                  if (selectedTowerFilter !== 'ALL' && (unit.tower || '').trim() !== selectedTowerFilter) {
+                    return false;
+                  }
+                  if (selectedFinancialFilter === 'AL_DIA' && fin.pendingDebt > 0) {
+                    return false;
+                  }
+                  if (selectedFinancialFilter === 'CON_DEUDA' && fin.pendingDebt <= 0) {
+                    return false;
+                  }
+                  if (
+                    selectedFinancialFilter === 'CON_ATRASO' &&
+                    (fin.pendingDebt <= 0 || ((fin.previousDebt || 0) <= 0 && fin.monthsInDebt < 2))
+                  ) {
+                    return false;
+                  }
+                  if (selectedFinancialFilter === 'DEUDA_1_MES' && (fin.pendingDebt <= 0 || fin.monthsInDebt !== 1)) {
+                    return false;
+                  }
+                  if (selectedFinancialFilter === 'DEUDA_2_MESES' && (fin.pendingDebt <= 0 || fin.monthsInDebt !== 2)) {
+                    return false;
+                  }
+                  if (selectedFinancialFilter === 'DEUDA_3_MAS' && (fin.pendingDebt <= 0 || fin.monthsInDebt < 3)) {
+                    return false;
+                  }
+                  if (selectedFinancialFilter === 'A_FAVOR' && fin.favorBalance <= 0) {
+                    return false;
+                  }
+                  if (selectedFinancialFilter === 'REPACTADO' && !fin.repactacionActive) {
+                    return false;
+                  }
+                  if (unitSearchQuery.trim()) {
+                    const q = unitSearchQuery.toLowerCase().trim();
+                    const matchesNum = String(unit.number).toLowerCase().includes(q);
+                    const matchesTower = (unit.tower || '').toLowerCase().includes(q);
+                    const matchesOwner = (unit.owner || '').toLowerCase().includes(q);
+                    const matchesRut = (unit.rut || '').toLowerCase().includes(q);
+                    const matchesParking = (unit.parkingNumber || '').toLowerCase().includes(q);
+                    const matchesStorage = (unit.storageNumber || '').toLowerCase().includes(q);
+                    const matchesVehicles = (unit.vehicles || '').toLowerCase().includes(q);
+                    const matchesPets = (unit.pets || '').toLowerCase().includes(q);
+                    const matchesSubUser = (unit.additionalUsers || []).some(
+                      (su) => su.name.toLowerCase().includes(q) || (su.rut || '').toLowerCase().includes(q)
+                    );
+                    return (
+                      matchesNum ||
+                      matchesTower ||
+                      matchesOwner ||
+                      matchesRut ||
+                      matchesParking ||
+                      matchesStorage ||
+                      matchesVehicles ||
+                      matchesPets ||
+                      matchesSubUser
+                    );
+                  }
+                  return true;
+                };
+
+                const visibleUnitsList = allUnitsList.filter(matchesUnitFilters);
+                const globalPortfolio = summarizeUnitsPortfolio(allUnitsList);
+                const viewPortfolio = summarizeUnitsPortfolio(visibleUnitsList);
+                const isFilteredView =
+                  selectedTowerFilter !== 'ALL' ||
+                  selectedFinancialFilter !== 'ALL' ||
+                  Boolean(unitSearchQuery.trim());
+
+                const allTowers = Array.from(
+                  new Set(allUnitsList.map((u) => u.tower?.trim()).filter(Boolean))
+                ).sort();
+
+                const collectionPctOfMonth =
+                  globalPortfolio.monthChargeTotal > 0
+                    ? Math.round((globalPortfolio.totalPaidMonth / globalPortfolio.monthChargeTotal) * 100)
+                    : 0;
+                const collectionPctOfExigible =
+                  globalPortfolio.totalExigibleMonth > 0
+                    ? Math.round((globalPortfolio.totalPaidMonth / globalPortfolio.totalExigibleMonth) * 100)
+                    : 0;
+
+                return (
+                  <>
+                    {/* CALCULADORA AUTOMÁTICA SUPERIOR DE CARTERA, RECAUDACIÓN Y MOROSIDAD (CLICABLE PARA FILTRAR) */}
+                    <div className="bg-gradient-to-br from-[#FDFBF7] via-white to-[#F5F4EF] p-3.5 rounded-2xl border border-[#D4B895]/80 shadow-xs space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="p-1.5 rounded-lg bg-[#0F3D2E] text-[#D4B895]">
+                            <Calculator className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-xs sm:text-sm font-black text-[#0F3D2E] tracking-tight">
+                              Calculadora Automática de Saldos, Ingresos del Mes y Deuda Acumulada ({allUnitsList.length}{' '}
+                              {unitLabelPlural})
+                            </h4>
+                            <p className="text-[10.5px] text-slate-500">
+                              Haz clic en cualquier tarjeta para filtrar esas viviendas y recalcular los totales al instante.
+                            </p>
+                          </div>
+                        </div>
+                        {isFilteredView && (
                           <button
-                            key={tower}
                             type="button"
-                            onClick={() => setSelectedTowerFilter(tower)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center ${
-                              selectedTowerFilter === tower
-                                ? 'bg-[#0F3D2E] text-[#D4B895] shadow-xs'
-                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            onClick={() => {
+                              setSelectedTowerFilter('ALL');
+                              setSelectedFinancialFilter('ALL');
+                              setUnitSearchQuery('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-[#0F3D2E] border border-[#D4B895] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Ver todas ({allUnitsList.length})</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+                        {/* 1. INGRESADO / RECAUDADO EN EL MES */}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFinancialFilter('ALL')}
+                          className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                            selectedFinancialFilter === 'ALL'
+                              ? 'bg-[#0F3D2E] text-white border-[#0F3D2E] shadow-xs'
+                              : 'bg-white hover:bg-emerald-50/40 text-slate-900 border-slate-200'
+                          }`}
+                        >
+                          <span
+                            className={`text-[10px] font-black uppercase tracking-wider block ${
+                              selectedFinancialFilter === 'ALL' ? 'text-[#D4B895]' : 'text-[#0F3D2E]'
                             }`}
                           >
-                            <Building2 className="w-3 h-3 mr-1 opacity-70" />
-                            {tower} ({count})
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="relative min-w-[200px] sm:w-72">
-                      <input
-                        type="text"
-                        placeholder="Buscar por N°, dueño, RUT, auto, mascota..."
-                        value={unitSearchQuery}
-                        onChange={(e) => setUnitSearchQuery(e.target.value)}
-                        className="w-full pl-3 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-[#0F3D2E]"
-                      />
-                      {unitSearchQuery && (
-                        <button
-                          onClick={() => setUnitSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
-                        >
-                          ✕
+                            1. Ingresado en el Mes
+                          </span>
+                          <strong className="text-lg font-black font-mono tabular-nums block mt-0.5">
+                            {formatCLP(globalPortfolio.totalPaidMonth)}
+                          </strong>
+                          <span
+                            className={`text-[10px] block mt-0.5 leading-snug ${
+                              selectedFinancialFilter === 'ALL' ? 'text-white/80' : 'text-slate-500'
+                            }`}
+                          >
+                            {collectionPctOfMonth}% del gasto mes ({formatCLP(globalPortfolio.monthChargeTotal)}) ·{' '}
+                            {collectionPctOfExigible}% del total exigible
+                          </span>
                         </button>
+
+                        {/* 2. CASAS AL DÍA Y SALDOS A FAVOR */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedFinancialFilter(selectedFinancialFilter === 'AL_DIA' ? 'ALL' : 'AL_DIA')
+                          }
+                          className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                            selectedFinancialFilter === 'AL_DIA'
+                              ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs ring-2 ring-emerald-300'
+                              : 'bg-emerald-50/80 hover:bg-emerald-100/70 text-emerald-950 border-emerald-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={`text-[10px] font-black uppercase tracking-wider ${
+                                selectedFinancialFilter === 'AL_DIA' ? 'text-emerald-100' : 'text-emerald-800'
+                              }`}
+                            >
+                              2. {unitLabelPlural} Al Día
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                                selectedFinancialFilter === 'AL_DIA'
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-emerald-200/80 text-emerald-900'
+                              }`}
+                            >
+                              {globalPortfolio.alDiaOrFavorCount} de {allUnitsList.length}
+                            </span>
+                          </div>
+                          <strong className="text-lg font-black font-mono tabular-nums block mt-0.5">
+                            {formatCLP(globalPortfolio.alDiaPaidAmount)}
+                          </strong>
+                          <span
+                            className={`text-[10px] block mt-0.5 leading-snug ${
+                              selectedFinancialFilter === 'AL_DIA' ? 'text-emerald-100' : 'text-emerald-800'
+                            }`}
+                          >
+                            Pagado por unidades al día
+                            {globalPortfolio.totalFavorBalance > 0
+                              ? ` · A favor: +${formatCLP(globalPortfolio.totalFavorBalance)} (${globalPortfolio.aFavorCount})`
+                              : ''}
+                          </span>
+                        </button>
+
+                        {/* 3. DEUDA SOLO DEL MES ACTUAL (SIN ATRASO ANTERIOR) */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedFinancialFilter(
+                              selectedFinancialFilter === 'DEUDA_1_MES' ? 'ALL' : 'DEUDA_1_MES'
+                            )
+                          }
+                          className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                            selectedFinancialFilter === 'DEUDA_1_MES'
+                              ? 'bg-amber-600 text-white border-amber-700 shadow-xs ring-2 ring-amber-300'
+                              : 'bg-amber-50/80 hover:bg-amber-100/70 text-amber-950 border-amber-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={`text-[10px] font-black uppercase tracking-wider ${
+                                selectedFinancialFilter === 'DEUDA_1_MES' ? 'text-amber-100' : 'text-amber-800'
+                              }`}
+                            >
+                              3. Deuda Solo del Mes
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                                selectedFinancialFilter === 'DEUDA_1_MES'
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-amber-200/80 text-amber-950'
+                              }`}
+                            >
+                              {globalPortfolio.deuda1MesCount} {unitLabelPlural.toLowerCase()}
+                            </span>
+                          </div>
+                          <strong className="text-lg font-black font-mono tabular-nums block mt-0.5">
+                            {formatCLP(globalPortfolio.deuda1MesAmount)}
+                          </strong>
+                          <span
+                            className={`text-[10px] block mt-0.5 leading-snug ${
+                              selectedFinancialFilter === 'DEUDA_1_MES' ? 'text-amber-100' : 'text-amber-900/85'
+                            }`}
+                          >
+                            Sin deuda anterior · Pendientes de pagar cuota actual
+                          </span>
+                        </button>
+
+                        {/* 4. UNIDADES CON MONTOS ATRASADOS (ARRASTRE MESES ANTERIORES) */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedFinancialFilter(selectedFinancialFilter === 'CON_ATRASO' ? 'ALL' : 'CON_ATRASO')
+                          }
+                          className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                            selectedFinancialFilter === 'CON_ATRASO'
+                              ? 'bg-orange-700 text-white border-orange-800 shadow-xs ring-2 ring-orange-300'
+                              : 'bg-orange-50/90 hover:bg-orange-100/80 text-orange-950 border-orange-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={`text-[10px] font-black uppercase tracking-wider ${
+                                selectedFinancialFilter === 'CON_ATRASO' ? 'text-orange-100' : 'text-orange-800'
+                              }`}
+                            >
+                              4. Con Montos Atrasados
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                                selectedFinancialFilter === 'CON_ATRASO'
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-orange-200/80 text-orange-950'
+                              }`}
+                            >
+                              {globalPortfolio.conAtrasoCount} {unitLabelPlural.toLowerCase()}
+                            </span>
+                          </div>
+                          <strong className="text-lg font-black font-mono tabular-nums block mt-0.5">
+                            {formatCLP(globalPortfolio.conAtrasoTotalDebt)}
+                          </strong>
+                          <span
+                            className={`text-[10px] block mt-0.5 leading-snug ${
+                              selectedFinancialFilter === 'CON_ATRASO' ? 'text-orange-100' : 'text-orange-900/90'
+                            }`}
+                          >
+                            Arrastre ant.: {formatCLP(globalPortfolio.previousDebtTotal)} · 3+ meses:{' '}
+                            {formatCLP(globalPortfolio.deuda3MasAmount)} ({globalPortfolio.deuda3MasCount})
+                          </span>
+                        </button>
+
+                        {/* 5. DEUDA TOTAL ACUMULADA DEL CONDOMINIO */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedFinancialFilter(selectedFinancialFilter === 'CON_DEUDA' ? 'ALL' : 'CON_DEUDA')
+                          }
+                          className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                            selectedFinancialFilter === 'CON_DEUDA'
+                              ? 'bg-rose-700 text-white border-rose-800 shadow-xs ring-2 ring-rose-300'
+                              : 'bg-rose-50/90 hover:bg-rose-100/80 text-rose-950 border-rose-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={`text-[10px] font-black uppercase tracking-wider ${
+                                selectedFinancialFilter === 'CON_DEUDA' ? 'text-rose-100' : 'text-rose-800'
+                              }`}
+                            >
+                              5. Deuda Acumulada Hoy
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                                selectedFinancialFilter === 'CON_DEUDA'
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-rose-200/80 text-rose-950'
+                              }`}
+                            >
+                              {globalPortfolio.conDeudaCount} con saldo
+                            </span>
+                          </div>
+                          <strong className="text-lg font-black font-mono tabular-nums block mt-0.5">
+                            - {formatCLP(globalPortfolio.totalPendingDebt)}
+                          </strong>
+                          <span
+                            className={`text-[10px] block mt-0.5 leading-snug ${
+                              selectedFinancialFilter === 'CON_DEUDA' ? 'text-rose-100' : 'text-rose-900/90'
+                            }`}
+                          >
+                            {globalPortfolio.repactedFutureTotal > 0
+                              ? `+ ${formatCLP(globalPortfolio.repactedFutureTotal)} en convenios = ${formatCLP(globalPortfolio.totalPendingDebt + globalPortfolio.repactedFutureTotal)}`
+                              : globalPortfolio.partialPayersCount > 0
+                                ? `Incluye descuento de ${formatCLP(globalPortfolio.partialPaidAmount)} en abonos`
+                                : 'Suma total exigible en contra (mes + atrasos)'}
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Si hay un filtro o búsqueda activa, mostrar el cálculo instantáneo de esa selección */}
+                      {isFilteredView && (
+                        <div className="px-3 py-2 rounded-xl bg-[#0F3D2E]/[0.06] border border-[#0F3D2E]/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-black text-[#0F3D2E]">
+                            🧮 Resultado selección filtrada ({viewPortfolio.count} de {allUnitsList.length}{' '}
+                            {unitLabelPlural.toLowerCase()}):
+                          </span>
+                          <div className="flex flex-wrap items-center gap-3 font-semibold text-slate-700">
+                            <span>
+                              Gasto mes: <b className="font-mono text-slate-900">{formatCLP(viewPortfolio.monthChargeTotal)}</b>
+                            </span>
+                            <span className="text-slate-300">|</span>
+                            <span>
+                              Saldo ant. atrasado:{' '}
+                              <b className="font-mono text-rose-700">{formatCLP(viewPortfolio.previousDebtTotal)}</b>
+                            </span>
+                            <span className="text-slate-300">|</span>
+                            <span>
+                              Total exigible:{' '}
+                              <b className="font-mono text-slate-900">{formatCLP(viewPortfolio.totalExigibleMonth)}</b>
+                            </span>
+                            <span className="text-slate-300">|</span>
+                            <span>
+                              Pagado este mes:{' '}
+                              <b className="font-mono text-emerald-700">{formatCLP(viewPortfolio.totalPaidMonth)}</b>
+                            </span>
+                            <span className="text-slate-300">|</span>
+                            <span>
+                              Deuda pendiente filtro:{' '}
+                              <b className="font-mono text-rose-700">-{formatCLP(viewPortfolio.totalPendingDebt)}</b>
+                            </span>
+                            {viewPortfolio.totalFavorBalance > 0 && (
+                              <>
+                                <span className="text-slate-300">|</span>
+                                <span>
+                                  Saldo a favor:{' '}
+                                  <b className="font-mono text-emerald-700">+{formatCLP(viewPortfolio.totalFavorBalance)}</b>
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
-                  </div>
 
-                  {/* Fila 2: Filtro por Antigüedad de Deuda y Estado Financiero (1 Clic) */}
-                  <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0 flex items-center">
-                      <Filter className="w-3 h-3 mr-1 text-[#0F3D2E]" />
-                      Filtro Deuda & Estado:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFinancialFilter('ALL')}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                        selectedFinancialFilter === 'ALL'
-                          ? 'bg-[#0F3D2E] text-[#D4B895] shadow-xs'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      Todos ({currentCommunity.units.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFinancialFilter('AL_DIA')}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center ${
-                        selectedFinancialFilter === 'AL_DIA'
-                          ? 'bg-emerald-700 text-white shadow-xs'
-                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 inline-block"></span>
-                      Al Día ({financialCounts.alDia})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFinancialFilter('DEUDA_1_MES')}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center ${
-                        selectedFinancialFilter === 'DEUDA_1_MES'
-                          ? 'bg-amber-600 text-white shadow-xs'
-                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200'
-                      }`}
-                      title="Vecinos que deben solo el mes actual en curso (1 mes)"
-                    >
-                      <span className="w-2 h-2 rounded-full bg-amber-400 mr-1.5 inline-block"></span>
-                      Deuda del Mes ({financialCounts.deuda1Mes})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFinancialFilter('DEUDA_2_MESES')}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center ${
-                        selectedFinancialFilter === 'DEUDA_2_MESES'
-                          ? 'bg-orange-600 text-white shadow-xs'
-                          : 'bg-orange-50 hover:bg-orange-100 text-orange-950 border border-orange-200'
-                      }`}
-                      title="Vecinos que adeudan 2 cuotas (mes anterior + mes actual)"
-                    >
-                      <span className="w-2 h-2 rounded-full bg-orange-500 mr-1.5 inline-block"></span>
-                      Deuda 2 Meses ({financialCounts.deuda2Meses})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFinancialFilter('DEUDA_3_MAS')}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center ${
-                        selectedFinancialFilter === 'DEUDA_3_MAS'
-                          ? 'bg-rose-700 text-white shadow-xs'
-                          : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 font-extrabold'
-                      }`}
-                      title="Revisar vencimientos y antecedentes de la cuenta antes de iniciar gestiones de cobro."
-                    >
-                      <span className="w-2 h-2 rounded-full bg-rose-600 mr-1.5 inline-block"></span>
-                      Deuda 3+ Meses [Corte Art. 20] ({financialCounts.deuda3Mas})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFinancialFilter('A_FAVOR')}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center ${
-                        selectedFinancialFilter === 'A_FAVOR'
-                          ? 'bg-blue-700 text-white shadow-xs'
-                          : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full bg-blue-500 mr-1.5 inline-block"></span>
-                      Saldo a Favor ({financialCounts.aFavor})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFinancialFilter('REPACTADO')}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center ${
-                        selectedFinancialFilter === 'REPACTADO'
-                          ? 'bg-amber-800 text-white shadow-xs'
-                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200'
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full bg-amber-600 mr-1.5 inline-block"></span>
-                      Convenios Repactados ({financialCounts.repactado})
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
+                    {/* BARRA DE FILTROS: TORRES, ESTADO FINANCIERO CON MONTOS Y BUSCADOR INTELIGENTE */}
+                    <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-2.5">
+                      {/* Fila 1: Filtro de Torres + Buscador */}
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0">
+                            Torres / Bloques:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTowerFilter('ALL')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                              selectedTowerFilter === 'ALL'
+                                ? 'bg-[#0F3D2E] text-[#D4B895] shadow-xs'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            Todas ({allUnitsList.length})
+                          </button>
+                          {allTowers.map((tower) => {
+                            const count = allUnitsList.filter((u) => u.tower?.trim() === tower).length;
+                            return (
+                              <button
+                                key={tower}
+                                type="button"
+                                onClick={() => setSelectedTowerFilter(tower)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                                  selectedTowerFilter === tower
+                                    ? 'bg-[#0F3D2E] text-[#D4B895] shadow-xs'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                }`}
+                              >
+                                <Building2 className="w-3 h-3 mr-1 opacity-70" />
+                                {tower} ({count})
+                              </button>
+                            );
+                          })}
+                        </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs">
-              <div className="w-full overflow-x-auto rounded-2xl">
-                <table className="w-full text-left text-[11px] leading-tight">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                    <tr>
-                      <th className="px-2.5 py-2.5 whitespace-nowrap">{getUnitLabel(currentCommunity.type, false)}</th>
-                      <th className="px-2.5 py-2.5">Dueño, Pagador & Asignaciones (Ley 21.442)</th>
-                      <th className="px-2 py-2.5 text-right whitespace-nowrap">Gasto Mes</th>
-                      <th className="px-2 py-2.5 text-right whitespace-nowrap">Saldo Ant.</th>
-                      <th className="px-2 py-2.5 text-right whitespace-nowrap">Repactado</th>
-                      <th className="px-2 py-2.5 text-right whitespace-nowrap">Total Mes</th>
-                      <th className="px-2 py-2.5 text-right whitespace-nowrap">Pagado</th>
-                      <th className="px-2 py-2.5 text-right whitespace-nowrap">Saldo Final</th>
-                      <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {currentCommunity.units
-                      .filter(unit => {
-                        const fin = getUnitFinancials(unit);
-                        // Filtro por Torre
-                        if (selectedTowerFilter !== 'ALL' && (unit.tower || '').trim() !== selectedTowerFilter) {
-                          return false;
-                        }
-                        // Filtro por Antigüedad de Deuda y Estado Financiero
-                        if (selectedFinancialFilter === 'AL_DIA' && (fin.pendingDebt > 0 || fin.favorBalance > 0)) {
-                          return false;
-                        }
-                        if (selectedFinancialFilter === 'DEUDA_1_MES' && (fin.pendingDebt <= 0 || fin.monthsInDebt !== 1)) {
-                          return false;
-                        }
-                        if (selectedFinancialFilter === 'DEUDA_2_MESES' && (fin.pendingDebt <= 0 || fin.monthsInDebt !== 2)) {
-                          return false;
-                        }
-                        if (selectedFinancialFilter === 'DEUDA_3_MAS' && (fin.pendingDebt <= 0 || fin.monthsInDebt < 3)) {
-                          return false;
-                        }
-                        if (selectedFinancialFilter === 'A_FAVOR' && fin.favorBalance <= 0) {
-                          return false;
-                        }
-                        if (selectedFinancialFilter === 'REPACTADO' && !fin.repactacionActive) {
-                          return false;
-                        }
-                        // Búsqueda inteligente
-                        if (unitSearchQuery.trim()) {
-                          const q = unitSearchQuery.toLowerCase().trim();
-                          const matchesNum = String(unit.number).toLowerCase().includes(q);
-                          const matchesTower = (unit.tower || '').toLowerCase().includes(q);
-                          const matchesOwner = (unit.owner || '').toLowerCase().includes(q);
-                          const matchesRut = (unit.rut || '').toLowerCase().includes(q);
-                          const matchesParking = (unit.parkingNumber || '').toLowerCase().includes(q);
-                          const matchesStorage = (unit.storageNumber || '').toLowerCase().includes(q);
-                          const matchesVehicles = (unit.vehicles || '').toLowerCase().includes(q);
-                          const matchesPets = (unit.pets || '').toLowerCase().includes(q);
-                          const matchesSubUser = (unit.additionalUsers || []).some(
-                            su => su.name.toLowerCase().includes(q) || (su.rut || '').toLowerCase().includes(q)
-                          );
-                          return matchesNum || matchesTower || matchesOwner || matchesRut || matchesParking || matchesStorage || matchesVehicles || matchesPets || matchesSubUser;
-                        }
-                        return true;
-                      })
-                      .map(unit => {
+                        <div className="relative min-w-[200px] sm:w-72">
+                          <input
+                            type="text"
+                            placeholder="Buscar por N°, dueño, RUT, auto, mascota..."
+                            value={unitSearchQuery}
+                            onChange={(e) => setUnitSearchQuery(e.target.value)}
+                            className="w-full pl-3 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-[#0F3D2E]"
+                          />
+                          {unitSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setUnitSearchQuery('')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Fila 2: Filtro por Antigüedad de Deuda y Estado Financiero con Montos en Vivo */}
+                      <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0 flex items-center">
+                          <Filter className="w-3 h-3 mr-1 text-[#0F3D2E]" />
+                          Variantes:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFinancialFilter('ALL')}
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                            selectedFinancialFilter === 'ALL'
+                              ? 'bg-[#0F3D2E] text-[#D4B895] shadow-xs'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          Todos ({allUnitsList.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFinancialFilter('AL_DIA')}
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                            selectedFinancialFilter === 'AL_DIA'
+                              ? 'bg-emerald-700 text-white shadow-xs'
+                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          }`}
+                        >
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 inline-block" />
+                          Al Día ({globalPortfolio.alDiaOrFavorCount} · {formatCLP(globalPortfolio.alDiaPaidAmount)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFinancialFilter('CON_DEUDA')}
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                            selectedFinancialFilter === 'CON_DEUDA'
+                              ? 'bg-rose-700 text-white shadow-xs'
+                              : 'bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200'
+                          }`}
+                        >
+                          <span className="w-2 h-2 rounded-full bg-rose-500 mr-1.5 inline-block" />
+                          Todas con Deuda ({globalPortfolio.conDeudaCount} · {formatCLP(globalPortfolio.totalPendingDebt)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFinancialFilter('DEUDA_1_MES')}
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                            selectedFinancialFilter === 'DEUDA_1_MES'
+                              ? 'bg-amber-600 text-white shadow-xs'
+                              : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200'
+                          }`}
+                          title="Vecinos que deben solo la cuota del mes actual (sin saldo atrasado previo)"
+                        >
+                          <span className="w-2 h-2 rounded-full bg-amber-400 mr-1.5 inline-block" />
+                          Solo Mes Actual ({globalPortfolio.deuda1MesCount} · {formatCLP(globalPortfolio.deuda1MesAmount)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFinancialFilter('CON_ATRASO')}
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                            selectedFinancialFilter === 'CON_ATRASO'
+                              ? 'bg-orange-700 text-white shadow-xs'
+                              : 'bg-orange-50 hover:bg-orange-100 text-orange-950 border border-orange-200'
+                          }`}
+                          title="Vecinos que arrastran deuda atrasada de meses anteriores"
+                        >
+                          <span className="w-2 h-2 rounded-full bg-orange-500 mr-1.5 inline-block" />
+                          Con Atraso Ant. ({globalPortfolio.conAtrasoCount} · {formatCLP(globalPortfolio.conAtrasoTotalDebt)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFinancialFilter('DEUDA_2_MESES')}
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                            selectedFinancialFilter === 'DEUDA_2_MESES'
+                              ? 'bg-orange-600 text-white shadow-xs'
+                              : 'bg-orange-50/70 hover:bg-orange-100 text-orange-900 border border-orange-200'
+                          }`}
+                        >
+                          2 Meses ({globalPortfolio.deuda2MesesCount} · {formatCLP(globalPortfolio.deuda2MesesAmount)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFinancialFilter('DEUDA_3_MAS')}
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                            selectedFinancialFilter === 'DEUDA_3_MAS'
+                              ? 'bg-rose-800 text-white shadow-xs'
+                              : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 font-extrabold'
+                          }`}
+                          title="3 o más meses de morosidad (Art. 20 Ley 21.442)"
+                        >
+                          3+ Meses [Art. 20] ({globalPortfolio.deuda3MasCount} · {formatCLP(globalPortfolio.deuda3MasAmount)})
+                        </button>
+                        {globalPortfolio.aFavorCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedFinancialFilter('A_FAVOR')}
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                              selectedFinancialFilter === 'A_FAVOR'
+                                ? 'bg-blue-700 text-white shadow-xs'
+                                : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
+                            }`}
+                          >
+                            Saldo a Favor ({globalPortfolio.aFavorCount} · +{formatCLP(globalPortfolio.totalFavorBalance)})
+                          </button>
+                        )}
+                        {globalPortfolio.repactadoCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedFinancialFilter('REPACTADO')}
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors flex items-center cursor-pointer ${
+                              selectedFinancialFilter === 'REPACTADO'
+                                ? 'bg-amber-800 text-white shadow-xs'
+                                : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200'
+                            }`}
+                          >
+                            Convenios ({globalPortfolio.repactadoCount})
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                      <div className="w-full overflow-x-auto">
+                        <table className="w-full text-left text-[11px] leading-tight border-collapse">
+                          <thead className="sticky top-0 z-10 bg-[#0F3D2E] text-white border-b-2 border-[#D4B895] font-bold uppercase tracking-wider text-[10px]">
+                            <tr>
+                              <th className="px-2.5 py-2.5 whitespace-nowrap text-[#D4B895]">{unitLabelSingular}</th>
+                              <th className="px-2.5 py-2.5">Dueño, Pagador &amp; Asignaciones (Ley 21.442)</th>
+                              <th className="px-2 py-2.5 text-right whitespace-nowrap">Gasto Mes</th>
+                              <th className="px-2 py-2.5 text-right whitespace-nowrap">Saldo Ant.</th>
+                              <th className="px-2 py-2.5 text-right whitespace-nowrap">Repactado</th>
+                              <th className="px-2 py-2.5 text-right whitespace-nowrap">Total Mes</th>
+                              <th className="px-2 py-2.5 text-right whitespace-nowrap text-emerald-200">Pagado</th>
+                              <th className="px-2 py-2.5 text-right whitespace-nowrap text-[#D4B895]">Saldo Final</th>
+                              <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Acciones</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {visibleUnitsList.map((unit) => {
                       const fin = getUnitFinancials(unit);
                       const hasAdditionalUsers = Array.isArray(unit.additionalUsers) && unit.additionalUsers.length > 0;
                       const activeEmail = (!unit.payerSameAsOwner && unit.additionalUsers?.[0]?.email) || unit.email || '';
@@ -6415,11 +6836,164 @@ _Administración ARANPRO_`;
                         </tr>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </>
+                          </tbody>
+
+                          {/* PIE CONTABLE ALINEADO POR COLUMNA (ESTILO CALCULADORA DE CARTERA) */}
+                          {visibleUnitsList.length > 0 && (
+                            <tfoot>
+                              {/* Fila 1: Desglose de Ingresos del Mes (Al Día vs Abonos parciales) */}
+                              <tr className="bg-emerald-50/80 text-emerald-950 text-[11px] font-bold border-t-2 border-[#D4B895]">
+                                <td colSpan={6} className="px-3 py-2 text-right">
+                                  <span>
+                                    1. Ingresado en el Mes ({viewPortfolio.alDiaOrFavorCount} {unitLabelPlural.toLowerCase()} al día:{' '}
+                                    <strong className="font-mono">{formatCLP(viewPortfolio.alDiaPaidAmount)}</strong>
+                                    {viewPortfolio.partialPayersCount > 0
+                                      ? ` + ${viewPortfolio.partialPayersCount} con abono parcial: ${formatCLP(viewPortfolio.partialPaidAmount)}`
+                                      : ''}
+                                    ):
+                                  </span>
+                                </td>
+                                <td className="px-2 py-2 text-right font-mono font-black text-emerald-800 whitespace-nowrap border-l border-emerald-200">
+                                  {formatCLP(viewPortfolio.totalPaidMonth)}
+                                </td>
+                                <td className="px-2 py-2 text-right font-mono text-[10px] font-bold text-emerald-800 whitespace-nowrap border-l border-emerald-200/70">
+                                  {viewPortfolio.totalFavorBalance > 0
+                                    ? `+${formatCLP(viewPortfolio.totalFavorBalance)} a favor`
+                                    : `${viewPortfolio.alDiaOrFavorCount} al día`}
+                                </td>
+                                <td className="px-2 py-2" />
+                              </tr>
+
+                              {/* Fila 2: Desglose de Deuda Pendiente (Solo del Mes vs Con Atraso Anterior) */}
+                              <tr className="bg-rose-50/80 text-rose-950 text-[11px] font-bold border-t border-rose-200">
+                                <td colSpan={6} className="px-3 py-2 text-right">
+                                  <span>
+                                    2. Deuda Pendiente Exigible (Solo mes actual [{viewPortfolio.soloMesCount}]:{' '}
+                                    <strong className="font-mono text-amber-900">{formatCLP(viewPortfolio.soloMesDebt)}</strong>
+                                    {' · '}Con montos atrasados [{viewPortfolio.conAtrasoCount}]:{' '}
+                                    <strong className="font-mono text-rose-800">{formatCLP(viewPortfolio.conAtrasoTotalDebt)}</strong>
+                                    ):
+                                  </span>
+                                </td>
+                                <td className="px-2 py-2 text-right text-[10px] font-semibold text-rose-700 whitespace-nowrap border-l border-rose-200">
+                                  {viewPortfolio.conDeudaCount} con deuda
+                                </td>
+                                <td className="px-2 py-2 text-right font-mono font-black text-rose-800 whitespace-nowrap border-l border-rose-200">
+                                  - {formatCLP(viewPortfolio.totalPendingDebt)}
+                                </td>
+                                <td className="px-2 py-2" />
+                              </tr>
+
+                              {/* Fila 3: SUMA TOTAL POR COLUMNA DE LA NÓMINA DE UNIDADES */}
+                              <tr className="bg-[#0F3D2E] text-white font-black text-[11px] border-t-2 border-[#D4B895]">
+                                <td colSpan={2} className="px-3 py-3 uppercase tracking-wider text-right text-[#D4B895]">
+                                  Totales por Columna ({viewPortfolio.count} de {allUnitsList.length}{' '}
+                                  {unitLabelPlural.toLowerCase()}):
+                                </td>
+                                <td className="px-2 py-3 text-right font-mono tabular-nums whitespace-nowrap border-l border-white/10">
+                                  {formatCLP(viewPortfolio.monthChargeTotal)}
+                                  <span className="block text-[8.5px] font-normal text-white/70 uppercase">Gasto Mes</span>
+                                </td>
+                                <td className="px-2 py-3 text-right font-mono tabular-nums whitespace-nowrap text-rose-200 border-l border-white/10">
+                                  {formatCLP(viewPortfolio.previousDebtTotal)}
+                                  <span className="block text-[8.5px] font-normal text-white/70 uppercase">Atraso Ant.</span>
+                                </td>
+                                <td className="px-2 py-3 text-right font-mono tabular-nums whitespace-nowrap text-amber-200 border-l border-white/10">
+                                  {formatCLP(viewPortfolio.repactedInstallmentTotal)}
+                                  <span className="block text-[8.5px] font-normal text-white/70 uppercase">
+                                    {viewPortfolio.repactedFutureTotal > 0
+                                      ? `Resta ${formatCLP(viewPortfolio.repactedFutureTotal)}`
+                                      : 'Cuota Conv.'}
+                                  </span>
+                                </td>
+                                <td className="px-2 py-3 text-right font-mono tabular-nums whitespace-nowrap text-white border-l border-white/10">
+                                  {formatCLP(viewPortfolio.totalExigibleMonth)}
+                                  <span className="block text-[8.5px] font-normal text-white/70 uppercase">Exigible</span>
+                                </td>
+                                <td className="px-2 py-3 text-right font-mono tabular-nums whitespace-nowrap text-emerald-300 border-l border-white/15">
+                                  {formatCLP(viewPortfolio.totalPaidMonth)}
+                                  <span className="block text-[8.5px] font-normal text-emerald-200/80 uppercase">Ingresado</span>
+                                </td>
+                                <td className="px-2 py-3 text-right font-mono tabular-nums whitespace-nowrap text-[#D4B895] border-l border-white/15">
+                                  - {formatCLP(viewPortfolio.totalPendingDebt)}
+                                  <span className="block text-[8.5px] font-normal text-white/80 uppercase">
+                                    {viewPortfolio.totalFavorBalance > 0
+                                      ? `A favor +${formatCLP(viewPortfolio.totalFavorBalance)}`
+                                      : 'Deuda Actual'}
+                                  </span>
+                                </td>
+                                <td className="px-2 py-3 text-center text-[9.5px] font-bold text-white/80 border-l border-white/10">
+                                  {viewPortfolio.alDiaOrFavorCount}/{viewPortfolio.count} al día
+                                </td>
+                              </tr>
+                            </tfoot>
+                          )}
+                        </table>
+                      </div>
+
+                      {/* RESUMEN INFERIOR EN 4 BLOQUES (ESTILO RESPALDOS) */}
+                      {visibleUnitsList.length > 0 && (
+                        <div className="p-3.5 bg-[#F8FAF8] border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                          <div className="p-3 rounded-xl bg-white border border-emerald-200 shadow-2xs">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 block">
+                              Lo Ingresado en el Mes &amp; Al Día
+                            </span>
+                            <strong className="text-base font-black text-emerald-800 font-mono block mt-0.5">
+                              {formatCLP(viewPortfolio.totalPaidMonth)}
+                            </strong>
+                            <span className="text-[10.5px] text-slate-600 block">
+                              {viewPortfolio.alDiaOrFavorCount} al día ({formatCLP(viewPortfolio.alDiaPaidAmount)})
+                              {viewPortfolio.partialPayersCount > 0
+                                ? ` + ${viewPortfolio.partialPayersCount} abonos (${formatCLP(viewPortfolio.partialPaidAmount)})`
+                                : ''}
+                            </span>
+                          </div>
+
+                          <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 shadow-2xs">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 block">
+                              Deuda Solo del Mes Actual
+                            </span>
+                            <strong className="text-base font-black text-amber-950 font-mono block mt-0.5">
+                              {formatCLP(viewPortfolio.soloMesDebt)}
+                            </strong>
+                            <span className="text-[10.5px] text-amber-900/85 block">
+                              {viewPortfolio.soloMesCount} {unitLabelPlural.toLowerCase()} sin deuda atrasada previa
+                            </span>
+                          </div>
+
+                          <div className="p-3 rounded-xl bg-orange-50/80 border border-orange-200 shadow-2xs">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-orange-900 block">
+                              {unitLabelPlural} con Montos Atrasados
+                            </span>
+                            <strong className="text-base font-black text-orange-950 font-mono block mt-0.5">
+                              {formatCLP(viewPortfolio.conAtrasoTotalDebt)}
+                            </strong>
+                            <span className="text-[10.5px] text-orange-900/85 block">
+                              {viewPortfolio.conAtrasoCount} morosas (Arrastre ant.: {formatCLP(viewPortfolio.previousDebtTotal)})
+                            </span>
+                          </div>
+
+                          <div className="p-3 rounded-xl bg-[#0F3D2E] text-white border border-[#0F3D2E] shadow-2xs">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-[#D4B895] block">
+                              Deuda Acumulada Actual
+                            </span>
+                            <strong className="text-base font-black text-white font-mono block mt-0.5">
+                              - {formatCLP(viewPortfolio.totalPendingDebt)}
+                            </strong>
+                            <span className="text-[10.5px] text-white/80 block">
+                              {viewPortfolio.repactedFutureTotal > 0
+                                ? `+ ${formatCLP(viewPortfolio.repactedFutureTotal)} en convenios = ${formatCLP(viewPortfolio.totalPendingDebt + viewPortfolio.repactedFutureTotal)}`
+                                : viewPortfolio.totalFavorBalance > 0
+                                  ? `${viewPortfolio.conDeudaCount} con deuda · Saldos a favor: +${formatCLP(viewPortfolio.totalFavorBalance)}`
+                                  : `${viewPortfolio.conDeudaCount} ${unitLabelPlural.toLowerCase()} con saldo pendiente`}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()
         ) : unitsSubTab === 'cuenta_corriente' ? (
           /* VISTA SUB-PESTAÑA: CARTOLA Y CUENTA CORRIENTE POR UNIDAD */
           <div className="space-y-4 animate-fade-in">
