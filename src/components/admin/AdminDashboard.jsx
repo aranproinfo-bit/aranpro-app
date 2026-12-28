@@ -5772,6 +5772,7 @@ _Administración ARANPRO_`;
                       const f = getUnitFinancials(u);
                       const monthCharge = (f.currentCharge || 0) + (f.extraCharge || 0);
                       acc.count += 1;
+                      acc.sharePercentageTotal += parseFloat(u.sharePercentage) || 0;
                       acc.monthChargeTotal += monthCharge;
                       acc.previousDebtTotal += f.previousDebt || 0;
                       acc.creditBeforeTotal += f.creditBalance || 0;
@@ -5825,6 +5826,7 @@ _Administración ARANPRO_`;
                     },
                     {
                       count: 0,
+                      sharePercentageTotal: 0,
                       monthChargeTotal: 0,
                       previousDebtTotal: 0,
                       creditBeforeTotal: 0,
@@ -6836,6 +6838,102 @@ _Administración ARANPRO_`;
                         </tr>
                       );
                     })}
+
+                            {/* FILA FINAL DIRECTA DE TOTALES POR CADA COLUMNA (AL FINAL DE LAS UNIDADES) */}
+                            {visibleUnitsList.length > 0 && (
+                              <tr className="bg-[#F5F4EF] border-t-2 border-[#0F3D2E] border-b border-[#D4B895]">
+                                <td className="px-2.5 py-3 font-black text-[#0F3D2E] text-xs whitespace-nowrap align-middle">
+                                  <span className="inline-block px-1.5 py-0.5 rounded bg-[#0F3D2E] text-[#D4B895] text-[9.5px] font-black uppercase tracking-wider">
+                                    Total ({viewPortfolio.count} {viewPortfolio.count === 1 ? unitLabelSingular : unitLabelPlural})
+                                  </span>
+                                  <div className="text-[10px] font-bold text-slate-600 mt-0.5">
+                                    {Number(viewPortfolio.sharePercentageTotal.toFixed(3))}% alícuota
+                                  </div>
+                                </td>
+
+                                <td className="px-2.5 py-3 align-middle">
+                                  <div className="font-black text-[#0F3D2E] text-xs uppercase tracking-wide">
+                                    Suma Total de Columnas ({viewPortfolio.count} de {allUnitsList.length} {unitLabelPlural.toLowerCase()})
+                                  </div>
+                                  <div className="text-[10px] font-semibold text-slate-600 mt-0.5 flex flex-wrap items-center gap-1.5">
+                                    <span className="text-emerald-800 font-bold">{viewPortfolio.alDiaOrFavorCount} al día</span>
+                                    <span>•</span>
+                                    <span className="text-rose-700 font-bold">{viewPortfolio.conDeudaCount} con deuda</span>
+                                    {viewPortfolio.aFavorCount > 0 && (
+                                      <>
+                                        <span>•</span>
+                                        <span className="text-blue-700 font-bold">{viewPortfolio.aFavorCount} a favor</span>
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+
+                                <td className="px-2 py-3 text-right whitespace-nowrap align-middle border-l border-[#D4B895]/60">
+                                  <div className="font-black text-slate-900 font-mono text-xs tabular-nums">
+                                    {formatCLP(viewPortfolio.monthChargeTotal)}
+                                  </div>
+                                  {viewPortfolio.creditBeforeTotal > 0 && (
+                                    <div className="text-[9px] font-bold text-emerald-700 font-mono">
+                                      - {formatCLP(viewPortfolio.creditBeforeTotal)}
+                                    </div>
+                                  )}
+                                  <div className="text-[8.5px] font-bold uppercase text-slate-500 mt-0.5">Total Gasto Mes</div>
+                                </td>
+
+                                <td className="px-2 py-3 text-right whitespace-nowrap align-middle border-l border-[#D4B895]/60">
+                                  <div className={`font-black font-mono text-xs tabular-nums ${viewPortfolio.previousDebtTotal > 0 ? 'text-rose-700' : 'text-slate-400'}`}>
+                                    {formatCLP(viewPortfolio.previousDebtTotal)}
+                                  </div>
+                                  <div className="text-[8.5px] font-bold uppercase text-slate-500 mt-0.5">Total Saldo Ant.</div>
+                                </td>
+
+                                <td className="px-2 py-3 text-right whitespace-nowrap align-middle border-l border-[#D4B895]/60">
+                                  <div className={`font-black font-mono text-xs tabular-nums ${viewPortfolio.repactedInstallmentTotal > 0 ? 'text-amber-900' : 'text-slate-400'}`}>
+                                    {formatCLP(viewPortfolio.repactedInstallmentTotal)}
+                                  </div>
+                                  <div className="text-[8.5px] font-bold uppercase text-slate-500 mt-0.5">
+                                    {viewPortfolio.repactedFutureTotal > 0
+                                      ? `Resta ${formatCLP(viewPortfolio.repactedFutureTotal)}`
+                                      : 'Total Repactado'}
+                                  </div>
+                                </td>
+
+                                <td className="px-2 py-3 text-right whitespace-nowrap align-middle border-l border-[#D4B895]/60">
+                                  <div className="font-black text-slate-950 font-mono text-xs tabular-nums">
+                                    {formatCLP(viewPortfolio.totalExigibleMonth)}
+                                  </div>
+                                  <div className="text-[8.5px] font-bold uppercase text-slate-500 mt-0.5">Total Mes</div>
+                                </td>
+
+                                <td className="px-2 py-3 text-right whitespace-nowrap align-middle border-l border-[#D4B895]/60 bg-emerald-50/60">
+                                  <div className="font-black text-emerald-800 font-mono text-xs tabular-nums">
+                                    {formatCLP(viewPortfolio.totalPaidMonth)}
+                                  </div>
+                                  <div className="text-[8.5px] font-bold uppercase text-emerald-700 mt-0.5">Total Pagado</div>
+                                </td>
+
+                                <td className="px-2 py-3 text-right whitespace-nowrap align-middle border-l border-[#D4B895]/60 bg-rose-50/50">
+                                  <div className="inline-flex flex-col items-end">
+                                    <span className="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 font-black font-mono text-[11px] tabular-nums">
+                                      - {formatCLP(viewPortfolio.totalPendingDebt)}
+                                    </span>
+                                    {viewPortfolio.totalFavorBalance > 0 ? (
+                                      <span className="text-[9px] font-bold text-emerald-700 font-mono mt-0.5">
+                                        + {formatCLP(viewPortfolio.totalFavorBalance)} a favor
+                                      </span>
+                                    ) : (
+                                      <span className="text-[8.5px] font-bold uppercase text-rose-700 mt-0.5">Total Saldo Final</span>
+                                    )}
+                                  </div>
+                                </td>
+
+                                <td className="px-2.5 py-3 text-center whitespace-nowrap align-middle border-l border-[#D4B895]/60">
+                                  <span className="inline-flex items-center px-2 py-1 rounded-lg bg-[#0F3D2E] text-[#D4B895] font-black text-[10px]">
+                                    {viewPortfolio.alDiaOrFavorCount}/{viewPortfolio.count} Al Día
+                                  </span>
+                                </td>
+                              </tr>
+                            )}
                           </tbody>
 
                           {/* PIE CONTABLE ALINEADO POR COLUMNA (ESTILO CALCULADORA DE CARTERA) */}
