@@ -32,13 +32,21 @@ function getAdminRecipientEmails(companySettings, community) {
   return Array.from(list);
 }
 
+function splitValidEmails(raw) {
+  if (!raw || typeof raw !== 'string') return [];
+  return raw
+    .split(/[,;\s]+/)
+    .map(item => item.trim())
+    .filter(item => isValidEmail(item));
+}
+
 function getUnitEmails(unit) {
   if (!unit) return [];
   const emails = new Set();
-  if (isValidEmail(unit.email)) emails.add(unit.email.trim());
-  if (isValidEmail(unit.payerEmail)) emails.add(unit.payerEmail.trim());
+  for (const em of splitValidEmails(unit.email)) emails.add(em);
+  for (const em of splitValidEmails(unit.payerEmail)) emails.add(em);
   for (const sub of (unit.additionalUsers || [])) {
-    if (isValidEmail(sub?.email)) emails.add(sub.email.trim());
+    for (const em of splitValidEmails(sub?.email)) emails.add(em);
   }
   return Array.from(emails);
 }
@@ -48,8 +56,8 @@ export function paymentReceiptRecipient(community, payment) {
     ? unit.id === payment.unitId
     : payment.unitNumber != null && String(unit.number) === String(payment.unitNumber));
   if (matches.length !== 1) return '';
-  const email = matches[0].email?.trim();
-  return isValidEmail(email) && !/[,;<>]/.test(email) ? email : '';
+  const list = getUnitEmails(matches[0]);
+  return list[0] || '';
 }
 
 function buildInstitutionalEmailHtml({ badge, title, communityName, intro, details = [], ctaLabel, ctaUrl, footerNote }) {

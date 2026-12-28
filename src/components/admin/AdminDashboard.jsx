@@ -43,6 +43,15 @@ import { CommunityModulesPicker, DEFAULT_COMMUNITY_MODULES, isCommunityModuleEna
 import { resolveHandoverBillingBase } from '../../utils/miramarHandoverBase';
 import { UnitAccountStatementView } from './UnitAccountStatementView';
 import { EmailDispatchTrackingModule } from './EmailDispatchTrackingModule';
+import { UnitDocumentsDispatchModal } from './UnitDocumentsDispatchModal';
+import {
+  COLLECTION_LETTER_TYPES,
+  CollectionLetterSheet,
+  normalizeCollectionLetterType,
+  resolveAutoCollectionLetterType,
+  extractUnitEmails,
+  sendUnitDocumentInPlatform
+} from '../../services/unitDocumentEmailService';
 import { PwaInstallButton } from '../layout/PwaPrompt';
 import { AranproConfirmModal } from '../common/AranproConfirmModal';
 import { 
@@ -389,6 +398,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [showOfficialRegistryModal, setShowOfficialRegistryModal] = useState(false);
   const [showFinancialRegistryModal, setShowFinancialRegistryModal] = useState(false);
   const [financialRegistryScope, setFinancialRegistryScope] = useState('ALL'); // 'ALL' | 'CON_DEUDA' | 'CON_ATRASO' | 'AL_DIA'
+  const [unitMailDispatchConfig, setUnitMailDispatchConfig] = useState(null);
+  const [letterDirectSendState, setLetterDirectSendState] = useState({ status: 'idle', message: '' });
   const [bitacoraUnit, setBitacoraUnit] = useState(null);
   const [collectionLetterUnit, setCollectionLetterUnit] = useState(null);
   const [previewAgreementData, setPreviewAgreementData] = useState(null);
@@ -468,6 +479,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
         else if (collectionLetterUnit) setCollectionLetterUnit(null);
         else if (showOfficialRegistryModal) setShowOfficialRegistryModal(false);
         else if (showFinancialRegistryModal) setShowFinancialRegistryModal(false);
+        else if (unitMailDispatchConfig) setUnitMailDispatchConfig(null);
         else if (bitacoraUnit) setBitacoraUnit(null);
         else if (activeUnitBill) setActiveUnitBill(null);
         else if (showBulkEmailModal) setShowBulkEmailModal(false);
@@ -477,7 +489,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [previewAgreementData, showExpenseReportModal, showAssemblyBudgetModal, showResidentBrochureModal, showIncreaseExplainerModal, showNewExpenseModal, collectionLetterUnit, showOfficialRegistryModal, showFinancialRegistryModal, bitacoraUnit, activeUnitBill, showBulkEmailModal, showCommitteeSignoffModal, showClosingConfirmModal]);
+  }, [previewAgreementData, showExpenseReportModal, showAssemblyBudgetModal, showResidentBrochureModal, showIncreaseExplainerModal, showNewExpenseModal, collectionLetterUnit, showOfficialRegistryModal, showFinancialRegistryModal, unitMailDispatchConfig, bitacoraUnit, activeUnitBill, showBulkEmailModal, showCommitteeSignoffModal, showClosingConfirmModal]);
 
   // Formularios de Mural de Avisos y Documentos
   const [annForm, setAnnForm] = useState({ title: '', content: '', priority: 'Importante' });
@@ -1981,48 +1993,14 @@ _Administración ARANPRO_`;
     window.open(waUrl, '_blank');
   };
 
-  // Enviar colilla de cobro por correo electrónico directo al vecino (mailto con plantilla profesional)
-  const sendEmailBill = (unit) => {
-    if (!currentCommunity) return;
-    const fin = getUnitFinancials(unit);
-    const primaryPayer = !unit.payerSameAsOwner && unit.additionalUsers?.length > 0
-      ? unit.additionalUsers[0]
-      : null;
-    const targetEmail = primaryPayer?.email || unit.email || '';
-    const recipientName = primaryPayer ? `${primaryPayer.name} (${primaryPayer.role})` : unit.owner;
-    const portalUrl = `${window.location.origin}${window.location.pathname}?c=${currentCommunity.slug}`;
-
-    const subject = `Colilla de Cobro Gasto Común - ${getUnitLabel(currentCommunity.type, false)} ${unit.number} • ${currentCommunity.name}`;
-    const body = `Estimado(a) ${recipientName}:\n\n` +
-      `Junto con saludar cordialmente desde ARANPRO • Gestión Integral, le enviamos el detalle de su cobro de Gastos Comunes correspondiente al período ${currentCommunity.activePeriod?.month}/${currentCommunity.activePeriod?.year}:\n\n` +
-      `--------------------------------------------------\n` +
-      `• Unidad: ${getUnitLabel(currentCommunity.type, false)} ${unit.number} (${unit.owner})\n` +
-      `• Gasto Común del Mes: ${formatCLP(fin.currentCharge)}\n` +
-      (fin.extraCharge > 0 ? `• Cobro Individual (${unit.extraChargeDescription || 'Extra'}): ${formatCLP(fin.extraCharge)}\n` : '') +
-      (fin.previousDebt > 0 ? `• Saldo Anterior: ${formatCLP(fin.previousDebt)}\n` : '') +
-      (fin.repactacionActive && fin.repactedInstallment > 0
-        ? `• Cuota Deuda Histórica Repactada (Cuota ${fin.repactacionPaidInstallments + 1} de ${fin.repactacionTotalInstallments}): ${formatCLP(fin.repactedInstallment)} (Saldo pendiente convenio: ${formatCLP(fin.repactacionRemainingBeforeThisMonth)})\n`
-        : '') +
-      (fin.creditBalance > 0 ? `• Saldo a Favor Período Anterior: -${formatCLP(fin.creditBalance)}\n` : '') +
-      (fin.paidAmount > 0 ? `• Abonado / Pagado a la fecha: -${formatCLP(fin.paidAmount)}\n` : '') +
-      `--------------------------------------------------\n` +
-      (fin.favorBalance > 0
-        ? `SALDO A FAVOR DISPONIBLE: +${formatCLP(fin.favorBalance)}\n`
-        : `TOTAL A PAGAR: ${formatCLP(fin.pendingDebt)}\n`) +
-      `Fecha Límite de Vencimiento: ${formatDate(currentCommunity.activePeriod?.dueDate)}\n\n` +
-      `DATOS PARA TRANSFERENCIA:\n` +
-      `Banco: ${currentCommunity.bankInfo?.bank || 'Banco Estado'}\n` +
-      `Tipo: ${currentCommunity.bankInfo?.accountType || 'Cuenta Corriente'}\n` +
-      `N° Cuenta: ${currentCommunity.bankInfo?.accountNumber || '-'}\n` +
-      `Titular: ${currentCommunity.bankInfo?.holderName || currentCommunity.name}\n` +
-      `RUT: ${currentCommunity.bankInfo?.rut || '-'}\n` +
-      `Email: ${currentCommunity.bankInfo?.email || '-'}\n\n` +
-      `Puede revisar sus comprobantes de respaldo e informar su transferencia en línea en su portal:\n${portalUrl}\n\n` +
-      `Atentamente,\n` +
-      `ARANPRO • Gestión Integral de Comunidades`;
-
-    const mailtoUrl = `mailto:${targetEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    window.location.href = mailtoUrl;
+  // Abrir centro de despacho directo en plataforma para enviar cualquier documento de la unidad (Colilla, Cartas, Estado de Cuenta o Recibo)
+  const sendEmailBill = (unit, preferredDocType = 'colilla') => {
+    if (!currentCommunity || !unit) return;
+    setUnitMailDispatchConfig({
+      mode: 'single',
+      unit,
+      docType: preferredDocType
+    });
   };
 
   // Impresión directa aislada y generación de PDF formal delegada a la utilidad estándar ARANPRO
@@ -5608,18 +5586,38 @@ _Administración ARANPRO_`;
                       + Agregar {getUnitLabel(currentCommunity.type, false)}
                     </button>
 
-                    {/* Enviar Colillas Masivas */}
+                    {/* Enviar Colillas Masivas directo en Plataforma */}
                     <button
                       type="button"
-                      onClick={() => {
-                        setBulkEmailSent(false);
-                        setShowBulkEmailModal(true);
-                      }}
+                      onClick={() =>
+                        setUnitMailDispatchConfig({
+                          mode: 'bulk',
+                          docType: 'colilla',
+                          audience: 'ALL'
+                        })
+                      }
                       className="px-3 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
-                      title="Enviar por correo masivo las colillas de este mes a todos los copropietarios"
+                      title="Enviar colillas, estados de cuenta o recibos por correo masivo directo desde la plataforma con PDF adjunto"
                     >
                       <Mail className="w-3.5 h-3.5 mr-1 text-[#D4B895]" />
                       Enviar Colillas
+                    </button>
+
+                    {/* Enviar Cartas de Cobranza y Corte Art. 20 Masivas directo en Plataforma */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUnitMailDispatchConfig({
+                          mode: 'bulk',
+                          docType: 'auto_cobranza',
+                          audience: 'CON_DEUDA'
+                        })
+                      }
+                      className="px-3 py-2 bg-rose-900 hover:bg-rose-950 text-white border border-rose-300/40 font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                      title="Despachar masivamente cartas de recordatorio (1 mes), morosidad (+1 mes), prejudicial o avisos de corte Art. 20 (3+ meses) con PDF oficial adjunto"
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                      Cartas Masivas
                     </button>
 
                     {/* Reporte Oficial Ley 21.442 */}
@@ -6640,11 +6638,11 @@ _Administración ARANPRO_`;
                                 <MessageCircle className="w-3.5 h-3.5" />
                               </button>
 
-                              {/* Enviar Correo Individual Directo */}
+                              {/* Enviar Correo Individual Directo desde Plataforma (Colilla, Cartas, Estado, Recibo) */}
                               <button
                                 onClick={() => sendEmailBill(unit)}
-                                className="w-7 h-7 flex items-center justify-center bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-lg transition-colors"
-                                title={`Enviar colilla por Correo a ${activeEmail || unit.owner}`}
+                                className="w-7 h-7 flex items-center justify-center bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-lg transition-colors cursor-pointer"
+                                title={`Enviar cualquier documento por Correo directo desde la plataforma a ${activeEmail || unit.owner} (Colilla, Cartas, Estado de Cuenta o Recibo)`}
                               >
                                 <Mail className="w-3.5 h-3.5" />
                               </button>
@@ -6658,13 +6656,14 @@ _Administración ARANPRO_`;
                                 <Printer className="w-3.5 h-3.5" />
                               </button>
 
-                              {/* Carta de Cobranza / Prejudicial Ley 21.442 */}
+                              {/* Carta de Cobranza / Prejudicial / Corte Art. 20 Ley 21.442 */}
                               {fin.pendingDebt > 0 && (
                                 <button
                                   onClick={() => {
                                     setCollectionLetterUnit(unit);
-                                    setCollectionLetterType(fin.monthsInDebt >= 3 ? 'prejudicial' : 'preventiva');
+                                    setCollectionLetterType(resolveAutoCollectionLetterType(fin, 'corte_aviso_1'));
                                     setLetterSavedInBitacora(false);
+                                    setLetterDirectSendState({ status: 'idle', message: '' });
                                   }}
                                   className={`w-7 h-7 flex items-center justify-center border rounded-lg transition-colors ${
                                     fin.monthsInDebt >= 3
@@ -6751,19 +6750,35 @@ _Administración ARANPRO_`;
                                           setDebtEvidenceTask({communityId:currentCommunity.id,unit,period:currentCommunity.activePeriod,before:{},changes:{}});
                                         }}>Expediente y respaldos de deuda</button>
                                       {fin.pendingDebt > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setActiveDropdownUnitId(null);
-                                            setCollectionLetterUnit(unit);
-                                            setCollectionLetterType(fin.monthsInDebt >= 3 ? 'prejudicial' : 'preventiva');
-                                            setLetterSavedInBitacora(false);
-                                          }}
-                                          className="w-full px-3 py-2 text-rose-700 hover:bg-rose-50 flex items-center font-bold"
-                                        >
-                                          <FileText className="w-3.5 h-3.5 mr-2 text-rose-600" />
-                                          {fin.monthsInDebt >= 3 ? 'Carta Prejudicial' : 'Carta de Cobro Formal'}
-                                        </button>
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setActiveDropdownUnitId(null);
+                                              setCollectionLetterUnit(unit);
+                                              setCollectionLetterType(resolveAutoCollectionLetterType(fin, 'corte_aviso_1'));
+                                              setLetterSavedInBitacora(false);
+                                              setLetterDirectSendState({ status: 'idle', message: '' });
+                                            }}
+                                            className="w-full px-3 py-2 text-rose-700 hover:bg-rose-50 flex items-center font-bold"
+                                          >
+                                            <FileText className="w-3.5 h-3.5 mr-2 text-rose-600" />
+                                            {fin.monthsInDebt >= 3
+                                              ? 'Cartas Prejudicial / Corte Art. 20'
+                                              : 'Cartas de Cobranza (1° / 2° Aviso)'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setActiveDropdownUnitId(null);
+                                              sendEmailBill(unit, resolveAutoCollectionLetterType(fin, 'corte_aviso_1'));
+                                            }}
+                                            className="w-full px-3 py-2 text-rose-800 hover:bg-rose-50 flex items-center font-bold"
+                                          >
+                                            <Send className="w-3.5 h-3.5 mr-2 text-rose-700" />
+                                            Enviar Carta de Cobranza al Correo
+                                          </button>
+                                        </>
                                       )}
                                       <button
                                         type="button"
@@ -6814,12 +6829,12 @@ _Administración ARANPRO_`;
                                         type="button"
                                         onClick={() => {
                                           setActiveDropdownUnitId(null);
-                                          sendEmailBill(unit);
+                                          sendEmailBill(unit, 'colilla');
                                         }}
-                                        className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center"
+                                        className="w-full px-3 py-2 text-blue-800 hover:bg-blue-50 flex items-center font-bold"
                                       >
                                         <Mail className="w-3.5 h-3.5 mr-2 text-blue-600" />
-                                        Enviar Colilla por Correo
+                                        Enviar Documento / Colilla / Recibo
                                       </button>
                                       <button
                                         type="button"
@@ -13130,10 +13145,13 @@ _Administración ARANPRO_`;
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setBulkEmailSent(false);
-                      setShowBulkEmailModal(true);
-                    }}
+                    onClick={() =>
+                      setUnitMailDispatchConfig({
+                        mode: 'bulk',
+                        docType: 'colilla',
+                        audience: 'ALL'
+                      })
+                    }
                     className="w-full py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
@@ -20453,30 +20471,32 @@ _Administración ARANPRO_`;
 
 
 
-{/* MODAL CARTAS DE COBRANZA PREVENTIVA Y NOTIFICACIÓN PREJUDICIAL (LEY N° 21.442) */}
+{/* MODAL CARTAS DE COBRANZA, MOROSIDAD, PREJUDICIAL Y CORTE DE SUMINISTRO (LEY N° 21.442) */}
       {collectionLetterUnit && currentCommunity && (() => {
         const unit = collectionLetterUnit;
         const fin = getUnitFinancials(unit);
         const unitLabel = `${getUnitLabel(currentCommunity.type, false)} ${unit.number}`;
         const unitFullName = `${unit.tower ? `${unit.tower} • ` : ''}${unitLabel}`;
         const totalDebt = fin.pendingDebt;
-        const currentMonthCost = fin.currentCharge + fin.extraCharge + fin.repactedInstallment;
         const previousDebtAmount = fin.previousDebt;
         const monthsCount = fin.monthsInDebt > 0 ? fin.monthsInDebt : (previousDebtAmount > 0 ? 2 : 1);
         const bank = currentCommunity.bankInfo || {};
-        const isPrejudicial = collectionLetterType === 'prejudicial';
+        const normalizedLetterType = normalizeCollectionLetterType(collectionLetterType, fin);
+        const activeLetterMeta = COLLECTION_LETTER_TYPES[normalizedLetterType] || COLLECTION_LETTER_TYPES.recordatorio_mes;
+        const isSevereLetter = ['prejudicial', 'corte_aviso_1', 'corte_aviso_2'].includes(normalizedLetterType);
+        const defaultEmailsText = extractUnitEmails(unit).join(', ');
 
-        // Generador de plantillas predefinidas de WhatsApp
+        // Generador de plantillas predefinidas de WhatsApp (incluyendo 1° y 2° Aviso de Corte Art. 20)
         const getWhatsappTemplates = () => ({
           preventivo: {
             id: 'preventivo',
-            title: '1. Aviso Amigable / Recordatorio (1 mes)',
+            title: '1. Recordatorio de Pago (Mes en curso · 1 mes)',
             badge: '1 Mes',
             text: `*ADMINISTRACIÓN ${currentCommunity.name.toUpperCase()}*\n` +
               `*RECORDATORIO DE PAGO DE GASTOS COMUNES*\n\n` +
               `Estimado(a) *${unit.owner}* (${unitFullName}):\n` +
-              `Junto con saludarle cordialmente, le recordamos que su unidad registra un saldo pendiente de *${formatCLP(totalDebt)}* correspondiente al período de gastos comunes.\n\n` +
-              `Agradeceremos gestionar su pago dentro de los próximos *${collectionLetterNoticeDays} días* o comunicarse con la administración si requiere conciliar transferencias previas.\n\n` +
+              `Junto con saludarle cordialmente, le recordamos que su unidad registra un saldo pendiente de *${formatCLP(totalDebt)}* correspondiente al período en curso de gastos comunes.\n\n` +
+              `Agradeceremos gestionar su pago dentro de los próximos *${collectionLetterNoticeDays} días* o informar su transferencia en el portal si ya realizó el pago.\n\n` +
               `*Datos Oficiales de Transferencia:*\n` +
               `• Banco: ${bank.bank || 'Sin informar'}\n` +
               `• Cuenta: ${bank.accountNumber || 'Sin informar'} (${bank.accountType || 'Cta Corriente'})\n` +
@@ -20485,15 +20505,29 @@ _Administración ARANPRO_`;
               `• Enviar comprobante a: ${bank.email || companySettings.email}\n\n` +
               `Saludos cordiales,\n*${companySettings.administratorName}*\n${companySettings.brandName} • ${companySettings.phone}`
           },
+          primer_aviso_mora: {
+            id: 'primer_aviso_mora',
+            title: '2. Primer Aviso Formal de Morosidad (+1 mes)',
+            badge: '1° Aviso',
+            text: `*ADMINISTRACIÓN ${currentCommunity.name.toUpperCase()}*\n` +
+              `*PRIMER AVISO FORMAL DE MOROSIDAD - GASTOS COMUNES*\n\n` +
+              `Estimado(a) *${unit.owner}* (${unitFullName}):\n` +
+              `Informamos a usted que su unidad mantiene un saldo vencido acumulado de *${formatCLP(totalDebt)}* (${monthsCount} períodos).\n\n` +
+              `Solicitamos regularizar este monto dentro de los próximos *${collectionLetterNoticeDays} días* o remitir su comprobante para conciliación.\n\n` +
+              `*Datos para Transferencia:*\n` +
+              `• Banco: ${bank.bank || 'Sin informar'} • ${bank.accountType || 'Cta Corriente'} N° ${bank.accountNumber || ''}\n` +
+              `• RUT: ${bank.rut || ''} • Email: ${bank.email || companySettings.email}\n\n` +
+              `Atentamente,\n*${companySettings.administratorName}*\n${companySettings.brandName}`
+          },
           segundo_aviso: {
             id: 'segundo_aviso',
-            title: '2. Segundo Aviso Formal de Mora (2 meses)',
-            badge: '2 Meses',
+            title: '3. Segundo Aviso Formal y Convenio (2+ meses)',
+            badge: '2° Aviso',
             text: `*ADMINISTRACIÓN ${currentCommunity.name.toUpperCase()}*\n` +
-              `*SEGUNDO AVISO DE COBRANZA - GASTOS COMUNES*\n\n` +
+              `*SEGUNDO AVISO FORMAL DE COBRANZA - GASTOS COMUNES*\n\n` +
               `Estimado(a) *${unit.owner}* (${unitFullName}):\n` +
-              `Nos dirigimos a usted para reiterarle que a la fecha su unidad registra un saldo pendiente acumulado de *${formatCLP(totalDebt)}*, según los saldos registrados a la fecha.\n\n` +
-              `Le solicitamos regularizar este saldo dentro de los próximos *${collectionLetterNoticeDays} días hábiles* para evitar recargos e intereses moratorios. Si requiere convenir facilidades de pago, favor contactar a la administración a la brevedad.\n\n` +
+              `Reiteramos que a la fecha su unidad registra una morosidad acumulada de *${formatCLP(totalDebt)}*.\n\n` +
+              `Le solicitamos regularizar este saldo o solicitar un *Convenio de Pago en Cuotas* dentro de los próximos *${collectionLetterNoticeDays} días hábiles* antes de pasar a etapa prejudicial.\n\n` +
               `*Datos para Transferencia:*\n` +
               `• Banco: ${bank.bank || 'Sin informar'}\n` +
               `• Cuenta: ${bank.accountNumber || ''} (${bank.accountType || 'Cta Corriente'})\n` +
@@ -20503,132 +20537,113 @@ _Administración ARANPRO_`;
           },
           prejudicial: {
             id: 'prejudicial',
-            title: '3. Notificación Prejudicial & Corte Art. 20 (3+ meses)',
-            badge: '⚡ Corte Art. 20',
-            text: `Requerimiento extrajudicial de pago · ${currentCommunity.name}\nUnidad ${unitFullName} · Saldo registrado: ${formatCLP(totalDebt)}.\nRevise los cargos y abonos de su unidad. Si ya realizó el pago, indique la fecha y el número de operación para conciliarlo. También puede solicitar un convenio sujeto al acuerdo del comité. Agradeceremos su respuesta dentro de ${collectionLetterNoticeDays} días hábiles.\n\n` +
+            title: '4. Cobranza Prejudicial (3+ meses · Art. 32)',
+            badge: '⚡ Prejudicial',
+            text: `*REQUERIMIENTO EXTRAJUDICIAL DE PAGO · ${currentCommunity.name.toUpperCase()}*\n` +
+              `Unidad ${unitFullName} · Saldo vencido: *${formatCLP(totalDebt)}* (${monthsCount} meses).\n\n` +
+              `Notificamos requerimiento prejudicial previo a acciones de cobro ejecutivo (Art. 32 Ley N° 21.442). Dispone de *${collectionLetterNoticeDays} días hábiles* para acreditar pago o suscribir convenio sujeto a aprobación del Comité.\n\n` +
               `*Datos para Regularización Inmediata:*\n` +
-              `• Banco: ${bank.bank || 'Sin informar'}\n` +
-              `• Cuenta: ${bank.accountNumber || 'Sin informar'} (${bank.accountType || 'Cta Corriente'})\n` +
-              `• RUT: ${bank.rut || 'Comunidad'}\n` +
-              `• Titular: ${bank.holderName || currentCommunity.name}\n` +
+              `• Banco: ${bank.bank || 'Sin informar'} • ${bank.accountType || 'Cta Corriente'} N° ${bank.accountNumber || 'Sin informar'}\n` +
+              `• RUT: ${bank.rut || 'Comunidad'} • Titular: ${bank.holderName || currentCommunity.name}\n` +
               `• Enviar comprobante urgente a: ${bank.email || companySettings.email}\n\n` +
               `Atentamente,\n*${companySettings.administratorName}*\nAdministrador Profesional • ${companySettings.brandName}`
           },
-          convenio: {
-            id: 'convenio',
-            title: '4. Ofrecimiento de Convenio de Pago en Cuotas',
-            badge: 'Convenio',
-            text: `*ADMINISTRACIÓN ${currentCommunity.name.toUpperCase()}*\n` +
-              `*PROPUESTA DE CONVENIO DE PAGO Y REPACTACIÓN*\n\n` +
-              `Estimado(a) *${unit.owner}* (${unitFullName}):\n` +
-              `Con el propósito de brindarle facilidades para regularizar la deuda acumulada de *${formatCLP(totalDebt)}* de su unidad, la Administración le invita a suscribir un *Convenio de Pago en Cuotas*.\n\n` +
-              `Este acuerdo le permite solicitar al comité una propuesta de cuotas y documentar los vencimientos acordados.\n\n` +
-              `Agradeceremos comunicarse dentro de los próximos *${collectionLetterNoticeDays} días* para coordinar la modalidad y número de cuotas.\n\n` +
-              `Saludos cordiales,\n*${companySettings.administratorName}*\n${companySettings.brandName} • ${companySettings.phone}`
+          corte_aviso_1: {
+            id: 'corte_aviso_1',
+            title: '5. Primer Aviso de Corte de Suministro (3+ meses · Art. 20)',
+            badge: '🔌 1° Aviso Corte',
+            text: `*PRIMER AVISO DE SUSPENSIÓN DE SUMINISTRO ELÉCTRICO (ARTS. 20 Y 36 LEY 21.442)*\n` +
+              `Comunidad: *${currentCommunity.name}* • Unidad: *${unitFullName}*\n\n` +
+              `Estimado(a) *${unit.owner}*: informamos formalmente que su unidad acumula *${monthsCount} períodos impagos* por un total de *${formatCLP(totalDebt)}*, configurándose la causal legal para requerir la suspensión de suministro eléctrico con acuerdo del Comité de Administración.\n\n` +
+              `Se otorga un plazo preventivo de *${collectionLetterNoticeDays} días hábiles* para pagar o firmar Convenio de Pago y evitar el corte y cargos de reconexión.\n\n` +
+              `• Banco: ${bank.bank || 'Sin informar'} • Cuenta N° ${bank.accountNumber || ''} • RUT ${bank.rut || ''}\n` +
+              `• Enviar respaldo a: ${bank.email || companySettings.email}\n\n` +
+              `*${companySettings.administratorName}* • Administración ${companySettings.brandName}`
+          },
+          corte_aviso_2: {
+            id: 'corte_aviso_2',
+            title: '6. Segundo Aviso Final Orden de Corte (3+ meses)',
+            badge: '🚨 2° Aviso Corte',
+            text: `*SEGUNDO AVISO FINAL · EJECUCIÓN DE CORTE DE SUMINISTRO (LEY N° 21.442)*\n` +
+              `Comunidad: *${currentCommunity.name}* • Unidad: *${unitFullName}*\n\n` +
+              `Habiendo vencido los avisos previos sin regularización del saldo de *${formatCLP(totalDebt)}* (${monthsCount} meses), notificamos un último plazo improrrogable de *${collectionLetterNoticeDays} días hábiles* antes de ejecutar la orden de suspensión de suministro eléctrico.\n\n` +
+              `Para detener la ejecución debe acreditar transferencia o firma efectiva de convenio enviando comprobante inmediato a *${bank.email || companySettings.email}*.\n\n` +
+              `*${companySettings.administratorName}* • Administración ${companySettings.brandName}`
           }
         });
 
-        // Generador de plantillas predefinidas de Correo Electrónico
+        // Generador de plantillas predefinidas de Correo Electrónico (sincronizadas con las 6 cartas)
         const getEmailTemplates = () => ({
-          preventivo: {
-            id: 'preventivo',
-            title: '1. Recordatorio Preventivo de Gastos Comunes',
-            badge: 'Preventivo',
-            subject: `Aviso Recordatorio de Gastos Comunes - ${unitFullName} - ${currentCommunity.name}`,
-            body: `Estimado(a) ${unit.owner},\n\n` +
-              `Junto con saludarle cordialmente, la Administración de la Comunidad ${currentCommunity.name} se dirige a usted para recordarle el saldo pendiente de gastos comunes correspondiente a su unidad ${unitFullName}.\n\n` +
-              `DETALLE DEL ESTADO DE CUENTA:\n` +
-              `• Unidad: ${unitFullName}\n` +
-              `• Copropietario: ${unit.owner}\n` +
-              `• Saldo Pendiente del Período: ${formatCLP(totalDebt)}\n` +
-              `• Plazo Sugerido para Pago: ${collectionLetterNoticeDays} días corridos.\n\n` +
-              `DATOS OFICIALES PARA TRANSFERENCIA BANCARIA:\n` +
-              `• Banco: ${bank.bank || 'Sin informar'}\n` +
-              `• Tipo de Cuenta: ${bank.accountType || 'Sin informar'}\n` +
-              `• N° Cuenta: ${bank.accountNumber || ''}\n` +
-              `• RUT Titular: ${bank.rut || ''}\n` +
-              `• Titular: ${bank.holderName || currentCommunity.name}\n` +
-              `• Remitir comprobante a: ${bank.email || companySettings.email}\n\n` +
-              `En caso de haber realizado ya el pago, rogamos remitir el comprobante a este correo para actualizar su registro contable.\n\n` +
-              `Atentamente,\n` +
-              `${companySettings.administratorName}\n` +
-              `${companySettings.title} • ${companySettings.brandName}\n` +
-              `Contacto: ${companySettings.phone} • ${companySettings.email}`
+          recordatorio_mes: {
+            id: 'recordatorio_mes',
+            title: '1. Recordatorio de Pago (Mes en curso · 1 mes)',
+            badge: '1 Mes',
+            subject: `Recordatorio de Pago Gastos Comunes - ${unitFullName} - ${currentCommunity.name}`,
+            body: `Se adjunta la Carta Oficial de Recordatorio de Pago en formato PDF correspondiente al saldo del período en curso (${formatCLP(totalDebt)}) de la unidad ${unitFullName}. Plazo sugerido: ${collectionLetterNoticeDays} días.`
           },
-          segundo_aviso: {
-            id: 'segundo_aviso',
-            title: '2. Segundo Aviso Formal de Morosidad',
-            badge: '2 Meses',
-            subject: `[AVISO FORMAL] Saldo Vencido de Gastos Comunes - ${unitFullName} - ${currentCommunity.name}`,
-            body: `Estimado(a) ${unit.owner},\n\n` +
-              `Por medio de la presente, nos dirigimos a usted para reiterarle el aviso de morosidad que a la fecha presenta la unidad ${unitFullName}, la cual acumula 2 períodos impagos de gastos comunes.\n\n` +
-              `LIQUIDACIÓN DEL SALDO VENCIDO:\n` +
-              `• Total Insoluto a Regularizar: ${formatCLP(totalDebt)}\n` +
-              `• Períodos en Mora: 2 meses impagos\n` +
-              `• Plazo Otorgado: ${collectionLetterNoticeDays} días hábiles.\n\n` +
-              `DATOS PARA REGULARIZACIÓN BANCARIA:\n` +
-              `• Banco: ${bank.bank || 'Sin informar'}\n` +
-              `• Tipo de Cuenta: ${bank.accountType || 'Sin informar'}\n` +
-              `• N° Cuenta: ${bank.accountNumber || ''}\n` +
-              `• RUT Titular: ${bank.rut || ''}\n` +
-              `• Enviar comprobante a: ${bank.email || companySettings.email}\n\n` +
-              `Le solicitamos regularizar este saldo a la brevedad a fin de evitar el devengo de intereses y recargos operacionales. Si requiere proponer un convenio de pago, favor contactar a esta administración.\n\n` +
-              `Atentamente,\n` +
-              `${companySettings.administratorName}\n` +
-              `Administración ${currentCommunity.name}`
+          primer_aviso_mora: {
+            id: 'primer_aviso_mora',
+            title: '2. Primer Aviso Formal de Morosidad (+1 mes)',
+            badge: '1° Aviso',
+            subject: `[1° Aviso de Morosidad] Saldo Pendiente Gastos Comunes - ${unitFullName} - ${currentCommunity.name}`,
+            body: `Se adjunta Primer Aviso Formal de Morosidad en formato PDF por el saldo vencido acumulado de ${formatCLP(totalDebt)} (${monthsCount} períodos) de la unidad ${unitFullName}. Plazo otorgado: ${collectionLetterNoticeDays} días.`
+          },
+          segundo_aviso_mora: {
+            id: 'segundo_aviso_mora',
+            title: '3. Segundo Aviso Formal y Convenio (2+ meses)',
+            badge: '2° Aviso',
+            subject: `[2° Aviso Formal de Morosidad] Regularización o Convenio - ${unitFullName} - ${currentCommunity.name}`,
+            body: `Se adjunta Segundo Aviso Formal de Morosidad en formato PDF por ${formatCLP(totalDebt)}. Dispone de ${collectionLetterNoticeDays} días para regularizar o solicitar un Convenio de Pago en cuotas.`
           },
           prejudicial: {
             id: 'prejudicial',
-            title: '3. Requerimiento Prejudicial y Aviso Suspensión Eléctrica (Art. 20 Ley 21.442)',
+            title: '4. Carta de Cobranza Prejudicial (3+ meses · Art. 32)',
             badge: '⚡ Prejudicial',
-            subject: `[URGENTE] Requerimiento Prejudicial y Aviso de Suspensión Eléctrica (Art. 20 Ley 21.442) - ${unitFullName}`,
-            body: `Requerimiento extrajudicial de pago · ${currentCommunity.name}\nUnidad ${unitFullName} · Saldo registrado: ${formatCLP(totalDebt)}.\nRevise los cargos y abonos de su unidad. Si ya realizó el pago, indique la fecha y el número de operación para conciliarlo. También puede solicitar un convenio sujeto al acuerdo del comité. Agradeceremos su respuesta dentro de ${collectionLetterNoticeDays} días hábiles.\n\n` +
-              `DATOS DE TRANSFERENCIA OFICIAL:\n` +
-              `• Banco: ${bank.bank || 'Sin informar'}\n` +
-              `• Tipo: ${bank.accountType || 'Sin informar'}\n` +
-              `• N° Cuenta: ${bank.accountNumber || ''}\n` +
-              `• RUT: ${bank.rut || ''}\n` +
-              `• Titular: ${bank.holderName || currentCommunity.name}\n` +
-              `• Enviar comprobante urgente a: ${bank.email || companySettings.email}\n\n` +
-              `Atentamente,\n\n` +
-              `${companySettings.administratorName}\n` +
-              `${companySettings.title} • ${companySettings.brandName}\n` +
-              `Inscripción Vigente Registro Nacional de Administradores MINVU (Folio ${companySettings.rnacNumber || '2026121713'})\n` +
-              `Fono: ${companySettings.phone} • Email: ${companySettings.email}`
+            subject: `[URGENTE · Cobranza Prejudicial] Requerimiento Art. 32 Ley 21.442 - ${unitFullName}`,
+            body: `Se adjunta Carta Oficial de Cobranza Prejudicial en PDF por el saldo exigible de ${formatCLP(totalDebt)} (${monthsCount} meses). Plazo otorgado antes de acciones ejecutivas: ${collectionLetterNoticeDays} días hábiles.`
           },
-          convenio: {
-            id: 'convenio',
-            title: '4. Propuesta Formal de Convenio de Pago y Repactación',
-            badge: 'Convenio',
-            subject: `Propuesta de Convenio de Pago y Repactación de Gastos Comunes - ${unitFullName}`,
-            body: `Estimado(a) ${unit.owner},\n\n` +
-              `La Administración de la Comunidad ${currentCommunity.name}, en ánimo de facilitar la regularización de su situación financiera respecto a la deuda pendiente de ${formatCLP(totalDebt)} en la unidad ${unitFullName}, le propone formalizar un Convenio de Pago en Cuotas.\n\n` +
-              `BASES GENERALES DEL CONVENIO:\n` +
-              `• Pago inicial de un pie (a convenir).\n` +
-              `• Saldo pactado en cuotas mensuales (entre 3 y 12 cuotas según evaluación).\n` +
-              `• Condiciones y fechas sujetas al acuerdo formal del comité.\n` +
-              `• Compromiso de mantener al día los gastos comunes de los períodos sucesivos.\n\n` +
-              `Le invitamos a responder a este correo o contactar al ${companySettings.phone} dentro de los próximos ${collectionLetterNoticeDays} días para coordinar las firmas pertinentes.\n\n` +
-              `Atentamente,\n` +
-              `${companySettings.administratorName}\n` +
-              `Administración ${companySettings.brandName}`
+          corte_aviso_1: {
+            id: 'corte_aviso_1',
+            title: '5. Primer Aviso de Corte de Suministro (3+ meses · Art. 20)',
+            badge: '🔌 1° Aviso Corte',
+            subject: `[1° AVISO CORTE DE SUMINISTRO] Arts. 20 y 36 Ley 21.442 - ${unitFullName} - ${currentCommunity.name}`,
+            body: `Se adjunta Primer Aviso Legal de Suspensión de Suministro Eléctrico en PDF por registrar ${monthsCount} períodos impagos (${formatCLP(totalDebt)}). Dispone de ${collectionLetterNoticeDays} días hábiles para pagar o suscribir convenio y evitar el corte.`
+          },
+          corte_aviso_2: {
+            id: 'corte_aviso_2',
+            title: '6. Segundo Aviso Final de Corte de Suministro (3+ meses)',
+            badge: '🚨 2° Aviso Corte',
+            subject: `[2° AVISO FINAL · ORDEN DE CORTE] Plazo Perentorio ${collectionLetterNoticeDays} días - ${unitFullName}`,
+            body: `Se adjunta Segundo Aviso y Notificación Final de Suspensión de Suministro Eléctrico en PDF por ${formatCLP(totalDebt)}. Plazo final improrrogable: ${collectionLetterNoticeDays} días hábiles para acreditar transferencia o convenio.`
           }
         });
 
         const waTemplates = getWhatsappTemplates();
-        const activeWaTemplateKey = selectedWhatsappTemplate === 'auto'
-          ? (monthsCount >= 3 ? 'prejudicial' : monthsCount === 2 ? 'segundo_aviso' : 'preventivo')
-          : selectedWhatsappTemplate;
+        const activeWaTemplateKey =
+          selectedWhatsappTemplate === 'auto' || !waTemplates[selectedWhatsappTemplate]
+            ? (normalizedLetterType === 'recordatorio_mes'
+                ? 'preventivo'
+                : normalizedLetterType === 'segundo_aviso_mora'
+                ? 'segundo_aviso'
+                : waTemplates[normalizedLetterType]
+                ? normalizedLetterType
+                : monthsCount >= 3
+                ? 'corte_aviso_1'
+                : monthsCount === 2
+                ? 'primer_aviso_mora'
+                : 'preventivo')
+            : selectedWhatsappTemplate;
         const currentWaText = customWhatsappText || waTemplates[activeWaTemplateKey]?.text || '';
         const currentWaPhone = customWhatsappPhone !== '' ? customWhatsappPhone : (unit.phone || '');
 
         const emTemplates = getEmailTemplates();
-        const activeEmTemplateKey = selectedEmailTemplate === 'auto'
-          ? (monthsCount >= 3 ? 'prejudicial' : monthsCount === 2 ? 'segundo_aviso' : 'preventivo')
-          : selectedEmailTemplate;
+        const activeEmTemplateKey =
+          selectedEmailTemplate === 'auto' || !emTemplates[selectedEmailTemplate]
+            ? normalizedLetterType
+            : selectedEmailTemplate;
         const currentEmSubject = customEmailSubject || emTemplates[activeEmTemplateKey]?.subject || '';
         const currentEmBody = customEmailBody || emTemplates[activeEmTemplateKey]?.body || '';
-        const currentEmRecipient = customEmailRecipient !== '' ? customEmailRecipient : (unit.email || '');
+        const currentEmRecipient = customEmailRecipient !== '' ? customEmailRecipient : defaultEmailsText;
 
         // Acciones WhatsApp
         const handleOpenWhatsapp = () => {
@@ -20646,10 +20661,56 @@ _Administración ARANPRO_`;
           setTimeout(() => setCopiedFeedback(null), 3000);
         };
 
-        // Acciones Email
-        const handleOpenEmail = () => {
-          const mailto = `mailto:${currentEmRecipient}?subject=${encodeURIComponent(currentEmSubject)}&body=${encodeURIComponent(currentEmBody)}`;
-          window.location.href = mailto;
+        // Envío directo desde la plataforma con el PDF oficial de la carta adjunto (SIN mailto externo)
+        const handleSendLetterDirectlyInPlatform = async (docKeyOverride) => {
+          if (letterDirectSendState.status === 'sending') return;
+          const chosenLetterKey = docKeyOverride || activeEmTemplateKey || normalizedLetterType;
+          const chosenMeta = COLLECTION_LETTER_TYPES[chosenLetterKey] || activeLetterMeta;
+          setLetterDirectSendState({
+            status: 'sending',
+            message: `Generando PDF "${chosenMeta.title}" y enviando por correo…`
+          });
+
+          try {
+            const commTotals = calculateCommunityTotals(currentCommunity);
+            const res = await sendUnitDocumentInPlatform({
+              docType: chosenLetterKey,
+              community: currentCommunity,
+              companySettings,
+              unit,
+              communityTotals: commTotals,
+              toEmails: currentEmRecipient,
+              noticeDays: collectionLetterNoticeDays,
+              attachPdf: true,
+              customSubject: docKeyOverride ? '' : customEmailSubject,
+              customNote: docKeyOverride ? '' : customEmailBody
+            });
+
+            if (!res?.success) {
+              setLetterDirectSendState({
+                status: 'error',
+                message: res?.error || 'No se pudo completar el envío por correo.'
+              });
+              return;
+            }
+
+            addUnitNote(currentCommunity.id, unit.id, {
+              type: 'Cobranza',
+              text: `Enviada por correo desde plataforma: "${chosenMeta.title}" (PDF adjunto: ${res.attachedFilename || 'Sí'}) a ${res.recipients.join(', ')}. Saldo: ${formatCLP(totalDebt)} · Plazo: ${collectionLetterNoticeDays} días.`,
+              date: new Date().toISOString().split('T')[0],
+              author: companySettings.administratorName || 'Administración ARANPRO'
+            });
+            setLetterSavedInBitacora(true);
+            setLetterDirectSendState({
+              status: 'sent',
+              message: `✓ Carta + PDF enviados con éxito a ${res.recipients.join(', ')} y registrados en Bitácora.`
+            });
+          } catch (err) {
+            setLetterDirectSendState({
+              status: 'error',
+              message: err?.message || 'Error al generar el PDF o enviar el correo.'
+            });
+          }
         };
 
         const handleCopyEmail = () => {
@@ -20659,10 +20720,10 @@ _Administración ARANPRO_`;
           setTimeout(() => setCopiedFeedback(null), 3000);
         };
 
-        // Registro en Bitácora
+        // Registro manual en Bitácora
         const handleRegisterInBitacora = () => {
           const noteType = 'Cobranza';
-          const noteText = `Se preparó una carta de cobranza ${isPrejudicial ? 'prejudicial' : 'preventiva'} por el saldo registrado de ${formatCLP(totalDebt)}. Se solicitó responder dentro de ${collectionLetterNoticeDays} días ${collectionLetterNoticeDays <= 5 ? 'hábiles' : 'corridos'}. El envío y la recepción deben registrarse por separado una vez verificados.`;
+          const noteText = `Se emitió "${activeLetterMeta.title}" por el saldo registrado de ${formatCLP(totalDebt)} (${monthsCount} mes(es)), otorgando un plazo de ${collectionLetterNoticeDays} días ${collectionLetterNoticeDays <= 5 ? 'hábiles' : 'corridos'}.`;
           addUnitNote(currentCommunity.id, unit.id, {
             type: noteType,
             text: noteText,
@@ -20677,7 +20738,7 @@ _Administración ARANPRO_`;
             onClick={(e) => { if (e.target === e.currentTarget) setCollectionLetterUnit(null); }}
             className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-xs overflow-hidden no-print"
           >
-            <div className="w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[94vh] max-h-[94vh]">
+            <div className="w-full max-w-5xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[94vh] max-h-[94vh]">
               
               {/* 1. BARRA SUPERIOR FIJA (FLEX-SHRINK-0) */}
               <div className="flex-shrink-0 p-3 sm:p-4 bg-slate-900 text-white flex flex-col gap-2.5 border-b border-slate-800">
@@ -20693,13 +20754,13 @@ _Administración ARANPRO_`;
                       Volver a Unidades
                     </button>
                     <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold ${
-                      monthsCount >= 3 ? 'bg-rose-950 text-rose-300 border border-rose-700' : 'bg-[#0F3D2E] text-[#D4B895]'
+                      isSevereLetter ? 'bg-rose-950 text-rose-300 border border-rose-700' : 'bg-[#0F3D2E] text-[#D4B895]'
                     }`}>
                       <FileText className="w-5 h-5" />
                     </div>
                     <div>
                       <h3 className="text-sm font-black text-white flex items-center gap-2">
-                        Centro de Cobranza & Notificaciones Legales
+                        Centro de Cartas de Cobranza &amp; Corte Art. 20
                         <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-[#D4B895]">
                           {unitFullName}
                         </span>
@@ -20710,20 +20771,30 @@ _Administración ARANPRO_`;
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro', currentCommunity, unit, unit.owner))}
-                      className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors"
+                      disabled={letterDirectSendState.status === 'sending'}
+                      onClick={() => handleSendLetterDirectlyInPlatform(normalizedLetterType)}
+                      className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white border border-emerald-400/50 font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                      title="Enviar esta carta inmediatamente con su PDF oficial adjunto al correo registrado de la unidad"
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1.5 text-white" />
+                      {letterDirectSendState.status === 'sending' ? 'Enviando PDF…' : 'Enviar Carta PDF al Correo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(activeLetterMeta.filePrefix, currentCommunity, unit, unit.owner))}
+                      className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
                       title="Imprimir documento oficial o guardar en PDF"
                     >
                       <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                      Imprimir / Guardar en PDF
+                      Imprimir / Guardar PDF
                     </button>
                     <button
                       type="button"
                       onClick={() => setCollectionLetterUnit(null)}
-                      className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800"
+                      className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
                       title="Cerrar ventana"
                     >
                       ✕
@@ -20733,98 +20804,134 @@ _Administración ARANPRO_`;
 
                 {/* PESTAÑAS DE NAVEGACIÓN PRINCIPAL */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <button
                       type="button"
                       onClick={() => setCollectionLetterActiveTab('carta')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all cursor-pointer ${
                         collectionLetterActiveTab === 'carta'
                           ? 'bg-[#D4B895] text-[#0A291F] shadow-xs'
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}
                     >
                       <FileText className="w-3.5 h-3.5 mr-1.5" />
-                      1. Carta Formal (Imprimible & PDF)
+                      1. Carta Formal (6 Modelos PDF)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCollectionLetterActiveTab('email')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all cursor-pointer ${
+                        collectionLetterActiveTab === 'email'
+                          ? 'bg-[#0F3D2E] text-[#D4B895] border border-[#D4B895] shadow-xs'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      <Mail className="w-3.5 h-3.5 mr-1.5" />
+                      2. Enviar por Correo en Plataforma
                     </button>
                     <button
                       type="button"
                       onClick={() => setCollectionLetterActiveTab('whatsapp')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all cursor-pointer ${
                         collectionLetterActiveTab === 'whatsapp'
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}
                     >
                       <MessageCircle className="w-3.5 h-3.5 mr-1.5" />
-                      2. Enviar por WhatsApp (Predefinidos)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCollectionLetterActiveTab('email')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all ${
-                        collectionLetterActiveTab === 'email'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      <Mail className="w-3.5 h-3.5 mr-1.5" />
-                      3. Enviar por Correo (Plantillas)
+                      3. Enviar por WhatsApp
                     </button>
                   </div>
 
-                  {collectionLetterActiveTab === 'carta' && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setCollectionLetterType('preventiva')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                          !isPrejudicial
-                            ? 'bg-white text-slate-900 font-black'
-                            : 'bg-slate-800 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Preventiva (1-2 Meses)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCollectionLetterType('prejudicial')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-black transition-all ${
-                          isPrejudicial
-                            ? 'bg-rose-600 text-white shadow-xs'
-                            : 'bg-slate-800 text-rose-300 hover:text-white'
-                        }`}
-                      >
-                        ⚡ Prejudicial
-                      </button>
-                      <select
-                        value={collectionLetterNoticeDays}
-                        onChange={(e) => setCollectionLetterNoticeDays(Number(e.target.value))}
-                        className="bg-slate-800 text-white text-xs font-bold rounded-lg px-2 py-1 border border-slate-700"
-                        title="Plazo concedido para regularización"
-                      >
-                        <option value={3}>3 días hábiles</option>
-                        <option value={5}>5 días hábiles</option>
-                        <option value={10}>10 días corridos</option>
-                        <option value={15}>15 días corridos</option>
-                      </select>
-                    </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-400">Plazo:</span>
+                    <select
+                      value={collectionLetterNoticeDays}
+                      onChange={(e) => setCollectionLetterNoticeDays(Number(e.target.value))}
+                      className="bg-slate-800 text-white text-xs font-bold rounded-lg px-2 py-1 border border-slate-700"
+                      title="Plazo concedido para regularización"
+                    >
+                      <option value={3}>3 días hábiles</option>
+                      <option value={5}>5 días hábiles</option>
+                      <option value={10}>10 días corridos</option>
+                      <option value={15}>15 días corridos</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* SELECTOR RÁPIDO DE LAS 6 CARTAS LEGALES */}
+                {collectionLetterActiveTab === 'carta' && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {Object.values(COLLECTION_LETTER_TYPES).map((lt) => {
+                      const active = normalizedLetterType === lt.id;
+                      const isCut = lt.id === 'corte_aviso_1' || lt.id === 'corte_aviso_2';
+                      return (
+                        <button
+                          key={lt.id}
+                          type="button"
+                          onClick={() => {
+                            setCollectionLetterType(lt.id);
+                            setSelectedEmailTemplate(lt.id);
+                            setCustomEmailSubject('');
+                            setCustomEmailBody('');
+                            setLetterSavedInBitacora(false);
+                            setLetterDirectSendState({ status: 'idle', message: '' });
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                            active
+                              ? isCut
+                                ? 'bg-rose-600 text-white font-black shadow-xs'
+                                : 'bg-white text-slate-950 font-black shadow-xs'
+                              : isCut
+                              ? 'bg-rose-950/70 text-rose-200 hover:bg-rose-900 border border-rose-800/60'
+                              : 'bg-slate-800 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {lt.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* BANNER DE ESTADO DE ENVÍO DIRECTO */}
+              {letterDirectSendState.status !== 'idle' && (
+                <div
+                  className={`px-4 py-2.5 text-xs font-bold flex items-center justify-between border-b ${
+                    letterDirectSendState.status === 'sent'
+                      ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                      : letterDirectSendState.status === 'error'
+                      ? 'bg-rose-50 text-rose-900 border-rose-200'
+                      : 'bg-[#F5F4EF] text-[#0F3D2E] border-[#D4B895]'
+                  }`}
+                >
+                  <span>{letterDirectSendState.message}</span>
+                  {letterDirectSendState.status !== 'sending' && (
+                    <button
+                      type="button"
+                      onClick={() => setLetterDirectSendState({ status: 'idle', message: '' })}
+                      className="text-[11px] underline ml-3 cursor-pointer"
+                    >
+                      Ocultar
+                    </button>
                   )}
                 </div>
-              </div>
+              )}
 
               {/* 2. CUERPO CON SCROLL COMPLETO (FLEX-1 OVERFLOW-Y-AUTO) */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100/70">
                 
-                {/* VISTA 1: CARTA FORMAL IMPRIMIBLE */}
+                {/* VISTA 1: CARTA FORMAL IMPRIMIBLE (6 MODELOS LEY 21.442) */}
                 {collectionLetterActiveTab === 'carta' && (
                   <div className="space-y-4 max-w-3xl mx-auto">
                     
-                    {/* Alerta de notificación activa */}
-                    <div className="p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="text-slate-500">Documento activo:</span>
-                        <strong className={isPrejudicial ? 'text-rose-700' : 'text-[#0F3D2E]'}>
-                          {isPrejudicial ? 'Carta de cobranza prejudicial' : 'Carta de Cobranza Preventiva y Recordatorio'}
+                    {/* Barra de estado del documento activo */}
+                    <div className="p-3 bg-white rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-slate-500">Carta seleccionada:</span>
+                        <strong className={isSevereLetter ? 'text-rose-700' : 'text-[#0F3D2E]'}>
+                          {activeLetterMeta.title}
                         </strong>
                         <span className="text-slate-400">• Plazo: {collectionLetterNoticeDays} días</span>
                       </div>
@@ -20832,7 +20939,7 @@ _Administración ARANPRO_`;
                         type="button"
                         onClick={handleRegisterInBitacora}
                         disabled={letterSavedInBitacora}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center transition-all ${
+                        className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center transition-all cursor-pointer ${
                           letterSavedInBitacora
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
                             : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
@@ -20846,177 +20953,25 @@ _Administración ARANPRO_`;
                         ) : (
                           <>
                             <ClipboardList className="w-3.5 h-3.5 mr-1 text-amber-800" />
-                            Registrar preparación en bitácora
+                            Registrar emisión en bitácora
                           </>
                         )}
                       </button>
                     </div>
 
-                    {/* HOJA DE CARTA COMPLETA (ESTÁNDAR MAESTRO FAMILIA 3 EN 1 HOJA) */}
+                    {/* HOJA DE CARTA COMPLETA (UNIFICADA CON EL GENERADOR DE PDF POR CORREO) */}
                     <div
                       id="collection-letter-printable-doc"
                       className="print-area bg-white p-6 sm:p-8 rounded-2xl shadow-sm text-slate-900"
                     >
-                      <div className="collection-letter closing-record">
-                        <FinanceHeader
-                          community={currentCommunity}
-                          title={isPrejudicial ? 'Carta de cobranza prejudicial' : 'Carta de cobranza preventiva'}
-                          reference={`${unitFullName} · ${new Date().toLocaleDateString('es-CL')}`}
-                        />
-
-                        <FinanceHero
-                          items={[
-                            ['Saldo a regularizar', formatCLP(totalDebt)],
-                            ['Mora registrada', `${monthsCount} ${monthsCount === 1 ? 'mes' : 'meses'}`],
-                            ['Plazo regularización', `${collectionLetterNoticeDays} ${collectionLetterNoticeDays <= 5 ? 'días hábiles' : 'días'}`],
-                            ['Unidad', unitFullName]
-                          ]}
-                        />
-
-                        <div className="finance-holder">
-                          <div>
-                            <span className="finance-identity-k">Copropietario titular</span>
-                            <b>{unit.owner || 'Sin informar'}</b>
-                          </div>
-                          <div>
-                            <span className="finance-identity-k">RUT titular</span>
-                            <b>{unit.rut || 'Sin informar'}</b>
-                          </div>
-                          <div>
-                            <span className="finance-identity-k">Correo y prorrateo</span>
-                            <b>{unit.email || 'Sin correo'} · {unit.sharePercentage || 0}%</b>
-                          </div>
-                        </div>
-
-                        {/* Referencia Formal original */}
-                        <div className={`mt-2 px-3.5 py-2 rounded-xl border text-[11px] font-black uppercase tracking-wider ${
-                          isPrejudicial
-                            ? 'bg-rose-50 text-rose-900 border-rose-300'
-                            : 'bg-[#F5F4EF] text-[#0F3D2E] border-[#D4B895]'
-                        }`}>
-                          REF: {isPrejudicial
-                            ? 'REQUERIMIENTO EXTRAJUDICIAL DE PAGO DE GASTOS COMUNES'
-                            : 'AVISO RECORDATORIO DE GASTOS COMUNES Y ESTADO DE CUENTA PENDIENTE'}
-                        </div>
-
-                        {/* Cuerpo legal original según tipo de carta */}
-                        {isPrejudicial ? (
-                          <div className="space-y-2 text-justify text-xs sm:text-[13px] text-slate-800 leading-relaxed mt-2">
-                            <p className="m-0">
-                              <strong>DE NUESTRA CONSIDERACIÓN:</strong>
-                            </p>
-                            <p className="m-0">
-                              La administración de {currentCommunity.name} solicita revisar y regularizar el saldo de la unidad {unitFullName}. La cartola registra {formatCLP(totalDebt)} pendientes al emitir esta comunicación. Este saldo puede incluir cargos del período actual y saldos anteriores. Revise sus vencimientos en el estado de cuenta.
-                            </p>
-                            <div className="collection-debt">
-                              <h4>Estado de cuenta pendiente de pago</h4>
-                              <table>
-                                <tbody>
-                                  {[
-                                    ['Cuota del período', fin.currentCharge],
-                                    ['Cargos individuales', fin.extraCharge],
-                                    ['Cuota del convenio', fin.repactedInstallment],
-                                    ['Saldo anterior fuera de convenio', fin.previousDebt],
-                                    ['Crédito anterior', -fin.creditBalance],
-                                    ['Abonos registrados', -fin.paidAmount],
-                                    ['Saldo pendiente', totalDebt]
-                                  ]
-                                    .filter(([label, value]) => value !== 0 || label === 'Saldo pendiente')
-                                    .map(([label, value]) => (
-                                      <tr
-                                        className={label === 'Saldo pendiente' ? 'collection-total' : ''}
-                                        key={label}
-                                      >
-                                        <td>{label}</td>
-                                        <td>{formatCLP(value)}</td>
-                                      </tr>
-                                    ))}
-                                </tbody>
-                              </table>
-                            </div>
-                            <p className="m-0">
-                              Revise los cargos y abonos de su unidad. Si ya realizó el pago, indique la fecha y el número de operación para conciliarlo. También puede solicitar un convenio sujeto al acuerdo del comité.
-                            </p>
-                            <p className="m-0">
-                              La administración solicita su respuesta dentro de {collectionLetterNoticeDays} días {collectionLetterNoticeDays <= 5 ? 'hábiles' : 'corridos'} desde la recepción. En caso de persistir un saldo vencido, la administración podrá evaluar las acciones de cobro que correspondan. El artículo 32 de la Ley N° 21.442 regula el mérito ejecutivo de los avisos de cobro firmados por el administrador.
-                            </p>
-                          </div>
-                        ) : (
-                          <div className="space-y-2 text-justify text-xs sm:text-[13px] text-slate-800 leading-relaxed mt-2">
-                            <p className="m-0">
-                              Estimado(a) copropietario(a), la cuenta de {unitFullName} registra el siguiente saldo.
-                            </p>
-                            <div className="collection-debt">
-                              <h4>Estado de cuenta pendiente de pago</h4>
-                              <table>
-                                <tbody>
-                                  <tr>
-                                    <td>Cobro del Mes en Curso:</td>
-                                    <td>{formatCLP(currentMonthCost)}</td>
-                                  </tr>
-                                  {previousDebtAmount > 0 && (
-                                    <tr>
-                                      <td>Saldo Pendiente Acumulado:</td>
-                                      <td>{formatCLP(previousDebtAmount)}</td>
-                                    </tr>
-                                  )}
-                                  <tr className="collection-total">
-                                    <td>Total Saldo a Regularizar:</td>
-                                    <td>{formatCLP(totalDebt)}</td>
-                                  </tr>
-                                </tbody>
-                              </table>
-                            </div>
-                            <p className="m-0">
-                              El oportuno cumplimiento de los gastos comunes resulta vital para sostener la continuidad operativa de la comunidad: mantención y certificación reglamentaria de ascensores, funcionamiento de grupos electrógenos, salas de bombas, seguridad, aseo y pago previsional del personal de conserjería.
-                            </p>
-                            <p className="m-0">
-                              Agradeceremos gestionar la cancelación del monto antes indicado dentro de un plazo de <strong>{collectionLetterNoticeDays} días</strong>. En caso de requerir facilidades de pago, repactación en cuotas o si considera que este saldo ya ha sido pagado, rogamos enviar el comprobante de transferencia a la brevedad para realizar la debida conciliación bancaria.
-                            </p>
-                          </div>
-                        )}
-
-                        {/* Datos bancarios oficiales originales a ancho completo */}
-                        <div className="mt-2 px-4 py-2.5 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
-                          <h4 className="font-black uppercase text-[#0F3D2E] mb-1.5 text-[11px] flex items-center m-0">
-                            <DollarSign className="w-3.5 h-3.5 mr-1 text-[#D4B895]" />
-                            Datos Oficiales para Transferencia o Depósito
-                          </h4>
-                          <div className="collection-bank-grid">
-                            <div>
-                              <span className="text-[10px] text-slate-400 block uppercase font-bold">Banco:</span>
-                              <strong className="text-slate-800">{bank.bank || 'Sin informar'}</strong>
-                            </div>
-                            <div>
-                              <span className="text-[10px] text-slate-400 block uppercase font-bold">Tipo de Cuenta:</span>
-                              <strong className="text-slate-800">{bank.accountType || 'Sin informar'}</strong>
-                            </div>
-                            <div>
-                              <span className="text-[10px] text-slate-400 block uppercase font-bold">N° Cuenta:</span>
-                              <strong className="text-slate-800 font-mono">{bank.accountNumber || 'Por regularizar'}</strong>
-                            </div>
-                            <div>
-                              <span className="text-[10px] text-slate-400 block uppercase font-bold">RUT Titular:</span>
-                              <strong className="text-slate-800 font-mono">{bank.rut || currentCommunity.rut || 'Comunidad'}</strong>
-                            </div>
-                          </div>
-                          <div className="collection-bank-foot">
-                            <span>Titular: <strong>{bank.holderName || currentCommunity.name}</strong></span>
-                            <span>Enviar comprobante a: <strong>{bank.email || companySettings.email || 'pagos@aranpro.cl'}</strong> indicando la unidad <strong>{unitFullName}</strong></span>
-                          </div>
-                        </div>
-
-                        <FinanceResidentClosingBand
-                          community={currentCommunity}
-                          company={companySettings}
-                          heading="¿Ya transferiste? Informa tu pago"
-                        />
-
-                        <FinanceFooter
-                          community={currentCommunity}
-                          label={`${isPrejudicial ? 'Carta de cobranza prejudicial' : 'Carta de cobranza preventiva'} · Página 1 de 1`}
-                        />
-                      </div>
+                      <CollectionLetterSheet
+                        community={currentCommunity}
+                        companySettings={companySettings}
+                        unit={unit}
+                        fin={fin}
+                        letterType={normalizedLetterType}
+                        noticeDays={collectionLetterNoticeDays}
+                      />
                     </div>
                   </div>
                 )}
@@ -21150,20 +21105,23 @@ _Administración ARANPRO_`;
                               key={tpl.id}
                               type="button"
                               onClick={() => {
+                                setCollectionLetterType(tpl.id);
                                 setSelectedEmailTemplate(tpl.id);
                                 setCustomEmailSubject(tpl.subject);
                                 setCustomEmailBody(tpl.body);
                               }}
-                              className={`p-2.5 rounded-xl text-left border transition-all text-xs flex flex-col justify-between ${
+                              className={`p-2.5 rounded-xl text-left border transition-all text-xs flex flex-col justify-between cursor-pointer ${
                                 isSelected
-                                  ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-500/20 text-blue-950 font-bold'
+                                  ? 'bg-[#F5F4EF] border-[#0F3D2E] ring-2 ring-[#D4B895] text-[#0F3D2E] font-bold'
                                   : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                               }`}
                             >
-                              <div className="flex items-center justify-between mb-1">
+                              <div className="flex items-center justify-between mb-1 gap-1">
                                 <span className="font-bold text-[11px]">{tpl.title}</span>
-                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${
-                                  tpl.id === 'prejudicial' ? 'bg-rose-100 text-rose-800' : 'bg-blue-100 text-blue-800'
+                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded shrink-0 ${
+                                  ['prejudicial', 'corte_aviso_1', 'corte_aviso_2'].includes(tpl.id)
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-emerald-100 text-emerald-800'
                                 }`}>
                                   {tpl.badge}
                                 </span>
@@ -21177,10 +21135,10 @@ _Administración ARANPRO_`;
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                            Destinatario (Email):
+                            Correo(s) Destinatario(s) (separados por coma):
                           </label>
                           <input
-                            type="email"
+                            type="text"
                             value={currentEmRecipient}
                             onChange={(e) => setCustomEmailRecipient(e.target.value)}
                             placeholder="copropietario@correo.cl"
@@ -21200,38 +21158,40 @@ _Administración ARANPRO_`;
                         </div>
                       </div>
 
-                      {/* Textarea de Cuerpo de Correo */}
+                      {/* Nota adicional editable */}
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Cuerpo del Mensaje (editable):
+                          Nota complementaria en el correo (se adjunta automáticamente el PDF oficial firmado de la carta):
                         </label>
                         <textarea
-                          rows={11}
+                          rows={5}
                           value={currentEmBody}
                           onChange={(e) => setCustomEmailBody(e.target.value)}
-                          className="w-full p-3 font-mono text-xs rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 leading-relaxed"
+                          className="w-full p-3 font-mono text-xs rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#0F3D2E] leading-relaxed"
                         />
                       </div>
 
-                      {/* Botones de Envío Correo */}
+                      {/* Botones de Envío Directo en Plataforma */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
                         <button
                           type="button"
                           onClick={handleCopyEmail}
-                          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center transition-all"
-                          title="Copiar asunto y texto para pegar en Gmail o Webmail"
+                          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center transition-all cursor-pointer"
                         >
                           <Copy className="w-3.5 h-3.5 mr-1.5" />
-                          {copiedFeedback === 'email' ? '¡Asunto y Mensaje Copiados!' : 'Copiar para Gmail / Webmail'}
+                          {copiedFeedback === 'email' ? '¡Texto Copiado!' : 'Copiar Texto'}
                         </button>
 
                         <button
                           type="button"
-                          onClick={handleOpenEmail}
-                          className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs rounded-xl flex items-center shadow-md transition-all cursor-pointer"
+                          disabled={letterDirectSendState.status === 'sending'}
+                          onClick={() => handleSendLetterDirectlyInPlatform()}
+                          className="px-5 py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] disabled:opacity-60 text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-md transition-all cursor-pointer"
                         >
-                          <Mail className="w-4 h-4 mr-2" />
-                          ✉️ Abrir en Aplicación de Correo (Outlook / Mail)
+                          <Send className="w-4 h-4 mr-2 text-[#D4B895]" />
+                          {letterDirectSendState.status === 'sending'
+                            ? 'Generando PDF y Enviando…'
+                            : '📨 Enviar Carta + PDF Ahora desde Plataforma'}
                         </button>
                       </div>
                     </div>
@@ -21248,19 +21208,28 @@ _Administración ARANPRO_`;
                   <span>• Mora: <strong className="text-slate-800">{monthsCount} mes(es)</strong></span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro', currentCommunity, unit, unit.owner))}
-                    className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors"
+                    disabled={letterDirectSendState.status === 'sending'}
+                    onClick={() => handleSendLetterDirectlyInPlatform(normalizedLetterType)}
+                    className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5 mr-1.5" />
+                    {letterDirectSendState.status === 'sending' ? 'Enviando…' : 'Enviar al Correo (con PDF)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(activeLetterMeta.filePrefix, currentCommunity, unit, unit.owner))}
+                    className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
                     🖨️ Imprimir / Guardar PDF
                   </button>
                   <button
                     type="button"
-                    onClick={() => downloadHtmlDocument('collection-letter-printable-doc', unitDocumentName(isPrejudicial ? 'Carta_Prejudicial' : 'Carta_Cobro', currentCommunity, unit, unit.owner) + '.html')}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl flex items-center transition-colors"
+                    onClick={() => downloadHtmlDocument('collection-letter-printable-doc', unitDocumentName(activeLetterMeta.filePrefix, currentCommunity, unit, unit.owner) + '.html')}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
                     title="Descargar copia oficial HTML"
                   >
                     <Download className="w-3.5 h-3.5 mr-1" />
@@ -21890,6 +21859,41 @@ _Administración ARANPRO_`;
           </div>
         );
       })()}
+
+      {currentCommunity && (
+        <UnitDocumentsDispatchModal
+          isOpen={Boolean(unitMailDispatchConfig)}
+          initialMode={unitMailDispatchConfig?.mode || 'single'}
+          initialUnit={unitMailDispatchConfig?.unit || null}
+          initialDocType={unitMailDispatchConfig?.docType || 'colilla'}
+          initialAudience={unitMailDispatchConfig?.audience || ''}
+          community={currentCommunity}
+          companySettings={companySettings}
+          communityTotals={calculateCommunityTotals(currentCommunity)}
+          onClose={() => setUnitMailDispatchConfig(null)}
+          onAddUnitNote={addUnitNote}
+          onRecordReceiptMail={recordReceiptMail}
+          onOpenPreviewDocument={({ unit, docType, noticeDays, payment }) => {
+            setUnitMailDispatchConfig(null);
+            if (docType === 'colilla') {
+              setActiveUnitBill(unit);
+            } else if (docType === 'ultimo_recibo' && payment) {
+              setActivePaymentReceipt({ communityId: currentCommunity.id, paymentId: payment.id });
+            } else if (docType === 'estado_cuenta') {
+              setActiveDropdownUnitId(unit.id);
+              setActiveTab('unidades');
+              setUnitsSubTab('cuenta_corriente');
+            } else {
+              setCollectionLetterUnit(unit);
+              setCollectionLetterType(docType);
+              setCollectionLetterNoticeDays(noticeDays || 5);
+              setCollectionLetterActiveTab('carta');
+              setLetterSavedInBitacora(false);
+              setLetterDirectSendState({ status: 'idle', message: '' });
+            }
+          }}
+        />
+      )}
 
       <ContextualHelpAssistant
         isOpen={helpOpen}
