@@ -5479,114 +5479,219 @@ _Administración ARANPRO_`;
         {/* TAB 2: UNIDADES / CASAS / LOCALES */}
         {activeTab === 'unidades' && currentCommunity && (
           <div className="space-y-4">
-            {/* BARRA SUPERIOR UNIFICADA DE UNIDADES */}
-            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs">
-              {/* Título e identificación de la sub-sección activa */}
-              <div className="flex items-center space-x-3 shrink-0">
-                {unitsSubTab === 'nomina' ? (
-                  <>
-                    <div className="p-2.5 bg-[#0F3D2E]/10 text-[#0F3D2E] rounded-2xl border border-[#0F3D2E]/20 shrink-0">
-                      <Home className="w-5 h-5 text-[#0F3D2E]" />
-                    </div>
-                    <div>
-                      <div className="flex items-center space-x-2 flex-wrap">
-                        <h3 className="text-base font-black text-slate-900 tracking-tight whitespace-nowrap">
-                          Nómina de {getUnitLabel(currentCommunity.type, true)}
-                        </h3>
-                        <span className="text-[10px] font-bold bg-[#F5F4EF] text-slate-700 px-2 py-0.5 rounded-full border border-slate-200 shrink-0">
-                          {currentCommunity.units.length} viviendas
-                        </span>
-                        <span className="text-[9.5px] font-bold text-slate-400 border border-slate-200 px-1.5 py-0.5 rounded-md hidden sm:inline-block">
-                          Ley N° 21.442
-                        </span>
+            {/* BARRA SUPERIOR UNIFICADA DE UNIDADES (EN 2 NIVELES ORDENADOS PARA QUE NINGÚN BOTÓN SE CORTE) */}
+            <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+              {/* NIVEL 1: Título de la sub-sección + Acciones principales rápidas */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center space-x-3 min-w-0">
+                  {unitsSubTab === 'nomina' ? (
+                    <>
+                      <div className="p-2.5 bg-[#0F3D2E]/10 text-[#0F3D2E] rounded-2xl border border-[#0F3D2E]/20 shrink-0">
+                        <Home className="w-5 h-5 text-[#0F3D2E]" />
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Copropietarios, pagadores asignados, saldos al día y convenios de repactación
-                      </p>
-                    </div>
-                  </>
-                ) : unitsSubTab === 'cuenta_corriente' ? (
-                  <>
-                    <div className="p-2.5 bg-[#0F3D2E] text-[#D4B895] rounded-2xl shadow-xs shrink-0">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center space-x-2 flex-wrap">
-                        <h3 className="text-base font-black text-slate-900 tracking-tight whitespace-nowrap">
-                          Cartola y Cuenta Corriente Individual
-                        </h3>
-                        <span className="text-[9.5px] bg-[#0F3D2E]/10 text-[#0F3D2E] font-black px-2 py-0.5 rounded-full border border-[#0F3D2E]/20 uppercase">
-                          Ley N° 21.442 • Art. 6°
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Historial cronológico de cobros y abonos por copropietario con extracto oficial imprimible
-                      </p>
-                    </div>
-                  </>
-                ) : unitsSubTab === 'validar_pagos' ? (
-                  <>
-                    <div className="p-2.5 bg-gradient-to-br from-[#0F3D2E] to-[#14533d] text-white rounded-2xl shadow-xs shrink-0">
-                      <CheckCircle2 className="w-5 h-5 text-[#D4B895]" />
-                    </div>
-                    <div>
-                      <div className="flex items-center space-x-2 flex-wrap">
-                        <h3 className="text-base font-black text-slate-900 tracking-tight whitespace-nowrap">
-                          Validación de Pagos Notificados por Vecinos
-                        </h3>
-                        {pendingPaymentsCount > 0 ? (
-                          <span className="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full animate-pulse">
-                            {pendingPaymentsCount} por revisar
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-black text-slate-900 tracking-tight">
+                            Nómina de {getUnitLabel(currentCommunity.type, true)}
+                          </h3>
+                          <span className="text-[10px] font-bold bg-[#F5F4EF] text-slate-700 px-2 py-0.5 rounded-full border border-slate-200">
+                            {currentCommunity.units.length} viviendas
                           </span>
-                        ) : (
-                          <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full">
-                            Al día
+                          <span className="text-[9.5px] font-bold text-slate-400 border border-slate-200 px-1.5 py-0.5 rounded-md hidden sm:inline-block">
+                            Ley N° 21.442
                           </span>
-                        )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Copropietarios, pagadores asignados, saldos al día y convenios de repactación
+                        </p>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Cotejo de transferencias y emisión de Recibos de Pago Oficiales Foliados
-                      </p>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="p-2.5 bg-gradient-to-br from-[#0F3D2E] to-[#14533d] text-white rounded-2xl shadow-xs shrink-0">
-                      <CreditCard className="w-5 h-5 text-[#D4B895]" />
-                    </div>
-                    <div>
-                      <div className="flex items-center space-x-2 flex-wrap">
-                        <h3 className="text-base font-black text-slate-900 tracking-tight whitespace-nowrap">
-                          Conciliación de Pagos (Cartola Bancaria)
-                        </h3>
-                        <span className="text-[9.5px] bg-[#0F3D2E]/10 text-[#0F3D2E] font-black px-2 py-0.5 rounded-full border border-[#0F3D2E]/20 uppercase">
-                          Ley N° 21.442 • Art. 6° y Art. 14°
-                        </span>
+                    </>
+                  ) : unitsSubTab === 'cuenta_corriente' ? (
+                    <>
+                      <div className="p-2.5 bg-[#0F3D2E] text-[#D4B895] rounded-2xl shadow-xs shrink-0">
+                        <FileText className="w-5 h-5" />
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Cruce predictivo de transferencias, prevención de duplicados y emisión de recibos
-                      </p>
-                    </div>
-                  </>
-                )}
-              </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-black text-slate-900 tracking-tight">
+                            Cartola y Cuenta Corriente Individual
+                          </h3>
+                          <span className="text-[9.5px] bg-[#0F3D2E]/10 text-[#0F3D2E] font-black px-2 py-0.5 rounded-full border border-[#0F3D2E]/20 uppercase">
+                            Ley N° 21.442 • Art. 6°
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Historial cronológico de cobros y abonos por copropietario con extracto oficial imprimible
+                        </p>
+                      </div>
+                    </>
+                  ) : unitsSubTab === 'validar_pagos' ? (
+                    <>
+                      <div className="p-2.5 bg-gradient-to-br from-[#0F3D2E] to-[#14533d] text-white rounded-2xl shadow-xs shrink-0">
+                        <CheckCircle2 className="w-5 h-5 text-[#D4B895]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-black text-slate-900 tracking-tight">
+                            Validación de Pagos Notificados por Vecinos
+                          </h3>
+                          {pendingPaymentsCount > 0 ? (
+                            <span className="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full animate-pulse">
+                              {pendingPaymentsCount} por revisar
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full">
+                              Al día
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Cotejo de transferencias y emisión de Recibos de Pago Oficiales Foliados
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="p-2.5 bg-gradient-to-br from-[#0F3D2E] to-[#14533d] text-white rounded-2xl shadow-xs shrink-0">
+                        <CreditCard className="w-5 h-5 text-[#D4B895]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-black text-slate-900 tracking-tight">
+                            Conciliación de Pagos (Cartola Bancaria)
+                          </h3>
+                          <span className="text-[9.5px] bg-[#0F3D2E]/10 text-[#0F3D2E] font-black px-2 py-0.5 rounded-full border border-[#0F3D2E]/20 uppercase">
+                            Ley N° 21.442 • Art. 6° y Art. 14°
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Cruce predictivo de transferencias, prevención de duplicados y emisión de recibos
+                        </p>
+                      </div>
+                    </>
+                  )}
+                </div>
 
-              {/* Acciones contextuales a la derecha (Ordenadas y no amontonadas) */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {unitsSubTab === 'nomina' ? (
-                  <>
-                    {/* Botón Principal: + Agregar Casa */}
+                {/* Acciones primarias a la derecha del Nivel 1 */}
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  {unitsSubTab === 'nomina' ? (
+                    <>
+                      {/* Botón Principal: + Agregar Casa */}
+                      <button
+                        type="button"
+                        onClick={() => setShowNewUnitModal(true)}
+                        className="px-3.5 py-2 bg-gradient-to-r from-[#0F3D2E] to-[#14533d] hover:from-[#0A291F] hover:to-[#0F3D2E] text-[#D4B895] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs cursor-pointer transition-all"
+                        title="Registrar una nueva vivienda en la comunidad"
+                      >
+                        <Plus className="w-4 h-4 mr-1 text-[#D4B895]" />
+                        Agregar {getUnitLabel(currentCommunity.type, false)}
+                      </button>
+
+                      {/* Enlace destacado a Validar Pagos */}
+                      <button
+                        type="button"
+                        onClick={() => setUnitsSubTab('validar_pagos')}
+                        className={`px-3 py-2 font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer ${
+                          pendingPaymentsCount > 0
+                            ? 'bg-amber-400 text-slate-950 border border-amber-500 animate-pulse'
+                            : 'bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895]'
+                        }`}
+                        title="Ir a Validar Pagos informados por vecinos"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                        <span>Validar Pagos ({pendingPaymentsCount}) →</span>
+                      </button>
+                    </>
+                  ) : unitsSubTab === 'cuenta_corriente' ? (
                     <button
                       type="button"
-                      onClick={() => setShowNewUnitModal(true)}
-                      className="px-3.5 py-2 bg-gradient-to-r from-[#0F3D2E] to-[#14533d] hover:from-[#0A291F] hover:to-[#0F3D2E] text-[#D4B895] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs cursor-pointer transition-all"
-                      title="Registrar una nueva vivienda en la comunidad"
+                      onClick={() => setUnitsSubTab('nomina')}
+                      className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer"
                     >
-                      <Plus className="w-4 h-4 mr-1 text-[#D4B895]" />
-                      + Agregar {getUnitLabel(currentCommunity.type, false)}
+                      <Home className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                      <span>← Volver a Nómina de Casas</span>
                     </button>
+                  ) : unitsSubTab === 'validar_pagos' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setUnitsSubTab('registro_pagos')}
+                        className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer"
+                        title="Ir a la sub-sección de Conciliación de Pagos con Cartola Bancaria"
+                      >
+                        <CreditCard className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                        <span>Conciliar Cartola →</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnitsSubTab('nomina')}
+                        className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer"
+                        title="Volver a la nómina de viviendas"
+                      >
+                        <Home className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                        <span>Nómina Casas →</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openBankStatementUploadModal()}
+                        className="px-3.5 py-2 bg-gradient-to-r from-[#0F3D2E] to-[#14533d] hover:from-[#0A291F] hover:to-[#0F3D2E] text-[#D4B895] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-all cursor-pointer"
+                        title="Subir archivo o pegar texto de cartola bancaria con reconocimiento automático inteligente y revisión visual previa"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                        📂 Subir Cartola (Auto-Match)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openQuickBankPayment()}
+                        className="px-3 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-black text-xs rounded-xl flex items-center shadow-xs transition-all cursor-pointer"
+                        title="Registrar un pago individual buscando por N° de casa, nombre o RUT"
+                      >
+                        <Zap className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                        ⚡ Registro Manual
+                      </button>
+                      <button
+                        type="button"
+                        onClick={exportPaymentsToCSV}
+                        className="px-3 py-2 bg-white hover:bg-slate-50 text-[#0F3D2E] border border-slate-300 font-bold text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 mr-1" />
+                        Exportar (.CSV)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnitsSubTab('validar_pagos')}
+                        className={`px-3 py-2 font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer ${
+                          pendingPaymentsCount > 0
+                            ? 'bg-amber-400 text-slate-950 border border-amber-500 animate-pulse'
+                            : 'bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895]'
+                        }`}
+                        title="Ir a Validar Pagos informados por vecinos"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                        <span>Validar Pagos ({pendingPaymentsCount}) →</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnitsSubTab('nomina')}
+                        className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer"
+                        title="Volver a la nómina de viviendas"
+                      >
+                        <Home className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                        <span>Nómina Casas →</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
 
-                    {/* Enviar Colillas Masivas directo en Plataforma */}
+              {/* NIVEL 2 (SOLO EN NÓMINA): Barra de herramientas agrupada (Correos, Registros PDF y Excel) 100% visible */}
+              {unitsSubTab === 'nomina' && (
+                <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Grupo 1: Despacho de Correos y Pruebas */}
                     <button
                       type="button"
                       onClick={() =>
@@ -5596,14 +5701,13 @@ _Administración ARANPRO_`;
                           audience: 'ALL'
                         })
                       }
-                      className="px-3 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                      className="px-3 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
                       title="Enviar colillas, estados de cuenta o recibos por correo masivo directo desde la plataforma con PDF adjunto"
                     >
-                      <Mail className="w-3.5 h-3.5 mr-1 text-[#D4B895]" />
+                      <Mail className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
                       Enviar Colillas
                     </button>
 
-                    {/* Enviar Cartas de Cobranza y Corte Art. 20 Masivas directo en Plataforma */}
                     <button
                       type="button"
                       onClick={() =>
@@ -5613,14 +5717,13 @@ _Administración ARANPRO_`;
                           audience: 'CON_DEUDA'
                         })
                       }
-                      className="px-3 py-2 bg-rose-900 hover:bg-rose-950 text-white border border-rose-300/40 font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                      className="px-3 py-1.5 bg-rose-900 hover:bg-rose-950 text-white border border-rose-300/40 font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
                       title="Despachar masivamente cartas de recordatorio (1 mes), morosidad (+1 mes), prejudicial o avisos de corte Art. 20 (3+ meses) con PDF oficial adjunto"
                     >
                       <Send className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
                       Cartas Masivas
                     </button>
 
-                    {/* Simulador Seguro de Casa de Prueba para enviar todos los formatos al correo propio */}
                     <button
                       type="button"
                       onClick={() =>
@@ -5629,165 +5732,68 @@ _Administración ARANPRO_`;
                           docType: 'corte_aviso_1'
                         })
                       }
-                      className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
+                      className="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
                       title="Simular una Casa de Prueba con deuda y enviarte las cartas, colilla, estado de cuenta y recibo a tu propio correo sin alterar las casas reales"
                     >
                       🧪 Casa Prueba
                     </button>
 
-                    {/* Reporte Oficial Ley 21.442 */}
+                    <div className="hidden sm:block h-5 w-[1px] bg-slate-200 mx-0.5" />
+
+                    {/* Grupo 2: Registros Oficiales PDF */}
                     <button
                       type="button"
                       onClick={() => setShowOfficialRegistryModal(true)}
-                      className="px-3 py-2 bg-white hover:bg-slate-50 text-[#0F3D2E] border border-slate-300 font-bold text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
+                      className="px-3 py-1.5 bg-white hover:bg-slate-50 text-[#0F3D2E] border border-slate-300 font-bold text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
                       title="Ver y exportar a PDF el Registro Oficial de Copropietarios exigido por la Ley N° 21.442"
                     >
-                      <FileCheck className="w-3.5 h-3.5 mr-1 text-[#0F3D2E]" />
+                      <FileCheck className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
                       Registro Ley 21.442
                     </button>
 
-                    {/* Reporte Simplificado Solo Financiero */}
                     <button
                       type="button"
                       onClick={() => {
                         setFinancialRegistryScope('ALL');
                         setShowFinancialRegistryModal(true);
                       }}
-                      className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
+                      className="px-3 py-1.5 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
                       title="Ver e imprimir en PDF el Registro Financiero Simplificado (último cobro, deuda arrastrada, origen GC/multas, último pago, último registro y estado)"
                     >
                       <DollarSign className="w-3.5 h-3.5 mr-1 text-[#0F3D2E]" />
                       Registro Financiero
                     </button>
+                  </div>
 
-                    {/* Control Segmentado Excel: Importar | Exportar */}
-                    <div className="inline-flex rounded-xl shadow-2xs border border-slate-300 bg-slate-50 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImportRawText('');
-                          setImportParsedUnits([]);
-                          setImportReplaceAll(false);
-                          setShowImportExcelModal(true);
-                        }}
-                        className="px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-white rounded-lg transition-all flex items-center cursor-pointer"
-                        title="Subir archivo Excel con lista de unidades y deudas"
-                      >
-                        <Upload className="w-3.5 h-3.5 mr-1 text-slate-500" />
-                        Importar
-                      </button>
-                      <div className="w-[1px] bg-slate-200 my-1"></div>
-                      <button
-                        type="button"
-                        onClick={exportUnitsToCSV}
-                        className="px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-white rounded-lg transition-all flex items-center cursor-pointer"
-                        title="Exportar nómina de unidades a planilla Excel (.CSV)"
-                      >
-                        <Download className="w-3.5 h-3.5 mr-1 text-slate-500" />
-                        Exportar
-                      </button>
-                    </div>
-
-                    {/* Enlace elegante a Validar Pagos */}
+                  {/* Grupo 3: Control Segmentado Excel: Importar | Exportar */}
+                  <div className="inline-flex rounded-xl shadow-2xs border border-slate-300 bg-slate-50 p-0.5">
                     <button
                       type="button"
-                      onClick={() => setUnitsSubTab('validar_pagos')}
-                      className={`px-3 py-2 font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer ${
-                        pendingPaymentsCount > 0
-                          ? 'bg-amber-400 text-slate-950 border border-amber-500 animate-pulse'
-                          : 'bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895]'
-                      }`}
-                      title="Ir a Validar Pagos informados por vecinos"
+                      onClick={() => {
+                        setImportRawText('');
+                        setImportParsedUnits([]);
+                        setImportReplaceAll(false);
+                        setShowImportExcelModal(true);
+                      }}
+                      className="px-2.5 py-1 text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-white rounded-lg transition-all flex items-center cursor-pointer"
+                      title="Subir archivo Excel con lista de unidades y deudas"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                      <span>Validar Pagos ({pendingPaymentsCount}) →</span>
+                      <Upload className="w-3.5 h-3.5 mr-1 text-slate-500" />
+                      Importar
                     </button>
-                  </>
-                ) : unitsSubTab === 'cuenta_corriente' ? (
-                  <>
+                    <div className="w-[1px] bg-slate-200 my-1" />
                     <button
                       type="button"
-                      onClick={() => setUnitsSubTab('nomina')}
-                      className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer"
+                      onClick={exportUnitsToCSV}
+                      className="px-2.5 py-1 text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-white rounded-lg transition-all flex items-center cursor-pointer"
+                      title="Exportar nómina de unidades a planilla Excel (.CSV)"
                     >
-                      <Home className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
-                      <span>← Volver a Nómina de Casas</span>
+                      <Download className="w-3.5 h-3.5 mr-1 text-slate-500" />
+                      Exportar
                     </button>
-                  </>
-                ) : unitsSubTab === 'validar_pagos' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setUnitsSubTab('registro_pagos')}
-                      className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer"
-                      title="Ir a la sub-sección de Conciliación de Pagos con Cartola Bancaria"
-                    >
-                      <CreditCard className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
-                      <span>Conciliar Cartola →</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUnitsSubTab('nomina')}
-                      className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer"
-                      title="Volver a la nómina de viviendas"
-                    >
-                      <Home className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
-                      <span>Nómina Casas →</span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => openBankStatementUploadModal()}
-                      className="px-3.5 py-2 bg-gradient-to-r from-[#0F3D2E] to-[#14533d] hover:from-[#0A291F] hover:to-[#0F3D2E] text-[#D4B895] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-all cursor-pointer"
-                      title="Subir archivo o pegar texto de cartola bancaria con reconocimiento automático inteligente y revisión visual previa"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                      📂 Subir Cartola (Auto-Match)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openQuickBankPayment()}
-                      className="px-3 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-black text-xs rounded-xl flex items-center shadow-xs transition-all cursor-pointer"
-                      title="Registrar un pago individual buscando por N° de casa, nombre o RUT"
-                    >
-                      <Zap className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                      ⚡ Registro Manual
-                    </button>
-                    <button
-                      type="button"
-                      onClick={exportPaymentsToCSV}
-                      className="px-3 py-2 bg-white hover:bg-slate-50 text-[#0F3D2E] border border-slate-300 font-bold text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5 mr-1" />
-                      Exportar (.CSV)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUnitsSubTab('validar_pagos')}
-                      className={`px-3 py-2 font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer ${
-                        pendingPaymentsCount > 0
-                          ? 'bg-amber-400 text-slate-950 border border-amber-500 animate-pulse'
-                          : 'bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895]'
-                      }`}
-                      title="Ir a Validar Pagos informados por vecinos"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                      <span>Validar Pagos ({pendingPaymentsCount}) →</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUnitsSubTab('nomina')}
-                      className="px-3 py-2 bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-2xs transition-all cursor-pointer"
-                      title="Volver a la nómina de viviendas"
-                    >
-                      <Home className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
-                      <span>Nómina Casas →</span>
-                    </button>
-                  </>
-                )}
-              </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {unitsSubTab === 'nomina' ? (
