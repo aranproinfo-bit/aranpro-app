@@ -397,7 +397,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [selectedFinancialFilter, setSelectedFinancialFilter] = useState('ALL'); // 'ALL' | 'AL_DIA' | 'DEUDA_1_MES' | 'DEUDA_2_MESES' | 'DEUDA_3_MAS' | 'A_FAVOR' | 'REPACTADO'
   const [showOfficialRegistryModal, setShowOfficialRegistryModal] = useState(false);
   const [showFinancialRegistryModal, setShowFinancialRegistryModal] = useState(false);
-  const [financialRegistryScope, setFinancialRegistryScope] = useState('ALL'); // 'ALL' | 'CON_DEUDA' | 'CON_ATRASO' | 'AL_DIA'
+  const [financialRegistryScope, setFinancialRegistryScope] = useState('ALL'); // 'ALL' | 'AL_DIA' | 'CON_ABONO_MES' | 'DEUDA_CON_ABONO' | 'DEUDA_SIN_ABONO' | 'CON_DEUDA' | 'CON_ATRASO'
+  const [financialRegistryGroupMode, setFinancialRegistryGroupMode] = useState(false);
   const [unitMailDispatchConfig, setUnitMailDispatchConfig] = useState(null);
   const [letterDirectSendState, setLetterDirectSendState] = useState({ status: 'idle', message: '' });
   const [bitacoraUnit, setBitacoraUnit] = useState(null);
@@ -19881,15 +19882,20 @@ _Administración ARANPRO_`;
 
         const allDetails = allUnits.map(buildUnitFinancialDetail);
         const filteredDetails = allDetails.filter(({ fin }) => {
+          const paid = fin.paidAmount || 0;
+          if (financialRegistryScope === 'AL_DIA') return fin.pendingDebt <= 0;
+          if (financialRegistryScope === 'CON_ABONO_MES') return paid > 0;
+          if (financialRegistryScope === 'DEUDA_CON_ABONO') return fin.pendingDebt > 0 && paid > 0;
+          if (financialRegistryScope === 'DEUDA_SIN_ABONO') return fin.pendingDebt > 0 && paid <= 0;
           if (financialRegistryScope === 'CON_DEUDA') return fin.pendingDebt > 0;
           if (financialRegistryScope === 'CON_ATRASO') return fin.pendingDebt > 0 && (fin.previousDebt > 0 || fin.monthsInDebt >= 2);
-          if (financialRegistryScope === 'AL_DIA') return fin.pendingDebt <= 0;
           return true;
         });
 
         const calcSummary = (rows) =>
           rows.reduce(
             (acc, { unit, fin, isFineCharge }) => {
+              const paid = fin.paidAmount || 0;
               acc.count += 1;
               acc.sharePct += parseFloat(unit.sharePercentage) || 0;
               acc.baseGcTotal += fin.currentCharge || 0;
@@ -19905,15 +19911,29 @@ _Administración ARANPRO_`;
               acc.previousDebtTotal += fin.previousDebt || 0;
               acc.creditBeforeTotal += fin.creditBalance || 0;
               acc.totalExigible += fin.totalBilledThisPeriod || 0;
-              acc.totalPaidMonth += fin.paidAmount || 0;
+              acc.totalPaidMonth += paid;
               acc.totalPendingDebt += fin.pendingDebt || 0;
               acc.totalFavorBalance += fin.favorBalance || 0;
 
+              if (paid > 0) {
+                acc.conAbonoTotalCount += 1;
+                acc.conAbonoTotalPaid += paid;
+              }
+
               if (fin.pendingDebt <= 0) {
                 acc.alDiaCount += 1;
+                acc.alDiaPaidTotal += paid;
                 if (fin.favorBalance > 0) acc.aFavorCount += 1;
               } else {
                 acc.conDeudaCount += 1;
+                if (paid > 0) {
+                  acc.deudaConAbonoCount += 1;
+                  acc.deudaConAbonoPaid += paid;
+                  acc.deudaConAbonoPending += fin.pendingDebt;
+                } else {
+                  acc.deudaSinAbonoCount += 1;
+                  acc.deudaSinAbonoPending += fin.pendingDebt;
+                }
                 if (fin.previousDebt > 0 || fin.monthsInDebt >= 2) {
                   acc.conAtrasoCount += 1;
                   acc.conAtrasoDebt += fin.pendingDebt;
@@ -19946,8 +19966,16 @@ _Administración ARANPRO_`;
               totalPendingDebt: 0,
               totalFavorBalance: 0,
               alDiaCount: 0,
+              alDiaPaidTotal: 0,
               aFavorCount: 0,
+              conAbonoTotalCount: 0,
+              conAbonoTotalPaid: 0,
               conDeudaCount: 0,
+              deudaConAbonoCount: 0,
+              deudaConAbonoPaid: 0,
+              deudaConAbonoPending: 0,
+              deudaSinAbonoCount: 0,
+              deudaSinAbonoPending: 0,
               soloMesCount: 0,
               soloMesDebt: 0,
               conAtrasoCount: 0,
@@ -19961,9 +19989,12 @@ _Administración ARANPRO_`;
         const summary = calcSummary(filteredDetails);
         const scopeLabelMap = {
           ALL: 'Nómina completa',
-          CON_DEUDA: 'Unidades con deuda',
-          CON_ATRASO: 'Unidades con atraso anterior',
-          AL_DIA: 'Unidades al día'
+          AL_DIA: 'Unidades al día',
+          CON_ABONO_MES: 'Unidades que han dado abono / pago en el mes',
+          DEUDA_CON_ABONO: 'Unidades con deuda que dieron abono parcial',
+          DEUDA_SIN_ABONO: 'Unidades con deuda y sin ningún abono ($0)',
+          CON_DEUDA: 'Todas las unidades con deuda',
+          CON_ATRASO: 'Unidades con atraso anterior'
         };
 
         const exportFinancialRegistryCSV = () => {
@@ -20033,7 +20064,179 @@ _Administración ARANPRO_`;
           URL.revokeObjectURL(url);
         };
 
-        const pdfFileName = `Registro_Financiero_${currentCommunity.name.replace(/\s+/g, '_')}_${activePeriodShort.replace(/\s+/g, '_')}`;
+        const scopeFileSuffix = financialRegistryScope === 'ALL' ? '' : `_${financialRegistryScope}`;
+        const pdfFileName = `Registro_Financiero_${currentCommunity.name.replace(/\s+/g, '_')}_${activePeriodShort.replace(/\s+/g, '_')}${scopeFileSuffix}`;
+
+        // Función auxiliar para renderizar una fila de unidad en la tabla financiera
+        const renderFinancialUnitRow = (item, idx) => {
+          const { unit, fin, isFineCharge } = item;
+          const hasSubUsers = Array.isArray(unit.additionalUsers) && unit.additionalUsers.length > 0;
+          const mainSub = hasSubUsers ? unit.additionalUsers[0] : null;
+          const hasPeriodAbono = (fin.paidAmount || 0) > 0;
+
+          return (
+            <tr key={unit.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
+              {/* 1. Unidad y Alícuota */}
+              <td className="px-2 py-1.5 font-black align-top">
+                {unit.tower ? `${unit.tower} • ` : ''}{unitSingular} {unit.number}
+                <span className="block text-[8px] text-slate-400 font-normal">{unit.sharePercentage}% alíc.</span>
+              </td>
+
+              {/* 2. Copropietario / Responsable de Pago (sin correo ni teléfono) */}
+              <td className="px-2 py-1.5 align-top break-words">
+                <span className="font-bold text-slate-900 block">{unit.owner}</span>
+                <span className="font-mono text-[8.5px] text-slate-500 block">{unit.rut || 'S/RUT'}</span>
+                {!unit.payerSameAsOwner && mainSub && (
+                  <span className="text-[8px] font-semibold text-[#0F3D2E] block">
+                    Pagador: {mainSub.name}
+                  </span>
+                )}
+                {unit.isCommittee && (
+                  <span className="text-[8px] font-black text-[#0F3D2E] block">
+                    🛡️ {unit.committeeRole || 'Comité'}
+                  </span>
+                )}
+              </td>
+
+              {/* 3. Último Cobro del Período */}
+              <td className="px-2 py-1.5 text-right font-mono align-top whitespace-nowrap">
+                <span className="font-bold text-slate-900 block">{formatCLP(fin.currentCharge)}</span>
+                {fin.extraCharge > 0 && (
+                  <span className="text-[8px] font-bold text-amber-800 block">
+                    + {formatCLP(fin.extraCharge)} {isFineCharge ? 'Multa' : 'Extra'}
+                  </span>
+                )}
+                {fin.repactedInstallment > 0 && (
+                  <span className="text-[8px] font-bold text-amber-900 block">
+                    + {formatCLP(fin.repactedInstallment)} Conv.
+                  </span>
+                )}
+              </td>
+
+              {/* 4. Deuda Arrastrada (Saldo Anterior) */}
+              <td className="px-2 py-1.5 text-right font-mono align-top whitespace-nowrap">
+                {fin.previousDebt > 0 ? (
+                  <div>
+                    <span className="font-bold text-rose-600 block">{formatCLP(fin.previousDebt)}</span>
+                    <span className="text-[8px] text-rose-700 font-sans block">
+                      {fin.monthsInDebt >= 3 ? `${fin.monthsInDebt}m acum.` : 'Saldo anterior'}
+                    </span>
+                  </div>
+                ) : fin.creditBalance > 0 ? (
+                  <div>
+                    <span className="font-bold text-emerald-700 block">+ {formatCLP(fin.creditBalance)}</span>
+                    <span className="text-[8px] text-emerald-700 font-sans block">Favor anterior</span>
+                  </div>
+                ) : (
+                  <span className="text-slate-400">$ 0</span>
+                )}
+              </td>
+
+              {/* 5. Origen / Concepto (Gasto Común, Multa, Extra, Convenio) */}
+              <td className="px-2 py-1.5 align-top break-words">
+                <span
+                  className={`font-bold block ${
+                    item.originTone === 'rose'
+                      ? 'text-rose-800'
+                      : item.originTone === 'amber'
+                      ? 'text-amber-900'
+                      : 'text-emerald-800'
+                  }`}
+                >
+                  {item.originTitle}
+                </span>
+                <span className="text-[8px] text-slate-500 block leading-tight">
+                  {item.originDetail}
+                </span>
+              </td>
+
+              {/* 6. Último Pago / Abono */}
+              <td className="px-2 py-1.5 text-right align-top break-words">
+                <span
+                  className={`font-mono font-bold block ${
+                    item.lastPaymentAmount > 0 ? 'text-emerald-800' : 'text-slate-400'
+                  }`}
+                >
+                  {item.lastPaymentText}
+                </span>
+                <span className="text-[8px] text-slate-500 block leading-tight">
+                  {item.lastPaymentMeta}
+                </span>
+                {fin.pendingDebt > 0 && hasPeriodAbono && (
+                  <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[7.5px] font-black">
+                    Abonó {formatCLP(fin.paidAmount)} este mes
+                  </span>
+                )}
+              </td>
+
+              {/* 7. Último Registro */}
+              <td className="px-2 py-1.5 align-top break-words">
+                <span className="font-bold text-slate-800 block">{item.lastRecordTitle}</span>
+                <span className="text-[8px] text-slate-500 block leading-tight">
+                  {item.lastRecordMeta}
+                </span>
+              </td>
+
+              {/* 8. Estado / Saldo Final */}
+              <td className="px-2 py-1.5 text-right font-bold align-top whitespace-nowrap">
+                {fin.favorBalance > 0 ? (
+                  <div>
+                    <span className="font-mono text-emerald-700 block">+ {formatCLP(fin.favorBalance)}</span>
+                    <span className="text-[8px] font-bold text-emerald-800 block">Saldo a Favor</span>
+                  </div>
+                ) : fin.pendingDebt > 0 ? (
+                  <div>
+                    <span className="font-mono text-rose-600 block">- {formatCLP(fin.pendingDebt)}</span>
+                    <span
+                      className={`text-[8px] font-bold block ${
+                        hasPeriodAbono
+                          ? 'text-teal-800'
+                          : fin.monthsInDebt >= 3
+                          ? 'text-rose-800'
+                          : 'text-amber-800'
+                      }`}
+                    >
+                      {hasPeriodAbono
+                        ? `Con abono (${fin.monthsInDebt}m)`
+                        : fin.monthsInDebt >= 3
+                        ? `Sin abono · Art. 20 (${fin.monthsInDebt}m)`
+                        : `Sin abono (${fin.monthsInDebt}m)`}
+                    </span>
+                  </div>
+                ) : (
+                  <div>
+                    <span className="text-emerald-800 font-black block">Al Día</span>
+                    <span className="text-[8px] font-mono text-slate-400 block">$ 0</span>
+                  </div>
+                )}
+              </td>
+            </tr>
+          );
+        };
+
+        const committeeSections = [
+          {
+            id: 'sec_al_dia',
+            title: `I. ${unitPlural} al Día / Pago Completo (${activePeriodShort})`,
+            toneBg: 'bg-emerald-900/95 text-white',
+            subToneBg: 'bg-emerald-50 text-emerald-950 border-t border-emerald-200',
+            rows: filteredDetails.filter((d) => d.fin.pendingDebt <= 0)
+          },
+          {
+            id: 'sec_deuda_con_abono',
+            title: `II. ${unitPlural} con Deuda que Dieron Abono en el Mes`,
+            toneBg: 'bg-teal-900 text-white',
+            subToneBg: 'bg-teal-50 text-teal-950 border-t border-teal-200',
+            rows: filteredDetails.filter((d) => d.fin.pendingDebt > 0 && (d.fin.paidAmount || 0) > 0)
+          },
+          {
+            id: 'sec_deuda_sin_abono',
+            title: `III. ${unitPlural} con Deuda y Sin Ningún Abono en el Mes ($0)`,
+            toneBg: 'bg-rose-950 text-white',
+            subToneBg: 'bg-rose-50 text-rose-950 border-t border-rose-200',
+            rows: filteredDetails.filter((d) => d.fin.pendingDebt > 0 && (d.fin.paidAmount || 0) <= 0)
+          }
+        ].filter((sec) => sec.rows.length > 0);
 
         return (
           <div
@@ -20042,101 +20245,126 @@ _Administración ARANPRO_`;
           >
             <div className="w-full max-w-6xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[94vh] max-h-[94vh] print:h-auto print:max-h-none print:border-none print:shadow-none print:max-w-none print:rounded-none">
 
-              {/* Barra Superior Fija (No imprimible) */}
-              <div className="flex-shrink-0 p-3 sm:p-4 bg-slate-900 text-white flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 border-b border-slate-800 no-print">
-                <div className="flex items-center space-x-3 flex-wrap gap-y-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowFinancialRegistryModal(false)}
-                    className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-[#D4B895] hover:text-white border border-slate-700 font-black text-xs rounded-xl flex items-center transition-all cursor-pointer shadow-xs"
-                  >
-                    <ChevronLeft className="w-4 h-4 mr-1 text-[#D4B895]" />
-                    Volver a Unidades
-                  </button>
-                  <div className="hidden sm:flex items-center space-x-2">
-                    <div className="w-8 h-8 rounded-xl bg-[#0F3D2E] text-[#D4B895] flex items-center justify-center font-bold">
-                      <DollarSign className="w-4 h-4" />
+              {/* Barra Superior Fija (No imprimible) en 2 niveles limpios para selección del Comité */}
+              <div className="flex-shrink-0 p-3 sm:p-4 bg-slate-900 text-white space-y-2.5 border-b border-slate-800 no-print">
+                {/* Nivel 1: Título y botones de exportación / impresión */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center space-x-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowFinancialRegistryModal(false)}
+                      className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-[#D4B895] hover:text-white border border-slate-700 font-black text-xs rounded-xl flex items-center transition-all cursor-pointer shadow-xs"
+                    >
+                      <ChevronLeft className="w-4 h-4 mr-1 text-[#D4B895]" />
+                      Volver a Unidades
+                    </button>
+                    <div className="hidden sm:flex items-center space-x-2">
+                      <div className="w-8 h-8 rounded-xl bg-[#0F3D2E] text-[#D4B895] flex items-center justify-center font-bold">
+                        <DollarSign className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs sm:text-sm font-black text-white">
+                          Registro Financiero de Copropietarios • {activePeriodFull}
+                        </h3>
+                        <p className="text-[10px] text-slate-400">
+                          {currentCommunity.name} • {scopeLabelMap[financialRegistryScope]} ({summary.count} de {allUnits.length} {unitPlural.toLowerCase()})
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-xs sm:text-sm font-black text-white">
-                        Registro Financiero de Copropietarios • {activePeriodFull}
-                      </h3>
-                      <p className="text-[10px] text-slate-400">
-                        {currentCommunity.name} • Versión ejecutiva solo financiera ({summary.count} de {allUnits.length} {unitPlural.toLowerCase()})
-                      </p>
-                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFinancialRegistryGroupMode((v) => !v)}
+                      className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center transition-all cursor-pointer border ${
+                        financialRegistryGroupMode
+                          ? 'bg-[#D4B895] text-[#0A291F] border-[#D4B895] font-black'
+                          : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                      }`}
+                      title="Separar la tabla impresa en 3 bloques con subtotales para el Comité: 1) Al Día, 2) Deuda con Abono y 3) Deuda sin Abono"
+                    >
+                      📑 {financialRegistryGroupMode ? 'Agrupado p/ Comité: Sí' : 'Agrupar p/ Comité'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFinancialRegistryModal(false);
+                        setShowOfficialRegistryModal(true);
+                      }}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                      title="Cambiar al Registro Oficial completo con correos, teléfonos, vehículos y mascotas"
+                    >
+                      <FileCheck className="w-3.5 h-3.5 mr-1 text-[#D4B895]" />
+                      Registro Legal
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => printDocumentDirectly('financial-registry-printable-doc', pdfFileName)}
+                      className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                      Imprimir / Guardar en PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadHtmlDocument('financial-registry-printable-doc', `${pdfFileName}.html`)}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1" />
+                      HTML
+                    </button>
+                    <button
+                      type="button"
+                      onClick={exportFinancialRegistryCSV}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1" />
+                      CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowFinancialRegistryModal(false)}
+                      className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
+                      title="Cerrar modal"
+                    >
+                      ✕
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Selector rápido de alcance para imprimir toda la comunidad o solo morosos */}
-                  <div className="inline-flex rounded-xl bg-slate-800 p-0.5 border border-slate-700 text-[10.5px] font-bold">
-                    {[
-                      { id: 'ALL', label: `Todas (${globalSummary.count})` },
-                      { id: 'CON_DEUDA', label: `Con Deuda (${globalSummary.conDeudaCount})` },
-                      { id: 'CON_ATRASO', label: `Atraso Ant. (${globalSummary.conAtrasoCount})` },
-                      { id: 'AL_DIA', label: `Al Día (${globalSummary.alDiaCount})` }
-                    ].map((opt) => (
+                {/* Nivel 2: Selector de Filtros para Presentación al Comité (Abonos vs Deuda sin Abono) */}
+                <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#D4B895] mr-1">
+                    Filtrar vista p/ Comité:
+                  </span>
+                  {[
+                    { id: 'ALL', label: `Todas (${globalSummary.count})`, activeCls: 'bg-[#0F3D2E] text-[#D4B895] border-[#D4B895]' },
+                    { id: 'AL_DIA', label: `Al Día (${globalSummary.alDiaCount})`, activeCls: 'bg-emerald-700 text-white border-emerald-400' },
+                    { id: 'CON_ABONO_MES', label: `Dieron Abono / Pago (${globalSummary.conAbonoTotalCount})`, activeCls: 'bg-teal-700 text-white border-teal-300' },
+                    { id: 'DEUDA_CON_ABONO', label: `Deuda CON Abono (${globalSummary.deudaConAbonoCount})`, activeCls: 'bg-cyan-700 text-white border-cyan-300' },
+                    { id: 'DEUDA_SIN_ABONO', label: `Deuda SIN Abono (${globalSummary.deudaSinAbonoCount})`, activeCls: 'bg-rose-700 text-white border-rose-300' },
+                    { id: 'CON_DEUDA', label: `Todas con Deuda (${globalSummary.conDeudaCount})`, activeCls: 'bg-amber-700 text-white border-amber-300' },
+                    { id: 'CON_ATRASO', label: `Atraso Ant. (${globalSummary.conAtrasoCount})`, activeCls: 'bg-rose-900 text-rose-100 border-rose-400' }
+                  ].map((opt) => {
+                    const active = financialRegistryScope === opt.id;
+                    return (
                       <button
                         key={opt.id}
                         type="button"
                         onClick={() => setFinancialRegistryScope(opt.id)}
-                        className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                          financialRegistryScope === opt.id
-                            ? 'bg-[#0F3D2E] text-[#D4B895] border border-[#D4B895]/50'
-                            : 'text-slate-300 hover:text-white'
+                        className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                          active
+                            ? `${opt.activeCls} shadow-xs`
+                            : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border-slate-700'
                         }`}
                       >
                         {opt.label}
                       </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFinancialRegistryModal(false);
-                      setShowOfficialRegistryModal(true);
-                    }}
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
-                    title="Cambiar al Registro Oficial completo con correos, teléfonos, vehículos y mascotas"
-                  >
-                    <FileCheck className="w-3.5 h-3.5 mr-1 text-[#D4B895]" />
-                    Registro Legal
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => printDocumentDirectly('financial-registry-printable-doc', pdfFileName)}
-                    className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                    Imprimir / Guardar en PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadHtmlDocument('financial-registry-printable-doc', `${pdfFileName}.html`)}
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 mr-1" />
-                    HTML
-                  </button>
-                  <button
-                    type="button"
-                    onClick={exportFinancialRegistryCSV}
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 mr-1" />
-                    CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowFinancialRegistryModal(false)}
-                    className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800"
-                    title="Cerrar modal"
-                  >
-                    ✕
-                  </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -20152,10 +20380,10 @@ _Administración ARANPRO_`;
 
                     <FinanceHero
                       items={[
-                        ['Unidades al día / Total', `${summary.alDiaCount} de ${summary.count}`],
-                        ['Recaudado en el mes', formatCLP(summary.totalPaidMonth)],
+                        ['Unidades al día / Listadas', `${summary.alDiaCount} de ${summary.count}`],
+                        ['Recaudado / Abonado mes', formatCLP(summary.totalPaidMonth)],
                         ['Deuda arrastrada ant.', formatCLP(summary.previousDebtTotal)],
-                        ['Deuda total exigible', formatCLP(summary.totalPendingDebt)]
+                        ['Deuda pendiente actual', formatCLP(summary.totalPendingDebt)]
                       ]}
                     />
 
@@ -20214,9 +20442,92 @@ _Administración ARANPRO_`;
                       </div>
                     </div>
 
+                    {/* SECCIÓN EJECUTIVA PARA EL COMITÉ: COMPORTAMIENTO DE ABONOS VS DEUDA SIN ABONO (CLICKEABLE EN PANTALLA E IMPRIMIBLE EN PDF) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+                      <div
+                        onClick={() => setFinancialRegistryScope(financialRegistryScope === 'AL_DIA' ? 'ALL' : 'AL_DIA')}
+                        title="Clic para mostrar solo las unidades al día"
+                        className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
+                          financialRegistryScope === 'AL_DIA'
+                            ? 'bg-emerald-100 border-emerald-500 ring-1 ring-emerald-500'
+                            : 'bg-emerald-50/70 hover:bg-emerald-50 border-emerald-200'
+                        }`}
+                      >
+                        <span className="text-[9px] font-black uppercase tracking-wider text-emerald-900 block">
+                          1. Al Día / Pago Total ({globalSummary.alDiaCount})
+                        </span>
+                        <strong className="text-sm font-black font-mono text-emerald-900 block mt-0.5">
+                          {formatCLP(globalSummary.alDiaPaidTotal)}
+                        </strong>
+                        <span className="text-[9.5px] text-emerald-800 block">
+                          Pagado por {globalSummary.alDiaCount} {unitPlural.toLowerCase()} sin deuda
+                        </span>
+                      </div>
+
+                      <div
+                        onClick={() => setFinancialRegistryScope(financialRegistryScope === 'CON_ABONO_MES' ? 'ALL' : 'CON_ABONO_MES')}
+                        title="Clic para filtrar todas las unidades que ingresaron pagos o abonos este mes"
+                        className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
+                          financialRegistryScope === 'CON_ABONO_MES'
+                            ? 'bg-teal-100 border-teal-600 ring-1 ring-teal-600'
+                            : 'bg-teal-50/70 hover:bg-teal-50 border-teal-200'
+                        }`}
+                      >
+                        <span className="text-[9px] font-black uppercase tracking-wider text-teal-900 block">
+                          2. Total Dieron Abono / Pago ({globalSummary.conAbonoTotalCount})
+                        </span>
+                        <strong className="text-sm font-black font-mono text-teal-950 block mt-0.5">
+                          {formatCLP(globalSummary.conAbonoTotalPaid)}
+                        </strong>
+                        <span className="text-[9.5px] text-teal-900 block">
+                          Total recaudado en {activePeriodShort}
+                        </span>
+                      </div>
+
+                      <div
+                        onClick={() => setFinancialRegistryScope(financialRegistryScope === 'DEUDA_CON_ABONO' ? 'ALL' : 'DEUDA_CON_ABONO')}
+                        title="Clic para mostrar solo quienes tienen deuda pero sí dieron un abono parcial este mes"
+                        className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
+                          financialRegistryScope === 'DEUDA_CON_ABONO'
+                            ? 'bg-cyan-100 border-cyan-600 ring-1 ring-cyan-600'
+                            : 'bg-cyan-50/70 hover:bg-cyan-50 border-cyan-200'
+                        }`}
+                      >
+                        <span className="text-[9px] font-black uppercase tracking-wider text-cyan-950 block">
+                          3. Con Deuda + Dieron Abono ({globalSummary.deudaConAbonoCount})
+                        </span>
+                        <strong className="text-sm font-black font-mono text-cyan-950 block mt-0.5">
+                          Abono: {formatCLP(globalSummary.deudaConAbonoPaid)}
+                        </strong>
+                        <span className="text-[9.5px] text-cyan-900 block">
+                          Resta pendiente: <strong>{formatCLP(globalSummary.deudaConAbonoPending)}</strong>
+                        </span>
+                      </div>
+
+                      <div
+                        onClick={() => setFinancialRegistryScope(financialRegistryScope === 'DEUDA_SIN_ABONO' ? 'ALL' : 'DEUDA_SIN_ABONO')}
+                        title="Clic para mostrar solo quienes tienen deuda y NO han dado ningún abono ($0)"
+                        className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
+                          financialRegistryScope === 'DEUDA_SIN_ABONO'
+                            ? 'bg-rose-100 border-rose-600 ring-1 ring-rose-600'
+                            : 'bg-rose-50/70 hover:bg-rose-50 border-rose-200'
+                        }`}
+                      >
+                        <span className="text-[9px] font-black uppercase tracking-wider text-rose-950 block">
+                          4. Con Deuda SIN Abono ({globalSummary.deudaSinAbonoCount})
+                        </span>
+                        <strong className="text-sm font-black font-mono text-rose-800 block mt-0.5">
+                          - {formatCLP(globalSummary.deudaSinAbonoPending)}
+                        </strong>
+                        <span className="text-[9.5px] text-rose-900 block">
+                          Abonado en {activePeriodShort}: <strong>$ 0</strong>
+                        </span>
+                      </div>
+                    </div>
+
                     {/* Glosa Contable Formal */}
                     <p className="text-[10px] text-slate-600 bg-amber-50/80 p-2.5 rounded-xl border border-amber-200 leading-snug">
-                      <strong>Estado Ejecutivo de Cartera y Morosidad (Ley N° 21.442):</strong> Documento simplificado de carácter estrictamente financiero. Consigna por unidad el último cobro del período, saldos arrastrados de meses anteriores, origen de la obligación (gastos comunes ordinarios, multas, cargos individuales o convenios), último pago acreditado, último movimiento registrado y saldo final exigible, resguardando los datos personales de contacto y anexos domésticos.
+                      <strong>Estado Ejecutivo de Cartera y Morosidad (Ley N° 21.442):</strong> Documento simplificado de carácter estrictamente financiero para revisión del Comité de Administración. Consigna por unidad el último cobro del período, saldos arrastrados, origen de la obligación, abonos efectuados vs. saldos sin abono y deuda final exigible, resguardando los datos personales de contacto y anexos domésticos.
                     </p>
 
                     {/* TABLA FINANCIERA HORIZONTAL (TODAS LAS COLUMNAS EN 1 HOJA DE ANCHO) */}
@@ -20239,147 +20550,48 @@ _Administración ARANPRO_`;
                             <th className="px-2 py-2 text-right">Último Cobro ({activePeriodShort})</th>
                             <th className="px-2 py-2 text-right">Deuda Arrastrada</th>
                             <th className="px-2 py-2">Origen / Tipo Deuda</th>
-                            <th className="px-2 py-2 text-right">Último Pago</th>
+                            <th className="px-2 py-2 text-right">Último Pago / Abono</th>
                             <th className="px-2 py-2">Último Registro</th>
                             <th className="px-2 py-2 text-right">Estado / Saldo</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 print:divide-slate-300">
-                          {filteredDetails.map((item, idx) => {
-                            const { unit, fin, isFineCharge } = item;
-                            const hasSubUsers = Array.isArray(unit.additionalUsers) && unit.additionalUsers.length > 0;
-                            const mainSub = hasSubUsers ? unit.additionalUsers[0] : null;
-
-                            return (
-                              <tr key={unit.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
-                                {/* 1. Unidad y Alícuota */}
-                                <td className="px-2 py-1.5 font-black align-top">
-                                  {unit.tower ? `${unit.tower} • ` : ''}{unitSingular} {unit.number}
-                                  <span className="block text-[8px] text-slate-400 font-normal">{unit.sharePercentage}% alíc.</span>
-                                </td>
-
-                                {/* 2. Copropietario / Responsable de Pago (sin correo ni teléfono) */}
-                                <td className="px-2 py-1.5 align-top break-words">
-                                  <span className="font-bold text-slate-900 block">{unit.owner}</span>
-                                  <span className="font-mono text-[8.5px] text-slate-500 block">{unit.rut || 'S/RUT'}</span>
-                                  {!unit.payerSameAsOwner && mainSub && (
-                                    <span className="text-[8px] font-semibold text-[#0F3D2E] block">
-                                      Pagador: {mainSub.name}
-                                    </span>
-                                  )}
-                                  {unit.isCommittee && (
-                                    <span className="text-[8px] font-black text-[#0F3D2E] block">
-                                      🛡️ {unit.committeeRole || 'Comité'}
-                                    </span>
-                                  )}
-                                </td>
-
-                                {/* 3. Último Cobro del Período */}
-                                <td className="px-2 py-1.5 text-right font-mono align-top whitespace-nowrap">
-                                  <span className="font-bold text-slate-900 block">{formatCLP(fin.currentCharge)}</span>
-                                  {fin.extraCharge > 0 && (
-                                    <span className="text-[8px] font-bold text-amber-800 block">
-                                      + {formatCLP(fin.extraCharge)} {isFineCharge ? 'Multa' : 'Extra'}
-                                    </span>
-                                  )}
-                                  {fin.repactedInstallment > 0 && (
-                                    <span className="text-[8px] font-bold text-amber-900 block">
-                                      + {formatCLP(fin.repactedInstallment)} Conv.
-                                    </span>
-                                  )}
-                                </td>
-
-                                {/* 4. Deuda Arrastrada (Saldo Anterior) */}
-                                <td className="px-2 py-1.5 text-right font-mono align-top whitespace-nowrap">
-                                  {fin.previousDebt > 0 ? (
-                                    <div>
-                                      <span className="font-bold text-rose-600 block">{formatCLP(fin.previousDebt)}</span>
-                                      <span className="text-[8px] text-rose-700 font-sans block">
-                                        {fin.monthsInDebt >= 3 ? `${fin.monthsInDebt}m acum.` : 'Saldo anterior'}
-                                      </span>
-                                    </div>
-                                  ) : fin.creditBalance > 0 ? (
-                                    <div>
-                                      <span className="font-bold text-emerald-700 block">+ {formatCLP(fin.creditBalance)}</span>
-                                      <span className="text-[8px] text-emerald-700 font-sans block">Favor anterior</span>
-                                    </div>
-                                  ) : (
-                                    <span className="text-slate-400">$ 0</span>
-                                  )}
-                                </td>
-
-                                {/* 5. Origen / Concepto (Gasto Común, Multa, Extra, Convenio) */}
-                                <td className="px-2 py-1.5 align-top break-words">
-                                  <span
-                                    className={`font-bold block ${
-                                      item.originTone === 'rose'
-                                        ? 'text-rose-800'
-                                        : item.originTone === 'amber'
-                                        ? 'text-amber-900'
-                                        : 'text-emerald-800'
-                                    }`}
-                                  >
-                                    {item.originTitle}
-                                  </span>
-                                  <span className="text-[8px] text-slate-500 block leading-tight">
-                                    {item.originDetail}
-                                  </span>
-                                </td>
-
-                                {/* 6. Último Pago */}
-                                <td className="px-2 py-1.5 text-right align-top break-words">
-                                  <span
-                                    className={`font-mono font-bold block ${
-                                      item.lastPaymentAmount > 0 ? 'text-emerald-800' : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {item.lastPaymentText}
-                                  </span>
-                                  <span className="text-[8px] text-slate-500 block leading-tight">
-                                    {item.lastPaymentMeta}
-                                  </span>
-                                </td>
-
-                                {/* 7. Último Registro */}
-                                <td className="px-2 py-1.5 align-top break-words">
-                                  <span className="font-bold text-slate-800 block">{item.lastRecordTitle}</span>
-                                  <span className="text-[8px] text-slate-500 block leading-tight">
-                                    {item.lastRecordMeta}
-                                  </span>
-                                </td>
-
-                                {/* 8. Estado / Saldo Final */}
-                                <td className="px-2 py-1.5 text-right font-bold align-top whitespace-nowrap">
-                                  {fin.favorBalance > 0 ? (
-                                    <div>
-                                      <span className="font-mono text-emerald-700 block">+ {formatCLP(fin.favorBalance)}</span>
-                                      <span className="text-[8px] font-bold text-emerald-800 block">Saldo a Favor</span>
-                                    </div>
-                                  ) : fin.pendingDebt > 0 ? (
-                                    <div>
-                                      <span className="font-mono text-rose-600 block">- {formatCLP(fin.pendingDebt)}</span>
-                                      <span
-                                        className={`text-[8px] font-bold block ${
-                                          fin.monthsInDebt >= 3 ? 'text-rose-800' : 'text-amber-800'
-                                        }`}
-                                      >
-                                        {fin.monthsInDebt >= 3
-                                          ? `Corte Art. 20 (${fin.monthsInDebt}m)`
-                                          : fin.previousDebt > 0
-                                          ? `Con atraso (${fin.monthsInDebt}m)`
-                                          : 'Mes actual (1m)'}
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div>
-                                      <span className="text-emerald-800 font-black block">Al Día</span>
-                                      <span className="text-[8px] font-mono text-slate-400 block">$ 0</span>
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
+                          {filteredDetails.length === 0 ? (
+                            <tr>
+                              <td colSpan={8} className="px-4 py-6 text-center text-slate-500 font-semibold">
+                                No hay unidades en la categoría «{scopeLabelMap[financialRegistryScope]}» para este período.
+                              </td>
+                            </tr>
+                          ) : financialRegistryGroupMode ? (
+                            committeeSections.map((sec) => {
+                              const secSum = calcSummary(sec.rows);
+                              return (
+                                <React.Fragment key={sec.id}>
+                                  <tr className={`${sec.toneBg} font-black text-[9px] uppercase tracking-wider`}>
+                                    <td colSpan={8} className="px-2.5 py-1.5">
+                                      {sec.title} — {sec.rows.length} {sec.rows.length === 1 ? unitSingular.toLowerCase() : unitPlural.toLowerCase()}
+                                    </td>
+                                  </tr>
+                                  {sec.rows.map((item, idx) => renderFinancialUnitRow(item, idx))}
+                                  <tr className={`${sec.subToneBg} font-bold text-[9px]`}>
+                                    <td colSpan={2} className="px-2.5 py-1.5 text-right uppercase">
+                                      Subtotal sección ({secSum.count} {secSum.count === 1 ? unitSingular.toLowerCase() : unitPlural.toLowerCase()}):
+                                    </td>
+                                    <td className="px-2 py-1.5 text-right font-mono">{formatCLP(secSum.monthBilledTotal)}</td>
+                                    <td className="px-2 py-1.5 text-right font-mono">{formatCLP(secSum.previousDebtTotal)}</td>
+                                    <td className="px-2 py-1.5">Exigible: <strong className="font-mono">{formatCLP(secSum.totalExigible)}</strong></td>
+                                    <td className="px-2 py-1.5 text-right font-mono text-emerald-800">Abonado: {formatCLP(secSum.totalPaidMonth)}</td>
+                                    <td className="px-2 py-1.5" />
+                                    <td className="px-2 py-1.5 text-right font-mono font-black">
+                                      {secSum.totalPendingDebt > 0 ? `- ${formatCLP(secSum.totalPendingDebt)}` : 'Al Día ($ 0)'}
+                                    </td>
+                                  </tr>
+                                </React.Fragment>
+                              );
+                            })
+                          ) : (
+                            filteredDetails.map((item, idx) => renderFinancialUnitRow(item, idx))
+                          )}
 
                           {/* FILA FINAL DE TOTALES DE CARTERA (SE IMPRIME UNA SOLA VEZ AL FINAL DEL LISTADO) */}
                           {filteredDetails.length > 0 && (
