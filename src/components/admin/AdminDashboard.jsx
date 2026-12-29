@@ -400,6 +400,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [financialRegistryScope, setFinancialRegistryScope] = useState('ALL'); // 'ALL' | 'AL_DIA' | 'CON_ABONO_MES' | 'DEUDA_CON_ABONO' | 'DEUDA_SIN_ABONO' | 'CON_DEUDA' | 'CON_ATRASO'
   const [financialRegistryGroupMode, setFinancialRegistryGroupMode] = useState(false);
   const [unitMailDispatchConfig, setUnitMailDispatchConfig] = useState(null);
+  const [unitPendingDelete, setUnitPendingDelete] = useState(null);
   const [letterDirectSendState, setLetterDirectSendState] = useState({ status: 'idle', message: '' });
   const [bitacoraUnit, setBitacoraUnit] = useState(null);
   const [collectionLetterUnit, setCollectionLetterUnit] = useState(null);
@@ -6736,153 +6737,195 @@ _Administración ARANPRO_`;
                                       className="fixed inset-0 z-40"
                                       onClick={() => setActiveDropdownUnitId(null)}
                                     />
-                                    <div className="absolute right-0 z-50 mt-1 w-52 rounded-xl bg-white shadow-xl border border-slate-200 py-1.5 text-left text-xs font-semibold">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveDropdownUnitId(null);
-                                          setNewSubUserForm({ name: '', role: 'Arrendatario(a) / Pagador', rut: '', phone: '', email: '', password: '' });
-                                          const form = {
-                                            ...unit,
-                                            parkingNumber: unit.parkingNumber || '',
-                                            storageNumber: unit.storageNumber || '',
-                                            vehicles: unit.vehicles || '',
-                                            pets: unit.pets || '',
-                                            payerSameAsOwner: unit.payerSameAsOwner !== undefined ? unit.payerSameAsOwner : true,
-                                            additionalUsers: Array.isArray(unit.additionalUsers) ? [...unit.additionalUsers] : [],
-                                            repactacion: unit.repactacion ? { ...unit.repactacion } : {
-                                              active: false,
-                                              totalHistoricalDebt: 0,
-                                              installmentAmount: 0,
-                                              totalInstallments: 0,
-                                              paidInstallments: 0,
-                                              notes: ''
-                                            }
-                                          };
-                                          setEditingUnit({...form,openingUnit:unit,openingForm:form,openingPeriod:currentCommunity.activePeriod});
-                                        }}
-                                        className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center"
-                                      >
-                                        <Edit3 className="w-3.5 h-3.5 mr-2 text-[#0F3D2E]" />
-                                        Configurar Unidad / Ficha
-                                      </button>
-                                      <button type="button" className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50"
-                                        onClick={()=>{
-                                          setActiveDropdownUnitId(null);
-                                          setDebtEvidenceTask({communityId:currentCommunity.id,unit,period:currentCommunity.activePeriod,before:{},changes:{}});
-                                        }}>Expediente y respaldos de deuda</button>
-                                      {fin.pendingDebt > 0 && (
-                                        <>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setActiveDropdownUnitId(null);
-                                              setCollectionLetterUnit(unit);
-                                              setCollectionLetterType(resolveAutoCollectionLetterType(fin, 'corte_aviso_1'));
-                                              setLetterSavedInBitacora(false);
-                                              setLetterDirectSendState({ status: 'idle', message: '' });
-                                            }}
-                                            className="w-full px-3 py-2 text-rose-700 hover:bg-rose-50 flex items-center font-bold"
-                                          >
-                                            <FileText className="w-3.5 h-3.5 mr-2 text-rose-600" />
-                                            {fin.monthsInDebt >= 3
-                                              ? 'Cartas Prejudicial / Corte Art. 20'
-                                              : 'Cartas de Cobranza (1° / 2° Aviso)'}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setActiveDropdownUnitId(null);
-                                              sendEmailBill(unit, resolveAutoCollectionLetterType(fin, 'corte_aviso_1'));
-                                            }}
-                                            className="w-full px-3 py-2 text-rose-800 hover:bg-rose-50 flex items-center font-bold"
-                                          >
-                                            <Send className="w-3.5 h-3.5 mr-2 text-rose-700" />
-                                            Enviar Carta de Cobranza al Correo
-                                          </button>
-                                        </>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveDropdownUnitId(null);
-                                          setBitacoraUnit(unit);
-                                        }}
-                                        className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center"
-                                      >
-                                        <ClipboardList className="w-3.5 h-3.5 mr-2 text-amber-700" />
-                                        Bitácora Cobranza ({notesCount})
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveDropdownUnitId(null);
-                                          toggleUnitCommittee(currentCommunity.id, unit.id);
-                                        }}
-                                        className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center"
-                                      >
-                                        <Shield className="w-3.5 h-3.5 mr-2 text-[#0F3D2E]" />
-                                        {unit.isCommittee ? 'Quitar Permiso Comité' : 'Habilitar como Comité'}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveDropdownUnitId(null);
-                                          setResetPassModalUnit(unit);
-                                        }}
-                                        className="w-full px-3 py-2 text-amber-800 hover:bg-amber-50 flex items-center font-semibold"
-                                        title="Restablecer clave del vecino a su número de vivienda"
-                                      >
-                                        <KeyRound className="w-3.5 h-3.5 mr-2 text-amber-600" />
-                                        Restablecer Clave (a N° {unit.number})
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveDropdownUnitId(null);
-                                          setActiveUnitBill(unit);
-                                        }}
-                                        className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center"
-                                      >
-                                        <Printer className="w-3.5 h-3.5 mr-2 text-slate-500" />
-                                        Ver Colilla PDF
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveDropdownUnitId(null);
-                                          sendEmailBill(unit, 'colilla');
-                                        }}
-                                        className="w-full px-3 py-2 text-blue-800 hover:bg-blue-50 flex items-center font-bold"
-                                      >
-                                        <Mail className="w-3.5 h-3.5 mr-2 text-blue-600" />
-                                        Enviar Documento / Colilla / Recibo
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveDropdownUnitId(null);
-                                          sendWhatsAppReminder(unit);
-                                        }}
-                                        className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center"
-                                      >
-                                        <MessageCircle className="w-3.5 h-3.5 mr-2 text-emerald-600" />
-                                        Enviar por WhatsApp
-                                      </button>
-                                      <div className="border-t border-slate-100 my-1" />
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveDropdownUnitId(null);
-                                          if (confirm(`¿Eliminar ${getUnitLabel(currentCommunity.type, false)} ${unit.number}?`)) {
-                                            deleteUnit(currentCommunity.id, unit.id);
-                                          }
-                                        }}
-                                        className="w-full px-3 py-2 text-rose-600 hover:bg-rose-50 flex items-center"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5 mr-2 text-rose-600" />
-                                        Eliminar Unidad
-                                      </button>
+                                    <div className="absolute right-0 z-50 mt-1.5 w-64 rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden text-left text-xs">
+                                      {/* Cabecera identificadora de la unidad */}
+                                      <div className="px-3.5 py-2.5 bg-[#F5F4EF] border-b border-[#D4B895]/60">
+                                        <span className="font-black text-[#0F3D2E] text-xs block">
+                                          {getUnitLabel(currentCommunity.type, false)} {unit.number}
+                                        </span>
+                                        <span className="text-[10.5px] font-semibold text-slate-600 block truncate">
+                                          {unit.owner}
+                                        </span>
+                                      </div>
+
+                                      {/* SECCIÓN 1: FICHA Y CUENTA */}
+                                      <div className="py-1">
+                                        <span className="px-3.5 pt-1.5 pb-1 block text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                                          Ficha y Cuenta
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            setNewSubUserForm({ name: '', role: 'Arrendatario(a) / Pagador', rut: '', phone: '', email: '', password: '' });
+                                            const form = {
+                                              ...unit,
+                                              parkingNumber: unit.parkingNumber || '',
+                                              storageNumber: unit.storageNumber || '',
+                                              vehicles: unit.vehicles || '',
+                                              pets: unit.pets || '',
+                                              payerSameAsOwner: unit.payerSameAsOwner !== undefined ? unit.payerSameAsOwner : true,
+                                              additionalUsers: Array.isArray(unit.additionalUsers) ? [...unit.additionalUsers] : [],
+                                              repactacion: unit.repactacion ? { ...unit.repactacion } : {
+                                                active: false,
+                                                totalHistoricalDebt: 0,
+                                                installmentAmount: 0,
+                                                totalInstallments: 0,
+                                                paidInstallments: 0,
+                                                notes: ''
+                                              }
+                                            };
+                                            setEditingUnit({ ...form, openingUnit: unit, openingForm: form, openingPeriod: currentCommunity.activePeriod });
+                                          }}
+                                          className="w-full px-3.5 py-2 text-slate-700 hover:bg-[#F5F4EF] hover:text-[#0F3D2E] flex items-center gap-2.5 font-semibold transition-colors cursor-pointer"
+                                        >
+                                          <Edit3 className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                                          <span className="truncate">Configurar Ficha y Convenio</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            setDebtEvidenceTask({ communityId: currentCommunity.id, unit, period: currentCommunity.activePeriod, before: {}, changes: {} });
+                                          }}
+                                          className="w-full px-3.5 py-2 text-slate-700 hover:bg-[#F5F4EF] hover:text-[#0F3D2E] flex items-center gap-2.5 font-semibold transition-colors cursor-pointer"
+                                        >
+                                          <FolderOpen className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                                          <span className="truncate">Expediente y Ajustes de Deuda</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(unit.id);
+                                            setUnitsSubTab('cuenta_corriente');
+                                          }}
+                                          className="w-full px-3.5 py-2 text-slate-700 hover:bg-[#F5F4EF] hover:text-[#0F3D2E] flex items-center gap-2.5 font-semibold transition-colors cursor-pointer"
+                                        >
+                                          <BarChart3 className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                                          <span className="truncate">Ver Estado de Cuenta (Cartola)</span>
+                                        </button>
+                                      </div>
+
+                                      {/* SECCIÓN 2: DOCUMENTOS Y ENVÍO */}
+                                      <div className="py-1 border-t border-slate-100">
+                                        <span className="px-3.5 pt-1.5 pb-1 block text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                                          Documentos y Envío
+                                        </span>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            sendEmailBill(
+                                              unit,
+                                              fin.pendingDebt > 0
+                                                ? resolveAutoCollectionLetterType(fin, 'corte_aviso_1')
+                                                : 'colilla'
+                                            );
+                                          }}
+                                          className="w-full px-3.5 py-2 text-[#0F3D2E] hover:bg-[#F5F4EF] flex items-center gap-2.5 font-bold transition-colors cursor-pointer"
+                                        >
+                                          <Mail className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                                          <span className="truncate">Enviar Documentos al Correo</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            setCollectionLetterUnit(unit);
+                                            setCollectionLetterType(resolveAutoCollectionLetterType(fin, 'corte_aviso_1'));
+                                            setLetterSavedInBitacora(false);
+                                            setLetterDirectSendState({ status: 'idle', message: '' });
+                                          }}
+                                          className="w-full px-3.5 py-2 text-slate-700 hover:bg-[#F5F4EF] hover:text-[#0F3D2E] flex items-center gap-2.5 font-semibold transition-colors cursor-pointer"
+                                        >
+                                          <FileText className="w-3.5 h-3.5 text-rose-700 shrink-0" />
+                                          <span className="truncate">Cartas de Cobranza y Corte</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            setActiveUnitBill(unit);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-slate-700 hover:bg-[#F5F4EF] hover:text-[#0F3D2E] flex items-center gap-2.5 font-semibold transition-colors cursor-pointer"
+                                        >
+                                          <Printer className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                          <span className="truncate">Ver Colilla Individual PDF</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            setBitacoraUnit(unit);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-slate-700 hover:bg-[#F5F4EF] hover:text-[#0F3D2E] flex items-center justify-between gap-2 font-semibold transition-colors cursor-pointer"
+                                        >
+                                          <span className="flex items-center gap-2.5 truncate">
+                                            <ClipboardList className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                            <span className="truncate">Bitácora de Gestión</span>
+                                          </span>
+                                          <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold shrink-0">
+                                            {notesCount}
+                                          </span>
+                                        </button>
+                                      </div>
+
+                                      {/* SECCIÓN 3: ACCESO Y PERMISOS */}
+                                      <div className="py-1 border-t border-slate-100">
+                                        <span className="px-3.5 pt-1.5 pb-1 block text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                                          Permisos y Acceso
+                                        </span>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            toggleUnitCommittee(currentCommunity.id, unit.id);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-slate-700 hover:bg-[#F5F4EF] hover:text-[#0F3D2E] flex items-center gap-2.5 font-semibold transition-colors cursor-pointer"
+                                        >
+                                          <Shield className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                                          <span className="truncate">
+                                            {unit.isCommittee ? 'Quitar Cargo de Comité' : 'Asignar al Comité'}
+                                          </span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            setResetPassModalUnit(unit);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-slate-700 hover:bg-amber-50 hover:text-amber-900 flex items-center gap-2.5 font-semibold transition-colors cursor-pointer"
+                                          title="Restablecer clave del vecino a su número de vivienda"
+                                        >
+                                          <KeyRound className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                          <span className="truncate">Restablecer Clave (a N° {unit.number})</span>
+                                        </button>
+                                      </div>
+
+                                      {/* SECCIÓN 4: ELIMINAR */}
+                                      <div className="py-1 border-t border-slate-100 bg-rose-50/30">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveDropdownUnitId(null);
+                                            setUnitPendingDelete(unit);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-rose-700 hover:bg-rose-50 flex items-center gap-2.5 font-bold transition-colors cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                          <span className="truncate">
+                                            Eliminar {getUnitLabel(currentCommunity.type, false)} {unit.number}
+                                          </span>
+                                        </button>
+                                      </div>
                                     </div>
                                   </>
                                 )}
@@ -19662,7 +19705,7 @@ _Administración ARANPRO_`;
                     className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                    🖨️ Imprimir / Guardar en PDF
+                    Imprimir / Guardar en PDF
                   </button>
                 </div>
               </div>
@@ -20692,7 +20735,7 @@ _Administración ARANPRO_`;
                     className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                    🖨️ Imprimir / Guardar en PDF
+                    Imprimir / Guardar en PDF
                   </button>
                 </div>
               </div>
@@ -20966,172 +21009,122 @@ _Administración ARANPRO_`;
           setLetterSavedInBitacora(true);
         };
 
+        const suggestedLetterId = resolveAutoCollectionLetterType(fin, 'corte_aviso_1');
+
         return (
-          <div 
+          <div
             onClick={(e) => { if (e.target === e.currentTarget) setCollectionLetterUnit(null); }}
             className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-xs overflow-hidden no-print"
           >
             <div className="w-full max-w-5xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[94vh] max-h-[94vh]">
-              
-              {/* 1. BARRA SUPERIOR FIJA (FLEX-SHRINK-0) */}
-              <div className="flex-shrink-0 p-3 sm:p-4 bg-slate-900 text-white flex flex-col gap-2.5 border-b border-slate-800">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
-                  <div className="flex items-center space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => setCollectionLetterUnit(null)}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-[#D4B895] hover:text-white border border-slate-700 font-black text-xs rounded-xl flex items-center transition-all cursor-pointer shadow-xs mr-1"
-                      title="Volver al panel de Unidades"
-                    >
-                      <ChevronLeft className="w-4 h-4 mr-1 text-[#D4B895]" />
-                      Volver a Unidades
-                    </button>
-                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold ${
-                      isSevereLetter ? 'bg-rose-950 text-rose-300 border border-rose-700' : 'bg-[#0F3D2E] text-[#D4B895]'
-                    }`}>
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black text-white flex items-center gap-2">
-                        Centro de Cartas de Cobranza &amp; Corte Art. 20
-                        <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-[#D4B895]">
-                          {unitFullName}
-                        </span>
-                      </h3>
-                      <p className="text-xs text-slate-400">
-                        {unit.owner} • Deuda: <strong className="text-rose-400 font-mono font-bold">{formatCLP(totalDebt)}</strong> ({monthsCount} {monthsCount === 1 ? 'mes' : 'meses impagos'})
-                      </p>
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={letterDirectSendState.status === 'sending'}
-                      onClick={() => handleSendLetterDirectlyInPlatform(normalizedLetterType)}
-                      className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white border border-emerald-400/50 font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
-                      title="Enviar esta carta inmediatamente con su PDF oficial adjunto al correo registrado de la unidad"
-                    >
-                      <Send className="w-3.5 h-3.5 mr-1.5 text-white" />
-                      {letterDirectSendState.status === 'sending' ? 'Enviando PDF…' : 'Enviar Carta PDF al Correo'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(activeLetterMeta.filePrefix, currentCommunity, unit, unit.owner))}
-                      className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
-                      title="Imprimir documento oficial o guardar en PDF"
-                    >
-                      <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                      Imprimir / Guardar PDF
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCollectionLetterUnit(null)}
-                      className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
-                      title="Cerrar ventana"
-                    >
-                      ✕
-                    </button>
+              {/* 1. CABECERA CORPORATIVA ARANPRO LIMPIA Y SIN PESTAÑAS ANTIGUAS */}
+              <div className="flex-shrink-0 px-4 py-3.5 bg-[#0F3D2E] text-white border-b-2 border-[#D4B895] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setCollectionLetterUnit(null)}
+                    className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-[#D4B895] hover:text-white border border-[#D4B895]/40 font-black text-xs rounded-xl flex items-center transition-all cursor-pointer shrink-0"
+                  >
+                    <ChevronLeft className="w-4 h-4 mr-1 text-[#D4B895]" />
+                    Volver
+                  </button>
+
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm sm:text-base font-black text-white">
+                        Cartas de Cobranza y Corte Art. 20
+                      </h3>
+                      <span className="text-[11px] font-black px-2 py-0.5 rounded-lg bg-[#D4B895] text-[#0A291F]">
+                        {unitFullName}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-white/80 truncate mt-0.5">
+                      {unit.owner} • Saldo pendiente:{' '}
+                      <strong className="text-[#D4B895] font-mono">{formatCLP(totalDebt)}</strong> ({monthsCount}{' '}
+                      {monthsCount === 1 ? 'mes' : 'meses en mora'})
+                    </p>
                   </div>
                 </div>
 
-                {/* PESTAÑAS DE NAVEGACIÓN PRINCIPAL */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => setCollectionLetterActiveTab('carta')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all cursor-pointer ${
-                        collectionLetterActiveTab === 'carta'
-                          ? 'bg-[#D4B895] text-[#0A291F] shadow-xs'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      <FileText className="w-3.5 h-3.5 mr-1.5" />
-                      1. Carta Formal (6 Modelos PDF)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCollectionLetterActiveTab('email')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all cursor-pointer ${
-                        collectionLetterActiveTab === 'email'
-                          ? 'bg-[#0F3D2E] text-[#D4B895] border border-[#D4B895] shadow-xs'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      <Mail className="w-3.5 h-3.5 mr-1.5" />
-                      2. Enviar por Correo en Plataforma
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCollectionLetterActiveTab('whatsapp')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all cursor-pointer ${
-                        collectionLetterActiveTab === 'whatsapp'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 mr-1.5" />
-                      3. Enviar por WhatsApp
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-400">Plazo:</span>
+                <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-1.5 bg-black/25 px-2.5 py-1 rounded-xl border border-[#D4B895]/35">
+                    <span className="text-[11px] font-bold text-[#D4B895]">Plazo:</span>
                     <select
                       value={collectionLetterNoticeDays}
                       onChange={(e) => setCollectionLetterNoticeDays(Number(e.target.value))}
-                      className="bg-slate-800 text-white text-xs font-bold rounded-lg px-2 py-1 border border-slate-700"
-                      title="Plazo concedido para regularización"
+                      className="bg-transparent text-white text-xs font-black focus:outline-hidden cursor-pointer"
+                      title="Plazo otorgado en la carta para regularizar"
                     >
-                      <option value={3}>3 días hábiles</option>
-                      <option value={5}>5 días hábiles</option>
-                      <option value={10}>10 días corridos</option>
-                      <option value={15}>15 días corridos</option>
+                      <option value={3} className="text-slate-900">3 días hábiles</option>
+                      <option value={5} className="text-slate-900">5 días hábiles</option>
+                      <option value={10} className="text-slate-900">10 días corridos</option>
+                      <option value={15} className="text-slate-900">15 días corridos</option>
                     </select>
                   </div>
-                </div>
 
-                {/* SELECTOR RÁPIDO DE LAS 6 CARTAS LEGALES */}
-                {collectionLetterActiveTab === 'carta' && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    {Object.values(COLLECTION_LETTER_TYPES).map((lt) => {
-                      const active = normalizedLetterType === lt.id;
-                      const isCut = lt.id === 'corte_aviso_1' || lt.id === 'corte_aviso_2';
-                      return (
-                        <button
-                          key={lt.id}
-                          type="button"
-                          onClick={() => {
-                            setCollectionLetterType(lt.id);
-                            setSelectedEmailTemplate(lt.id);
-                            setCustomEmailSubject('');
-                            setCustomEmailBody('');
-                            setLetterSavedInBitacora(false);
-                            setLetterDirectSendState({ status: 'idle', message: '' });
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                            active
-                              ? isCut
-                                ? 'bg-rose-600 text-white font-black shadow-xs'
-                                : 'bg-white text-slate-950 font-black shadow-xs'
-                              : isCut
-                              ? 'bg-rose-950/70 text-rose-200 hover:bg-rose-900 border border-rose-800/60'
-                              : 'bg-slate-800 text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          {lt.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setCollectionLetterUnit(null)}
+                    className="p-1.5 text-white/70 hover:text-white rounded-xl hover:bg-white/10 cursor-pointer"
+                    title="Cerrar"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
 
-              {/* BANNER DE ESTADO DE ENVÍO DIRECTO */}
+              {/* 2. BARRA ORDENADA DE SELECCIÓN DE LOS 6 MODELOS LEGALES */}
+              <div className="flex-shrink-0 px-4 py-2.5 bg-[#F5F4EF] border-b border-[#D4B895]/60 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#0F3D2E] mr-1">
+                  Modelo de carta:
+                </span>
+                {Object.values(COLLECTION_LETTER_TYPES).map((lt) => {
+                  const active = normalizedLetterType === lt.id;
+                  const isCut = lt.id === 'corte_aviso_1' || lt.id === 'corte_aviso_2';
+                  const isSuggested = totalDebt > 0 && suggestedLetterId === lt.id;
+                  return (
+                    <button
+                      key={lt.id}
+                      type="button"
+                      onClick={() => {
+                        setCollectionLetterType(lt.id);
+                        setSelectedEmailTemplate(lt.id);
+                        setCustomEmailSubject('');
+                        setCustomEmailBody('');
+                        setLetterSavedInBitacora(false);
+                        setLetterDirectSendState({ status: 'idle', message: '' });
+                      }}
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer border flex items-center gap-1 ${
+                        active
+                          ? isCut
+                            ? 'bg-rose-800 text-white border-rose-900 font-black shadow-xs'
+                            : 'bg-[#0F3D2E] text-[#D4B895] border-[#0F3D2E] font-black shadow-xs'
+                          : isCut
+                          ? 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-200'
+                          : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      <span>{lt.shortLabel}</span>
+                      {isSuggested && (
+                        <span
+                          className={`text-[9px] px-1 py-0.2 rounded font-black ${
+                            active ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
+                          }`}
+                          title="Carta recomendada según los meses de deuda de esta unidad"
+                        >
+                          ★
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* BANNER DE CONFIRMACIÓN DE ENVÍO DIRECTO */}
               {letterDirectSendState.status !== 'idle' && (
                 <div
-                  className={`px-4 py-2.5 text-xs font-bold flex items-center justify-between border-b ${
+                  className={`flex-shrink-0 px-4 py-2.5 text-xs font-bold flex items-center justify-between border-b ${
                     letterDirectSendState.status === 'sent'
                       ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
                       : letterDirectSendState.status === 'error'
@@ -21146,343 +21139,104 @@ _Administración ARANPRO_`;
                       onClick={() => setLetterDirectSendState({ status: 'idle', message: '' })}
                       className="text-[11px] underline ml-3 cursor-pointer"
                     >
-                      Ocultar
+                      Cerrar aviso
                     </button>
                   )}
                 </div>
               )}
 
-              {/* 2. CUERPO CON SCROLL COMPLETO (FLEX-1 OVERFLOW-Y-AUTO) */}
+              {/* 3. VISTA PREVIA LIMPIA DEL DOCUMENTO OFICIAL DE 1 PÁGINA */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100/70">
-                
-                {/* VISTA 1: CARTA FORMAL IMPRIMIBLE (6 MODELOS LEY 21.442) */}
-                {collectionLetterActiveTab === 'carta' && (
-                  <div className="space-y-4 max-w-3xl mx-auto">
-                    
-                    {/* Barra de estado del documento activo */}
-                    <div className="p-3 bg-white rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-slate-500">Carta seleccionada:</span>
-                        <strong className={isSevereLetter ? 'text-rose-700' : 'text-[#0F3D2E]'}>
-                          {activeLetterMeta.title}
-                        </strong>
-                        <span className="text-slate-400">• Plazo: {collectionLetterNoticeDays} días</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleRegisterInBitacora}
-                        disabled={letterSavedInBitacora}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center transition-all cursor-pointer ${
-                          letterSavedInBitacora
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
-                            : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
-                        }`}
-                      >
-                        {letterSavedInBitacora ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 mr-1 text-emerald-700" />
-                            Registrado en Bitácora
-                          </>
-                        ) : (
-                          <>
-                            <ClipboardList className="w-3.5 h-3.5 mr-1 text-amber-800" />
-                            Registrar emisión en bitácora
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    {/* HOJA DE CARTA COMPLETA (UNIFICADA CON EL GENERADOR DE PDF POR CORREO) */}
-                    <div
-                      id="collection-letter-printable-doc"
-                      className="print-area bg-white p-6 sm:p-8 rounded-2xl shadow-sm text-slate-900"
-                    >
-                      <CollectionLetterSheet
-                        community={currentCommunity}
-                        companySettings={companySettings}
-                        unit={unit}
-                        fin={fin}
-                        letterType={normalizedLetterType}
-                        noticeDays={collectionLetterNoticeDays}
-                      />
-                    </div>
+                <div className="max-w-3xl mx-auto">
+                  <div
+                    id="collection-letter-printable-doc"
+                    className="print-area bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-slate-200/80 text-slate-900"
+                  >
+                    <CollectionLetterSheet
+                      community={currentCommunity}
+                      companySettings={companySettings}
+                      unit={unit}
+                      fin={fin}
+                      letterType={normalizedLetterType}
+                      noticeDays={collectionLetterNoticeDays}
+                    />
                   </div>
-                )}
-
-                {/* VISTA 2: MENSAJES PREDEFINIDOS PARA WHATSAPP */}
-                {collectionLetterActiveTab === 'whatsapp' && (
-                  <div className="max-w-2xl mx-auto space-y-4">
-                    <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-black uppercase tracking-wider text-emerald-800 flex items-center">
-                          <MessageCircle className="w-4 h-4 mr-1.5" />
-                          Seleccionar Plantilla Predefinida de WhatsApp
-                        </h4>
-                        <span className="text-[11px] text-slate-500 font-mono">
-                          Unidad: {unitFullName}
-                        </span>
-                      </div>
-
-                      {/* Selector de Plantilla */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {Object.values(waTemplates).map(tpl => {
-                          const isSelected = activeWaTemplateKey === tpl.id;
-                          return (
-                            <button
-                              key={tpl.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedWhatsappTemplate(tpl.id);
-                                setCustomWhatsappText(tpl.text);
-                              }}
-                              className={`p-2.5 rounded-xl text-left border transition-all text-xs flex flex-col justify-between ${
-                                isSelected
-                                  ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20 text-emerald-950 font-bold'
-                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="font-bold text-[11px]">{tpl.title}</span>
-                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${
-                                  tpl.id === 'prejudicial' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'
-                                }`}>
-                                  {tpl.badge}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* Teléfono de Destino */}
-                      <div className="pt-2">
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Teléfono Destino (WhatsApp):
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={currentWaPhone}
-                            onChange={(e) => setCustomWhatsappPhone(e.target.value)}
-                            placeholder="+56 9 1234 5678"
-                            className="flex-1 px-3 py-2 text-xs font-mono rounded-xl border border-slate-300 bg-white"
-                          />
-                          <span className="text-[11px] text-slate-500">
-                            {unit.phone ? '✓ Registrado' : '⚠️ No informado en ficha'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Textarea de Mensaje WhatsApp */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-[11px] font-semibold text-slate-700">
-                            Mensaje Predefinido (puedes editarlo libremente antes de enviar):
-                          </label>
-                          <span className="text-[10px] text-slate-400">
-                            {currentWaText.length} caracteres
-                          </span>
-                        </div>
-                        <textarea
-                          rows={11}
-                          value={currentWaText}
-                          onChange={(e) => setCustomWhatsappText(e.target.value)}
-                          className="w-full p-3 font-mono text-xs rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-                        />
-                      </div>
-
-                      {/* Botones de Envío WhatsApp */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                        <button
-                          type="button"
-                          onClick={handleCopyWhatsapp}
-                          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center transition-all"
-                        >
-                          <Copy className="w-3.5 h-3.5 mr-1.5" />
-                          {copiedFeedback === 'whatsapp' ? '¡Mensaje Copiado!' : 'Copiar Mensaje'}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handleOpenWhatsapp}
-                          className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl flex items-center shadow-md transition-all cursor-pointer"
-                        >
-                          <MessageCircle className="w-4 h-4 mr-2" />
-                          📲 Abrir en WhatsApp Web / App
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* VISTA 3: PLANTILLAS PREDEFINIDAS PARA CORREO */}
-                {collectionLetterActiveTab === 'email' && (
-                  <div className="max-w-2xl mx-auto space-y-4">
-                    <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-black uppercase tracking-wider text-blue-900 flex items-center">
-                          <Mail className="w-4 h-4 mr-1.5" />
-                          Seleccionar Plantilla Predefinida de Correo Electrónico
-                        </h4>
-                        <span className="text-[11px] text-slate-500 font-mono">
-                          Unidad: {unitFullName}
-                        </span>
-                      </div>
-
-                      {/* Selector de Plantilla de Email */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {Object.values(emTemplates).map(tpl => {
-                          const isSelected = activeEmTemplateKey === tpl.id;
-                          return (
-                            <button
-                              key={tpl.id}
-                              type="button"
-                              onClick={() => {
-                                setCollectionLetterType(tpl.id);
-                                setSelectedEmailTemplate(tpl.id);
-                                setCustomEmailSubject(tpl.subject);
-                                setCustomEmailBody(tpl.body);
-                              }}
-                              className={`p-2.5 rounded-xl text-left border transition-all text-xs flex flex-col justify-between cursor-pointer ${
-                                isSelected
-                                  ? 'bg-[#F5F4EF] border-[#0F3D2E] ring-2 ring-[#D4B895] text-[#0F3D2E] font-bold'
-                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between mb-1 gap-1">
-                                <span className="font-bold text-[11px]">{tpl.title}</span>
-                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded shrink-0 ${
-                                  ['prejudicial', 'corte_aviso_1', 'corte_aviso_2'].includes(tpl.id)
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-emerald-100 text-emerald-800'
-                                }`}>
-                                  {tpl.badge}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* Destinatario y Asunto */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                            Correo(s) Destinatario(s) (separados por coma):
-                          </label>
-                          <input
-                            type="text"
-                            value={currentEmRecipient}
-                            onChange={(e) => setCustomEmailRecipient(e.target.value)}
-                            placeholder="copropietario@correo.cl"
-                            className="w-full px-3 py-1.5 text-xs font-mono rounded-xl border border-slate-300 bg-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                            Asunto del Correo:
-                          </label>
-                          <input
-                            type="text"
-                            value={currentEmSubject}
-                            onChange={(e) => setCustomEmailSubject(e.target.value)}
-                            className="w-full px-3 py-1.5 text-xs font-bold rounded-xl border border-slate-300 bg-white"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Nota adicional editable */}
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Nota complementaria en el correo (se adjunta automáticamente el PDF oficial firmado de la carta):
-                        </label>
-                        <textarea
-                          rows={5}
-                          value={currentEmBody}
-                          onChange={(e) => setCustomEmailBody(e.target.value)}
-                          className="w-full p-3 font-mono text-xs rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#0F3D2E] leading-relaxed"
-                        />
-                      </div>
-
-                      {/* Botones de Envío Directo en Plataforma */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                        <button
-                          type="button"
-                          onClick={handleCopyEmail}
-                          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center transition-all cursor-pointer"
-                        >
-                          <Copy className="w-3.5 h-3.5 mr-1.5" />
-                          {copiedFeedback === 'email' ? '¡Texto Copiado!' : 'Copiar Texto'}
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={letterDirectSendState.status === 'sending'}
-                          onClick={() => handleSendLetterDirectlyInPlatform()}
-                          className="px-5 py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] disabled:opacity-60 text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-md transition-all cursor-pointer"
-                        >
-                          <Send className="w-4 h-4 mr-2 text-[#D4B895]" />
-                          {letterDirectSendState.status === 'sending'
-                            ? 'Generando PDF y Enviando…'
-                            : '📨 Enviar Carta + PDF Ahora desde Plataforma'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
+                </div>
               </div>
 
-              {/* 3. BARRA INFERIOR FIJA CON ACCIONES RÁPIDAS (FLEX-SHRINK-0) */}
-              <div className="flex-shrink-0 p-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 text-slate-600">
-                  <span className="font-bold text-slate-800">{unitFullName}</span>
-                  <span>• Total: <strong className="text-rose-600">{formatCLP(totalDebt)}</strong></span>
-                  <span>• Mora: <strong className="text-slate-800">{monthsCount} mes(es)</strong></span>
-                </div>
+              {/* 4. BARRA INFERIOR ÚNICA, CLARA Y SIN BOTONES REPETIDOS NI FUERA DE USO */}
+              <div className="flex-shrink-0 px-4 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                {/* Izquierda: Registro en Bitácora */}
+                <button
+                  type="button"
+                  onClick={handleRegisterInBitacora}
+                  disabled={letterSavedInBitacora}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center transition-all cursor-pointer border ${
+                    letterSavedInBitacora
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 cursor-default'
+                      : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                  }`}
+                >
+                  {letterSavedInBitacora ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 mr-1.5 text-emerald-700" />
+                      Registrada en Bitácora
+                    </>
+                  ) : (
+                    <>
+                      <ClipboardList className="w-3.5 h-3.5 mr-1.5 text-amber-800" />
+                      Guardar en Bitácora
+                    </>
+                  )}
+                </button>
 
+                {/* Derecha: Acciones reales unificadas (WhatsApp, Personalizar Correo, Imprimir PDF, Enviar Directo) */}
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenWhatsapp}
+                    className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                    title="Enviar el texto correspondiente a esta carta directo por WhatsApp"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
+                    WhatsApp
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCollectionLetterUnit(null);
+                      setUnitMailDispatchConfig({
+                        mode: 'single',
+                        unit,
+                        docType: normalizedLetterType
+                      });
+                    }}
+                    className="px-3.5 py-2 bg-[#F5F4EF] hover:bg-[#eae6dc] text-[#0F3D2E] border border-[#D4B895] font-bold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                    title="Abrir centro de envío para editar correos, agregar una nota o enviar otros documentos"
+                  >
+                    <Mail className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                    Opciones de Correo
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(activeLetterMeta.filePrefix, currentCommunity, unit, unit.owner))}
+                    className="px-3.5 py-2 bg-white hover:bg-slate-50 text-[#0F3D2E] border border-slate-300 font-black text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                    Imprimir / Guardar PDF
+                  </button>
+
                   <button
                     type="button"
                     disabled={letterDirectSendState.status === 'sending'}
                     onClick={() => handleSendLetterDirectlyInPlatform(normalizedLetterType)}
-                    className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                    className="px-4 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] disabled:opacity-60 text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-sm transition-colors cursor-pointer"
+                    title={`Enviar "${activeLetterMeta.title}" con PDF oficial adjunto a ${defaultEmailsText || 'la unidad'}`}
                   >
-                    <Send className="w-3.5 h-3.5 mr-1.5" />
-                    {letterDirectSendState.status === 'sending' ? 'Enviando…' : 'Enviar al Correo (con PDF)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => printDocumentDirectly('collection-letter-printable-doc', unitDocumentName(activeLetterMeta.filePrefix, currentCommunity, unit, unit.owner))}
-                    className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Printer className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
-                    🖨️ Imprimir / Guardar PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadHtmlDocument('collection-letter-printable-doc', unitDocumentName(activeLetterMeta.filePrefix, currentCommunity, unit, unit.owner) + '.html')}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl flex items-center transition-colors cursor-pointer"
-                    title="Descargar copia oficial HTML"
-                  >
-                    <Download className="w-3.5 h-3.5 mr-1" />
-                    Descargar HTML
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCollectionLetterActiveTab('whatsapp')}
-                    className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs rounded-xl flex items-center transition-colors"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 mr-1 text-emerald-600" />
-                    WhatsApp
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCollectionLetterActiveTab('email')}
-                    className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-300 font-bold text-xs rounded-xl flex items-center transition-colors"
-                  >
-                    <Mail className="w-3.5 h-3.5 mr-1 text-blue-600" />
-                    Correo
+                    <Send className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                    {letterDirectSendState.status === 'sending' ? 'Enviando PDF…' : 'Enviar Carta + PDF Ahora'}
                   </button>
                 </div>
               </div>
@@ -22092,6 +21846,24 @@ _Administración ARANPRO_`;
           </div>
         );
       })()}
+
+      {currentCommunity && (
+        <AranproConfirmModal
+          isOpen={Boolean(unitPendingDelete)}
+          type="danger"
+          title={`Eliminar ${getUnitLabel(currentCommunity.type, false)} ${unitPendingDelete?.number || ''}`}
+          message={`¿Confirmas eliminar la unidad "${getUnitLabel(currentCommunity.type, false)} ${unitPendingDelete?.number || ''} (${unitPendingDelete?.owner || ''})" de ${currentCommunity.name}? Esta acción quitará la unidad de la nómina.`}
+          confirmText="Eliminar Unidad"
+          cancelText="Cancelar"
+          onCancel={() => setUnitPendingDelete(null)}
+          onConfirm={() => {
+            if (unitPendingDelete) {
+              deleteUnit(currentCommunity.id, unitPendingDelete.id);
+            }
+            setUnitPendingDelete(null);
+          }}
+        />
+      )}
 
       {currentCommunity && (
         <UnitDocumentsDispatchModal
