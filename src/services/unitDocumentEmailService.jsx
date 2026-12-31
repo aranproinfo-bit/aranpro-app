@@ -99,6 +99,17 @@ export function getLatestApprovedUnitPayment(community, unit) {
  * Catálogo completo de las 6 Cartas Legales de Cobranza y Corte de Suministro (Ley N° 21.442)
  */
 export const COLLECTION_LETTER_TYPES = {
+  sin_abono_mes: {
+    id: 'sin_abono_mes',
+    shortLabel: 'Sin Pago/Abono Mes ($0)',
+    title: 'Aviso de período sin pago ni abono registrado',
+    formalHeading: 'NOTIFICACIÓN DE RECAUDACIÓN SIN PAGO NI ABONO ACREDITADO EN EL PERÍODO',
+    badge: 'Sin Abono ($0)',
+    tone: 'amber',
+    defaultNoticeDays: 5,
+    filePrefix: 'Aviso_Sin_Pago_Ni_Abono_Mes',
+    recommendedFor: 'Unidades con deuda que no han realizado pagos ni abonos ($0) este mes'
+  },
   recordatorio_mes: {
     id: 'recordatorio_mes',
     shortLabel: '1. Recordatorio Mes (1m)',
@@ -225,6 +236,14 @@ export const UNIT_DISPATCH_DOCUMENT_OPTIONS = [
     bulkOnly: true
   },
   {
+    id: 'sin_abono_mes',
+    category: 'cobranza',
+    label: 'Aviso Especial: Sin Pago ni Abono Registrado este Mes ($0)',
+    shortBadge: 'Sin Abono ($0)',
+    description: 'Documento individual para vecinos con deuda que no han realizado ningún pago ni abono ($0) en el mes.',
+    defaultScope: 'DEUDA_SIN_ABONO'
+  },
+  {
     id: 'recordatorio_mes',
     category: 'cobranza',
     label: '1. Carta Recordatorio de Pago (Mes en Curso · 1 Mes)',
@@ -313,7 +332,12 @@ export function CollectionLetterSheet({
     ['Saldo a favor anterior aplicado', -fin.creditBalance],
     ['Pagos / abonos acreditados en el período', -fin.paidAmount],
     ['Total saldo líquido exigible a regularizar', totalDebt]
-  ].filter(([label, value]) => value !== 0 || label.startsWith('Total saldo'));
+  ].filter(
+    ([label, value]) =>
+      value !== 0 ||
+      label.startsWith('Total saldo') ||
+      (normalizedType === 'sin_abono_mes' && label.startsWith('Pagos / abonos'))
+  );
 
   return (
     <div className="collection-letter closing-record">
@@ -326,7 +350,9 @@ export function CollectionLetterSheet({
       <FinanceHero
         items={[
           ['Saldo a regularizar', formatCLP(totalDebt)],
-          ['Antigüedad mora', `${monthsCount} ${monthsCount === 1 ? 'mes' : 'meses'}`],
+          normalizedType === 'sin_abono_mes'
+            ? ['Abonado este mes', formatCLP(fin.paidAmount || 0)]
+            : ['Antigüedad mora', `${monthsCount} ${monthsCount === 1 ? 'mes' : 'meses'}`],
           ['Plazo otorgado', `${noticeDays} ${daysUnitLabel}`],
           ['Unidad', unitFullName]
         ]}
@@ -370,6 +396,22 @@ export function CollectionLetterSheet({
       </div>
 
       <div className="space-y-2 text-justify text-xs sm:text-[12.5px] text-slate-800 leading-relaxed mt-2">
+        {normalizedType === 'sin_abono_mes' && (
+          <>
+            <p className="m-0">
+              Estimado(a) <strong>{unit?.owner || 'Copropietario(a)'}</strong>: junto con saludarle cordialmente, la Administración de{' '}
+              <strong>{community?.name}</strong> le informa que, efectuado el corte de recaudación correspondiente al período{' '}
+              <strong>{periodLabel || 'en curso'}</strong>, la cuenta individual de la unidad <strong>{unitFullName}</strong>{' '}
+              <strong>no registra pagos ni abonos acreditados ($ 0) durante el presente mes</strong>, manteniendo a la fecha un saldo pendiente exigible de{' '}
+              <strong>{formatCLP(totalDebt)}</strong>
+              {fin.previousDebt > 0
+                ? ` (compuesto por la cuota del período actual más un saldo arrastrado de períodos anteriores por ${formatCLP(fin.previousDebt)})`
+                : ' correspondiente a la obligación ordinaria del período actual'}
+              .
+            </p>
+          </>
+        )}
+
         {normalizedType === 'recordatorio_mes' && (
           <>
             <p className="m-0">
@@ -449,6 +491,17 @@ export function CollectionLetterSheet({
             </tbody>
           </table>
         </div>
+
+        {normalizedType === 'sin_abono_mes' && (
+          <p className="m-0">
+            Solicitamos gestionar el pago del saldo pendiente o efectuar un <strong>abono de regularización</strong> (o bien solicitar un{' '}
+            <strong>Convenio de Pago</strong> ante esta Administración) dentro de los próximos{' '}
+            <strong>{noticeDays} {daysUnitLabel}</strong>, previo al cierre contable mensual, a fin de evitar que la deuda pase íntegra como morosidad al período siguiente
+            {monthsCount >= 3 ? ' y prevenir las medidas legales contempladas en los artículos 20° y 36° de la Ley N° 21.442' : ''}
+            . En caso de haber realizado ya una transferencia bancaria no reflejada en este corte, rogamos subir o enviar su comprobante indicando{' '}
+            <strong>{unitFullName}</strong> para su inmediata conciliación.
+          </p>
+        )}
 
         {normalizedType === 'recordatorio_mes' && (
           <p className="m-0">
@@ -1067,7 +1120,10 @@ export function buildUnitDocumentEmailContent({
     badge = `Notificación Legal Ley N° 21.442 · ${meta.badge}`;
     title = `${meta.title} · ${unitFullName}`;
 
-    if (letterKey === 'recordatorio_mes') {
+    if (letterKey === 'sin_abono_mes') {
+      subject = `Aviso de Recaudación (${periodLabel}): Sin Pago ni Abono Registrado · ${unitFullName} · ${community?.name}`;
+      intro = `Estimado(a) ${unit.owner || 'Copropietario(a)'}, junto con saludarle cordialmente desde la Administración de ${community?.name}, le informamos que al corte del período ${periodLabel} su unidad ${unitFullName} no registra pagos ni abonos acreditados ($ 0) en el presente mes, manteniendo un saldo pendiente de ${formatCLP(fin.pendingDebt)}.`;
+    } else if (letterKey === 'recordatorio_mes') {
       subject = `Recordatorio de Pago Gastos Comunes (${periodLabel}) · ${unitFullName} · ${community?.name}`;
       intro = `Estimado(a) ${unit.owner || 'Copropietario(a)'}, junto con saludarle cordialmente, le recordamos que la unidad ${unitFullName} mantiene pendiente el pago de la cuota del período en curso (${periodLabel}).`;
     } else if (letterKey === 'primer_aviso_mora') {
@@ -1093,6 +1149,7 @@ export function buildUnitDocumentEmailContent({
       ['Documento Oficial', meta.title],
       ['Cuota Mes en Curso', formatCLP(fin.currentCharge + fin.extraCharge + fin.repactedInstallment)],
       fin.previousDebt > 0 ? ['Deuda Arrastrada Anterior', formatCLP(fin.previousDebt)] : null,
+      letterKey === 'sin_abono_mes' ? ['Pagos / Abonos en este Mes', formatCLP(fin.paidAmount || 0)] : null,
       ['Total Saldo a Regularizar', formatCLP(fin.pendingDebt)],
       ['Períodos en Mora', `${months} ${months === 1 ? 'mes' : 'meses'}`],
       ['Plazo Otorgado', `${noticeDays} ${daysUnitLabel}`]
@@ -1247,3 +1304,57 @@ export async function sendUnitDocumentInPlatform({
     resolvedDocType: docType
   };
 }
+
+/**
+ * Construye un documento HTML multipágina (1 hoja Carta oficial ARANPRO por unidad)
+ * para imprimir o guardar en un solo PDF las cartas individuales de un grupo de unidades (ej. las 11 sin abono).
+ */
+export function buildBatchCollectionLettersPrintHtml({
+  community,
+  companySettings,
+  unitsList = [],
+  letterType = 'sin_abono_mes',
+  noticeDays = 5
+}) {
+  if (!community || !unitsList.length) return '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://admin.aranpro.cl';
+
+  const pagesMarkup = renderToStaticMarkup(
+    <div>
+      {unitsList.map((u, idx) => {
+        const fin = getUnitFinancials(u);
+        const resolvedKey =
+          letterType === 'auto_cobranza'
+            ? resolveAutoCollectionLetterType(fin, 'corte_aviso_1')
+            : normalizeCollectionLetterType(letterType, fin);
+        const isLast = idx === unitsList.length - 1;
+        return (
+          <div
+            key={u.id || idx}
+            style={{
+              padding: '4mm 6mm',
+              pageBreakAfter: isLast ? 'avoid' : 'always',
+              breakAfter: isLast ? 'avoid' : 'page',
+              pageBreakInside: 'avoid',
+              breakInside: 'avoid'
+            }}
+          >
+            <CollectionLetterSheet
+              community={community}
+              companySettings={companySettings}
+              unit={u}
+              fin={fin}
+              letterType={resolvedKey}
+              noticeDays={noticeDays}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return pagesMarkup
+    .replace(/src="\/brand\//g, `src="${origin}/brand/`)
+    .replace(/src="brand\//g, `src="${origin}/brand/`);
+}
+

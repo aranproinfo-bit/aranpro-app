@@ -50,7 +50,8 @@ import {
   normalizeCollectionLetterType,
   resolveAutoCollectionLetterType,
   extractUnitEmails,
-  sendUnitDocumentInPlatform
+  sendUnitDocumentInPlatform,
+  buildBatchCollectionLettersPrintHtml
 } from '../../services/unitDocumentEmailService';
 import { PwaInstallButton } from '../layout/PwaPrompt';
 import { AranproConfirmModal } from '../common/AranproConfirmModal';
@@ -20110,6 +20111,38 @@ _Administración ARANPRO_`;
         const scopeFileSuffix = financialRegistryScope === 'ALL' ? '' : `_${financialRegistryScope}`;
         const pdfFileName = `Registro_Financiero_${currentCommunity.name.replace(/\s+/g, '_')}_${activePeriodShort.replace(/\s+/g, '_')}${scopeFileSuffix}`;
 
+        const deudaSinAbonoUnits = allDetails
+          .filter((d) => d.fin.pendingDebt > 0 && (d.fin.paidAmount || 0) <= 0)
+          .map((d) => d.unit);
+
+        const handleOpenSinAbonoBulkDispatch = () => {
+          setShowFinancialRegistryModal(false);
+          setUnitMailDispatchConfig({
+            mode: 'bulk',
+            docType: 'sin_abono_mes',
+            audience: 'DEUDA_SIN_ABONO'
+          });
+        };
+
+        const handlePrintSinAbonoIndividualLetters = () => {
+          if (deudaSinAbonoUnits.length === 0) return;
+          const batchHtml = buildBatchCollectionLettersPrintHtml({
+            community: currentCommunity,
+            companySettings,
+            unitsList: deudaSinAbonoUnits,
+            letterType: 'sin_abono_mes',
+            noticeDays: 5
+          });
+          if (!batchHtml) return;
+          const batchTitle = `Avisos_Sin_Pago_ni_Abono_${currentCommunity.name.replace(/\s+/g, '_')}_${activePeriodShort.replace(/\s+/g, '_')}`;
+          printFormalDocument(batchHtml, batchTitle, {
+            pdfStyle: 'neutral',
+            useBundledStyles: true,
+            pageSize: 'letter portrait',
+            margin: '6mm 9mm'
+          });
+        };
+
         // Función auxiliar para renderizar una fila de unidad en la tabla financiera
         const renderFinancialUnitRow = (item, idx) => {
           const { unit, fin, isFineCharge } = item;
@@ -20408,6 +20441,29 @@ _Administración ARANPRO_`;
                       </button>
                     );
                   })}
+
+                  {globalSummary.deudaSinAbonoCount > 0 && (
+                    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handlePrintSinAbonoIndividualLetters}
+                        className="px-2.5 py-1 rounded-xl text-[11px] font-black bg-slate-800 hover:bg-slate-700 text-[#D4B895] border border-[#D4B895]/60 flex items-center gap-1 transition-all cursor-pointer"
+                        title="Generar 1 PDF con las cartas individuales de 1 página para cada vecino que no ha realizado pago ni abono ($0) este mes"
+                      >
+                        <Printer className="w-3 h-3 text-[#D4B895]" />
+                        Cartas "Sin Abono" PDF ({globalSummary.deudaSinAbonoCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleOpenSinAbonoBulkDispatch}
+                        className="px-2.5 py-1 rounded-xl text-[11px] font-black bg-rose-700 hover:bg-rose-600 text-white border border-rose-300 flex items-center gap-1 shadow-xs transition-all cursor-pointer"
+                        title="Abrir despacho masivo por correo con carta oficial individual en PDF para todos los vecinos con deuda y $0 abono este mes"
+                      >
+                        <Send className="w-3 h-3 text-white" />
+                        Enviar Aviso "Sin Abono" ({globalSummary.deudaSinAbonoCount})
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -20728,7 +20784,29 @@ _Administración ARANPRO_`;
                   <ChevronLeft className="w-4 h-4 mr-1 text-slate-600" />
                   Volver al Panel de Unidades
                 </button>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {globalSummary.deudaSinAbonoCount > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handlePrintSinAbonoIndividualLetters}
+                        className="px-3.5 py-2 bg-[#F5F4EF] hover:bg-[#ebe8dd] text-[#0F3D2E] border border-[#D4B895] font-black text-xs rounded-xl flex items-center transition-colors cursor-pointer"
+                        title="Imprimir en un solo PDF las cartas individuales para cada vecino sin pago ni abono este mes"
+                      >
+                        <FileText className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                        Imprimir {globalSummary.deudaSinAbonoCount} Cartas "Sin Abono" PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleOpenSinAbonoBulkDispatch}
+                        className="px-3.5 py-2 bg-rose-800 hover:bg-rose-900 text-white border border-rose-300 font-black text-xs rounded-xl flex items-center shadow-xs transition-colors cursor-pointer"
+                        title="Enviar por correo la carta individual con PDF adjunto a los vecinos con deuda y $0 abono este mes"
+                      >
+                        <Send className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                        Enviar Aviso "Sin Abono" al Correo ({globalSummary.deudaSinAbonoCount})
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => printDocumentDirectly('financial-registry-printable-doc', pdfFileName)}
@@ -20780,6 +20858,21 @@ _Administración ARANPRO_`;
               `• Titular: ${bank.holderName || currentCommunity.name}\n` +
               `• Enviar comprobante a: ${bank.email || companySettings.email}\n\n` +
               `Saludos cordiales,\n*${companySettings.administratorName}*\n${companySettings.brandName} • ${companySettings.phone}`
+          },
+          sin_abono_mes: {
+            id: 'sin_abono_mes',
+            title: 'Aviso de Período sin Pago ni Abono Registrado ($0)',
+            badge: 'Sin Abono ($0)',
+            text: `*ADMINISTRACIÓN ${currentCommunity.name.toUpperCase()}*\n` +
+              `*AVISO DE PERÍODO SIN PAGO NI ABONO REGISTRADO ($0)*\n\n` +
+              `Estimado(a) *${unit.owner}* (${unitFullName}):\n` +
+              `Informamos a usted que, efectuado el corte de conciliación del período en curso, su unidad *no registra pagos ni abonos parciales acreditados ($ 0)* durante este mes, manteniendo un saldo total pendiente de *${formatCLP(totalDebt)}*.\n\n` +
+              `Solicitamos gestionar el pago total, realizar un *abono parcial* o coordinar un *Convenio de Pago* dentro de los próximos *${collectionLetterNoticeDays} días* antes del cierre mensual.\n\n` +
+              `*Datos Oficiales de Transferencia:*\n` +
+              `• Banco: ${bank.bank || 'Sin informar'} • ${bank.accountType || 'Cta Corriente'} N° ${bank.accountNumber || 'Sin informar'}\n` +
+              `• RUT: ${bank.rut || 'Comunidad'} • Titular: ${bank.holderName || currentCommunity.name}\n` +
+              `• Enviar comprobante a: ${bank.email || companySettings.email}\n\n` +
+              `Atentamente,\n*${companySettings.administratorName}*\n${companySettings.brandName} • ${companySettings.phone}`
           },
           primer_aviso_mora: {
             id: 'primer_aviso_mora',
@@ -20856,6 +20949,13 @@ _Administración ARANPRO_`;
             badge: '1 Mes',
             subject: `Recordatorio de Pago Gastos Comunes - ${unitFullName} - ${currentCommunity.name}`,
             body: `Se adjunta la Carta Oficial de Recordatorio de Pago en formato PDF correspondiente al saldo del período en curso (${formatCLP(totalDebt)}) de la unidad ${unitFullName}. Plazo sugerido: ${collectionLetterNoticeDays} días.`
+          },
+          sin_abono_mes: {
+            id: 'sin_abono_mes',
+            title: 'Aviso de Período sin Pago ni Abono Registrado ($0)',
+            badge: 'Sin Abono ($0)',
+            subject: `[Aviso Sin Pago ni Abono en el Mes] ${unitFullName} - ${currentCommunity.name}`,
+            body: `Se adjunta Aviso Oficial de Período sin Pago ni Abono Registrado ($ 0 en el mes en curso) en formato PDF por el saldo pendiente de ${formatCLP(totalDebt)} de la unidad ${unitFullName}. Plazo otorgado: ${collectionLetterNoticeDays} días.`
           },
           primer_aviso_mora: {
             id: 'primer_aviso_mora',

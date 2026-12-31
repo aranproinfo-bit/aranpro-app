@@ -14,7 +14,8 @@ import {
   X,
   RefreshCw,
   FlaskConical,
-  Download
+  Download,
+  Printer
 } from 'lucide-react';
 import { formatCLP } from '../../utils/formatters';
 import { getUnitFinancials } from '../../utils/unitFinancials';
@@ -29,11 +30,14 @@ import {
   resolveAutoCollectionLetterType,
   buildUnitDocumentEmailContent,
   sendUnitDocumentInPlatform,
-  generateUnitDocumentPdfBase64
+  generateUnitDocumentPdfBase64,
+  buildBatchCollectionLettersPrintHtml
 } from '../../services/unitDocumentEmailService';
+import { printDocumentDirectly as printFormalDocument } from '../../utils/printDocument';
 
 const AUDIENCE_FILTERS = [
   { id: 'ALL', label: 'Todas las unidades' },
+  { id: 'DEUDA_SIN_ABONO', label: 'Deuda SIN abono este mes ($0)' },
   { id: 'CON_DEUDA', label: 'Todos los deudores' },
   { id: 'SOLO_MES', label: 'Solo mes en curso (1m)' },
   { id: 'CON_ATRASO', label: 'Más de 1 mes (Con atraso)' },
@@ -191,6 +195,7 @@ export function UnitDocumentsDispatchModal({
   const audienceCounts = useMemo(() => {
     const counts = {
       ALL: 0,
+      DEUDA_SIN_ABONO: 0,
       CON_DEUDA: 0,
       SOLO_MES: 0,
       CON_ATRASO: 0,
@@ -203,6 +208,9 @@ export function UnitDocumentsDispatchModal({
       counts.ALL += 1;
       if (f.pendingDebt > 0) {
         counts.CON_DEUDA += 1;
+        if ((f.paidAmount || 0) <= 0) {
+          counts.DEUDA_SIN_ABONO += 1;
+        }
         if ((f.previousDebt || 0) > 0 || f.monthsInDebt >= 2) {
           counts.CON_ATRASO += 1;
         } else {
@@ -252,6 +260,7 @@ export function UnitDocumentsDispatchModal({
         };
       })
       .filter(({ fin, latestPayment }) => {
+        if (audienceScope === 'DEUDA_SIN_ABONO') return fin.pendingDebt > 0 && (fin.paidAmount || 0) <= 0;
         if (audienceScope === 'CON_DEUDA') return fin.pendingDebt > 0;
         if (audienceScope === 'SOLO_MES') return fin.pendingDebt > 0 && (fin.previousDebt || 0) <= 0 && fin.monthsInDebt <= 1;
         if (audienceScope === 'CON_ATRASO') return fin.pendingDebt > 0 && ((fin.previousDebt || 0) > 0 || fin.monthsInDebt >= 2);
@@ -1701,6 +1710,49 @@ export function UnitDocumentsDispatchModal({
                 Ver / Imprimir PDF antes
               </button>
             )}
+            {mode === 'bulk' && isLetterSelected && bulkCandidateRows.length > 0 && (
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => {
+                  const selectedUnitsToPrint = bulkCandidateRows
+                    .filter((r) => !excludedUnitIds[r.unit.id])
+                    .map((r) => r.unit);
+                  const targetUnits =
+                    selectedUnitsToPrint.length > 0
+                      ? selectedUnitsToPrint
+                      : bulkCandidateRows.map((r) => r.unit);
+                  const batchHtml = buildBatchCollectionLettersPrintHtml({
+                    community,
+                    companySettings,
+                    unitsList: targetUnits,
+                    letterType: docType,
+                    noticeDays
+                  });
+                  if (batchHtml) {
+                    printFormalDocument(
+                      batchHtml,
+                      `Cartas_Individuales_${docType}_${community.name.replace(/\s+/g, '_')}`,
+                      {
+                        pdfStyle: 'neutral',
+                        useBundledStyles: true,
+                        pageSize: 'letter portrait',
+                        margin: '6mm 9mm'
+                      }
+                    );
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#F5F4EF] hover:bg-[#eae6dc] text-[#0F3D2E] border border-[#D4B895] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                title="Imprimir o guardar en un solo PDF todas las cartas individuales de estas unidades (1 página por vecino, incluso quienes no tengan correo)"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Imprimir Cartas Individuales en PDF (
+                {bulkCandidateRows.filter((r) => !excludedUnitIds[r.unit.id]).length ||
+                  bulkCandidateRows.length}
+                )
+              </button>
+            )}
+
             {mode === 'test' && (
               <button
                 type="button"
@@ -1746,7 +1798,7 @@ export function UnitDocumentsDispatchModal({
                 <FlaskConical className="w-4 h-4 text-[#D4B895]" />
                 {isSending
                   ? `Enviando Prueba (${progressInfo.current}/${progressInfo.total})…`
-                  : 'Enviar los 9 Formatos + PDFs a Mi Correo'}
+                  : `Enviar los ${singleDocOptions.length} Formatos + PDFs a Mi Correo`}
               </button>
             </div>
           ) : (
