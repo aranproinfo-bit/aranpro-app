@@ -488,7 +488,10 @@ export function ClosingRecord({ community, history, totals, getFinancials, compa
           <h3>Recaudación y saldos</h3>
           <div className="closing-figures">
             {[
-              ['Pagos registrados', source.totalCollected],
+              ['Pagos registrados (identificados)', source.totalCollected],
+              ...(Number(source.unidentifiedPaymentsTotal) > 0
+                ? [[`En cartola por identificar (${source.unidentifiedPaymentsCount || 1})`, source.unidentifiedPaymentsTotal]]
+                : []),
               ['Pendiente de cobro', pending],
               ['A favor de las unidades', credit]
             ].map(([label, value]) => (
@@ -498,6 +501,15 @@ export function ClosingRecord({ community, history, totals, getFinancials, compa
               </div>
             ))}
           </div>
+          {Number(source.unidentifiedPaymentsTotal) > 0 && (
+            <p>
+              <b>Abonos en cartola pendientes por identificar: </b>
+              Al momento del cierre existen {source.unidentifiedPaymentsCount || 1} abono(s) bancario(s) por{' '}
+              <b>{closingAmount(source.unidentifiedPaymentsTotal)}</b> ingresados en la cuenta corriente de la comunidad
+              sin coincidencia confirmada con una unidad. Su monto queda resguardado en el saldo bancario y permanece
+              disponible en el período siguiente para su imputación y emisión de recibo oficial una vez identificado el copropietario.
+            </p>
+          )}
           <p>
             El pendiente reúne los saldos individuales después de aplicar los pagos y créditos.
             Puede incluir deuda anterior, cuotas de convenios y cargos adicionales.

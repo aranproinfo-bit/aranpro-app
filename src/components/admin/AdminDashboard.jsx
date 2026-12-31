@@ -44,6 +44,7 @@ import { resolveHandoverBillingBase } from '../../utils/miramarHandoverBase';
 import { UnitAccountStatementView } from './UnitAccountStatementView';
 import { EmailDispatchTrackingModule } from './EmailDispatchTrackingModule';
 import { UnitDocumentsDispatchModal } from './UnitDocumentsDispatchModal';
+import { UnidentifiedPaymentsPanel } from './UnidentifiedPaymentsPanel';
 import {
   COLLECTION_LETTER_TYPES,
   CollectionLetterSheet,
@@ -235,6 +236,7 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
     calculateCommunityTotals, setMonthlyReserveFundOverride,
     issueMonthlyBilling, closeAndArchivePeriod, approvePayment,
     resolvePendingPaymentReport, reopenResolvedPaymentReport,
+    registerUnidentifiedPayment,
     addAnnouncement, deleteAnnouncement, addDocument, deleteDocument,
     certificates, updateCertificateStatus,
     companySettings, setCompanySettings, setActiveReceipt, logout,
@@ -447,6 +449,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [unitDispatchSearch, setUnitDispatchSearch] = useState('');
   const [unitDispatchNotified, setUnitDispatchNotified] = useState({}); // { [unitId]: true }
   const [showClosingConfirmModal, setShowClosingConfirmModal] = useState(false);
+  const [closingDoneBanner, setClosingDoneBanner] = useState('');
+  const [unidentifiedPrefill, setUnidentifiedPrefill] = useState(null);
   const [expensePendingDelete, setExpensePendingDelete] = useState(null);
   const [individualWhatsAppCopiedAlert, setIndividualWhatsAppCopiedAlert] = useState(null);
 
@@ -2678,6 +2682,17 @@ _Administración ARANPRO_`;
     if (!currentCommunity?.paymentReports) return [];
     return currentCommunity.paymentReports.filter(p => p.status === 'PENDIENTE');
   }, [currentCommunity?.paymentReports]);
+
+  // Pagos en cartola aún no identificados (por asignar a unidad)
+  const pendingUnidentifiedPayments = useMemo(() => {
+    if (!Array.isArray(currentCommunity?.unidentifiedPayments)) return [];
+    return currentCommunity.unidentifiedPayments.filter(p => p && p.status === 'POR_IDENTIFICAR');
+  }, [currentCommunity?.unidentifiedPayments]);
+  const pendingUnidentifiedCount = pendingUnidentifiedPayments.length;
+  const pendingUnidentifiedTotal = useMemo(
+    () => pendingUnidentifiedPayments.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0),
+    [pendingUnidentifiedPayments]
+  );
 
   // Pagos filtrados para la tabla de historial de conciliación
   const filteredPaymentReports = useMemo(() => {
@@ -5031,6 +5046,25 @@ _Administración ARANPRO_`;
         {/* CONTENIDO DEL MÓDULO ACTIVO */}
         <div className="flex-1 px-3 sm:px-4 lg:px-5 py-4 space-y-4 min-w-0">
 
+        {closingDoneBanner && (
+          <div className="rounded-2xl border-2 border-[#D4B895] bg-[#0F3D2E] text-white px-4 py-3 flex items-center justify-between gap-3 shadow-sm">
+            <div className="flex items-start gap-2.5 text-xs">
+              <CheckCircle2 className="w-4 h-4 text-[#D4B895] shrink-0 mt-0.5" />
+              <div>
+                <strong className="font-black text-[#D4B895] block">Período cerrado y archivado correctamente</strong>
+                <span className="text-white/90">{closingDoneBanner}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setClosingDoneBanner('')}
+              className="p-1.5 rounded-xl text-white/70 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {/* Aviso visible de protección de sincronización si existe revisión pendiente con Supabase */}
         {syncIssue && keepLocalAndSyncCloud && (
           <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/95 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
@@ -5765,6 +5799,27 @@ _Administración ARANPRO_`;
                     >
                       <DollarSign className="w-3.5 h-3.5 mr-1 text-[#0F3D2E]" />
                       Registro Financiero
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUnitsSubTab('registro_pagos');
+                        if (pendingUnidentifiedCount === 0) {
+                          setUnidentifiedPrefill({ nonce: Date.now() });
+                        }
+                      }}
+                      className={`px-3 py-1.5 font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer border ${
+                        pendingUnidentifiedCount > 0
+                          ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border-amber-400'
+                          : 'bg-white hover:bg-slate-50 text-[#0F3D2E] border-slate-300'
+                      }`}
+                      title="Registrar un abono o transferencia de la cartola que aún no tiene coincidencia con ninguna unidad, o asignar uno pendiente"
+                    >
+                      <CreditCard className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                      {pendingUnidentifiedCount > 0
+                        ? `Pagos No Identificados (${pendingUnidentifiedCount})`
+                        : '+ Pago No Identificado'}
                     </button>
                   </div>
 
@@ -7255,6 +7310,14 @@ _Administración ARANPRO_`;
               </div>
             </div>
 
+            {/* PANEL DE PAGOS EN CARTOLA NO IDENTIFICADOS (ACCESO RÁPIDO DESDE VALIDAR PAGOS) */}
+            <UnidentifiedPaymentsPanel
+              community={currentCommunity}
+              compact
+              onOpenPaymentReceipt={openPaymentReceipt}
+              onSendPaymentReceiptEmail={openPaymentReceipt}
+            />
+
             {/* TABLA DE TRANSFERENCIAS Y ABONOS NOTIFICADOS */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -7588,6 +7651,15 @@ _Administración ARANPRO_`;
                 </div>
               </div>
             </div>
+
+            {/* PANEL COMPLETO DE PAGOS EN CARTOLA NO IDENTIFICADOS (POR ASIGNAR ANTES O DESPUÉS DEL CIERRE DE MES) */}
+            <UnidentifiedPaymentsPanel
+              community={currentCommunity}
+              onOpenPaymentReceipt={openPaymentReceipt}
+              onSendPaymentReceiptEmail={openPaymentReceipt}
+              externalPrefill={unidentifiedPrefill}
+              onClearExternalPrefill={() => setUnidentifiedPrefill(null)}
+            />
 
             {/* 2. BANDEJA DE COLILLAS NOTIFICADAS POR VECINOS (CRUCIAL PARA NO DUPLICAR) */}
             {pendingPaymentsCount > 0 && (
@@ -12809,6 +12881,40 @@ _Administración ARANPRO_`;
                     </button>
                   )}
                 </div>
+
+                {/* 4. PAGOS EN CARTOLA NO IDENTIFICADOS (INFORMATIVO • NO BLOQUEA EL CIERRE) */}
+                {pendingUnidentifiedCount > 0 && (
+                  <div className="p-4 rounded-2xl border border-[#D4B895] bg-[#F5F4EF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start space-x-3">
+                      <div className="p-2.5 rounded-xl shrink-0 bg-[#0F3D2E] text-[#D4B895]">
+                        <Landmark className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-black text-slate-900">
+                            4. Pagos en Cartola por Identificar ({pendingUnidentifiedCount} • {formatCLP(pendingUnidentifiedTotal)})
+                          </span>
+                          <span className="inline-flex items-center text-[10px] font-bold text-emerald-900 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
+                            <CheckCircle2 className="w-3 h-3 mr-1" /> No bloquea el cierre • Saldo bancario cuadrado
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          Estos abonos quedan reflejados en el Saldo Real en Cuenta Bancaria y en el Acta de Cierre. Al cerrar el período seguirán activos para que los asignes a su vivienda apenas identifiques al vecino.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('unidades');
+                        setUnitsSubTab('registro_pagos');
+                      }}
+                      className="px-3.5 py-1.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-bold text-xs rounded-xl shadow-xs shrink-0 cursor-pointer"
+                    >
+                      Ver en Cartola
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* BLOQUEO INTELIGENTE Y EXCEPCIÓN JUSTIFICADA */}
@@ -16569,6 +16675,43 @@ _Administración ARANPRO_`;
                       )}
                     </div>
                   )}
+                  {/* Opción directa cuando el abono de la cartola no coincide con ninguna vivienda */}
+                  {!quickPaySelectedUnit && (
+                    <div className="p-3 rounded-2xl bg-[#F5F4EF] border border-[#D4B895] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                      <div>
+                        <strong className="font-black text-[#0F3D2E] block">
+                          ¿Pago en cartola sin coincidencia con ninguna vivienda?
+                        </strong>
+                        <span className="text-[11px] text-slate-600">
+                          Regístralo como Pago No Identificado para cuadrar el banco y cerrar el mes; podrás asignarlo después.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const searchTxt = quickPaySearchQuery.trim();
+                          setShowQuickBankPaymentModal(false);
+                          setQuickPaySelectedUnit(null);
+                          setQuickPaySearchQuery('');
+                          setActiveTab('unidades');
+                          setUnitsSubTab('registro_pagos');
+                          setUnidentifiedPrefill({
+                            nonce: Date.now(),
+                            amount: quickPayForm.amount || '',
+                            date: quickPayForm.date || new Date().toISOString().split('T')[0],
+                            bank: quickPayForm.bank || '',
+                            transferNumber: quickPayForm.transferNumber || '',
+                            senderName: quickPayForm.payerName || searchTxt,
+                            rawGlosa: searchTxt,
+                            notes: quickPayForm.notes || ''
+                          });
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-black text-xs shrink-0 cursor-pointer"
+                      >
+                        + Pago No Identificado
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* 2. CUANDO LA UNIDAD ESTÁ SELECCIONADA */}
@@ -17315,7 +17458,7 @@ _Administración ARANPRO_`;
                                         );
                                       })}
                                     </select>
-                                    {m.matchedUnit && (
+                                    {m.matchedUnit ? (
                                       <div className="mt-1 space-y-0.5">
                                         <span className="text-[10px] text-slate-500 block truncate">
                                           Titular: {m.matchedUnit.payerName || m.matchedUnit.resident || m.matchedUnit.owner}
@@ -17331,6 +17474,44 @@ _Administración ARANPRO_`;
                                           <span className="font-semibold text-slate-700">🧠 Recordar pagador habitual</span>
                                         </label>
                                       </div>
+                                    ) : m.savedAsUnidentified ? (
+                                      <div className="mt-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-[10px] font-black text-emerald-900">
+                                        ✓ Guardado como No Identificado ({m.savedUnidentifiedFolio})
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const res = registerUnidentifiedPayment(currentCommunity.id, {
+                                            amount: m.amount,
+                                            date: m.date,
+                                            bank: bankStatementBank,
+                                            transferNumber: m.transferNumber,
+                                            senderName: m.detectedPayerName || '',
+                                            senderRut: m.detectedRut || '',
+                                            rawGlosa: m.rawLine,
+                                            notes: 'Guardado desde Auto-Match de Cartola Bancaria para identificar y asignar posteriormente.'
+                                          });
+                                          if (res?.ok) {
+                                            setParsedBankMovements((prev) =>
+                                              prev.map((item) =>
+                                                item.id === m.id
+                                                  ? {
+                                                      ...item,
+                                                      accepted: false,
+                                                      savedAsUnidentified: true,
+                                                      savedUnidentifiedFolio: res.folio
+                                                    }
+                                                  : item
+                                              )
+                                            );
+                                          }
+                                        }}
+                                        className="mt-1 w-full px-2 py-1 rounded-lg bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border border-[#D4B895] text-[10px] font-black cursor-pointer text-center"
+                                        title="Guardar este movimiento en Pagos No Identificados para poder asignarlo a una unidad más adelante"
+                                      >
+                                        📌 Guardar como Pago No Identificado
+                                      </button>
                                     )}
                                   </td>
 
@@ -21532,6 +21713,15 @@ _Administración ARANPRO_`;
                     <span className="font-black text-[#0F3D2E]">4.</span>
                     <span><strong>Apertura de Nuevo Ciclo:</strong> Se abrirá el mes siguiente para continuar la gestión regular.</span>
                   </div>
+                  {pendingUnidentifiedCount > 0 && (
+                    <div className="flex items-start space-x-2 pt-1.5 border-t border-[#D4B895]/60 text-[#0F3D2E]">
+                      <span className="font-black text-[#0F3D2E]">5.</span>
+                      <span>
+                        <strong>Pagos en Cartola por Identificar ({pendingUnidentifiedCount} • {formatCLP(pendingUnidentifiedTotal)}):</strong>{' '}
+                        Quedan respaldados en el Acta de Cierre y <strong>permanecen activos en el nuevo mes</strong> para que puedas asignarlos a su unidad y emitir el recibo oficial cuando se identifique al vecino (sin duplicar saldo bancario).
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {debtorUnits.length > 0 && (
@@ -21574,9 +21764,14 @@ _Administración ARANPRO_`;
                   <button
                     type="button"
                     onClick={() => {
+                      const unidNote = pendingUnidentifiedCount > 0
+                        ? ` Los ${pendingUnidentifiedCount} pago(s) no identificado(s) siguen activos en Unidades > Cartola para cuando identifiques al vecino.`
+                        : '';
                       setShowClosingConfirmModal(false);
                       closeAndArchivePeriod(currentCommunity.id);
-                      alert('✅ ¡Período cerrado exitosamente!\n\n1. Los gastos han sido archivados en "Gastos & Respaldos > Histórico & Traspaso".\n2. La nómina del mes actual se encuentra limpia para el nuevo ciclo.\n3. Se actualizaron los saldos pendientes de los copropietarios.');
+                      setClosingDoneBanner(
+                        `Gastos archivados en Histórico, saldos traspasados al nuevo período y nómina lista para el nuevo ciclo.${unidNote}`
+                      );
                       setActiveTab('gastos');
                       setExpensesSubTab('historico');
                     }}

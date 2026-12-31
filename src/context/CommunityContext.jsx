@@ -116,6 +116,7 @@ export const CommunityProvider = ({ children }) => {
               ? (c.historicalExpenses.length > 0 ? c.historicalExpenses : (initialMatch ? (initialMatch.historicalExpenses || initialHistoricalExpenses || []) : []))
               : (initialMatch ? (initialMatch.historicalExpenses || initialHistoricalExpenses || []) : []),
             scheduledExpenses: Array.isArray(c.scheduledExpenses) ? c.scheduledExpenses : [],
+            unidentifiedPayments: Array.isArray(c.unidentifiedPayments) ? c.unidentifiedPayments : [],
             writtenConsultations: Array.isArray(c.writtenConsultations)
               ? (c.writtenConsultations.length > 0 ? c.writtenConsultations : (initialMatch ? INITIAL_WRITTEN_CONSULTATIONS : []))
               : (initialMatch ? INITIAL_WRITTEN_CONSULTATIONS : []),
@@ -639,6 +640,7 @@ export const CommunityProvider = ({ children }) => {
       ],
       documents: [],
       paymentReports: [],
+      unidentifiedPayments: [],
       providers: initialChileanProviders || [],
       historicalExpenses: [],
       enabledModules: normalizeCommunityModules(newComm.enabledModules)
@@ -1684,7 +1686,8 @@ export const CommunityProvider = ({ children }) => {
       totalExpenses: 0, reserveFundExpenses: 0, operationalFundExpenses: 0, reserveFundAmount: 0, grandTotal: 0,
       totalCollected: 0, totalPendingDebt: 0, unitsCount: 0, unitsPaidCount: 0,
       unitsPendingCount: 0, financialBalance: 0, initialBankBalance: 0,
-      realBankBalance: 0, accumulatedReserveFund: 0, totalExtraCharges: 0
+      baseBankBalance: 0, realBankBalance: 0, accumulatedReserveFund: 0, totalExtraCharges: 0,
+      unidentifiedPaymentsCount: 0, unidentifiedPaymentsTotal: 0
     };
     
     const allExpenses = community.expenses || [];
@@ -1734,9 +1737,19 @@ export const CommunityProvider = ({ children }) => {
       return acc + fin.favorBalance;
     }, 0);
 
+    const pendingUnidentifiedList = (community.unidentifiedPayments || []).filter(
+      (up) => up && up.status === 'POR_IDENTIFICAR'
+    );
+    const unidentifiedPaymentsCount = pendingUnidentifiedList.length;
+    const unidentifiedPaymentsTotal = pendingUnidentifiedList.reduce(
+      (acc, up) => acc + (parseFloat(up.amount) || 0),
+      0
+    );
+
     const financialBalance = totalCollected - totalExpenses;
     const initialBankBalance = parseFloat(community.initialBankBalance) || 0;
-    const realBankBalance = initialBankBalance + totalCollected - totalExpenses - reserveFundExpenses - operationalFundExpenses;
+    const baseBankBalance = initialBankBalance + totalCollected - totalExpenses - reserveFundExpenses - operationalFundExpenses;
+    const realBankBalance = baseBankBalance + unidentifiedPaymentsTotal;
     const accumulatedReserveFund = (parseFloat(community.accumulatedReserveFund) || 0) + reserveFundAmount - reserveFundExpenses;
 
     return {
@@ -1753,8 +1766,11 @@ export const CommunityProvider = ({ children }) => {
       totalCollected,
       totalPendingDebt,
       totalCreditBalances,
+      unidentifiedPaymentsCount,
+      unidentifiedPaymentsTotal,
       financialBalance,
       initialBankBalance,
+      baseBankBalance,
       realBankBalance,
       accumulatedReserveFund
     };
@@ -1903,6 +1919,11 @@ export const CommunityProvider = ({ children }) => {
         reserveFundAmount: totals.reserveFundAmount,
         grandTotal: totals.grandTotal,
         totalCollected: totals.totalCollected,
+        unidentifiedPaymentsCount: totals.unidentifiedPaymentsCount,
+        unidentifiedPaymentsTotal: totals.unidentifiedPaymentsTotal,
+        unidentifiedPaymentsSnapshot: (c.unidentifiedPayments || [])
+          .filter(up => up && up.status === 'POR_IDENTIFICAR')
+          .map(({ receiptImg: _img, ...rest }) => rest),
         unitsPaidCount: totals.unitsPaidCount,
         unitsCount: totals.unitsCount,
         realBankBalance: totals.realBankBalance
@@ -1983,7 +2004,9 @@ export const CommunityProvider = ({ children }) => {
         ...c,
         reserveFundPercentage: restoredReservePct,
         reserveFundOverride: undefined,
-        initialBankBalance: totals.realBankBalance,
+        // El saldo base pasa a initialBankBalance; los pagos por identificar siguen vivos en unidentifiedPayments
+        // para que realBankBalance (= baseBankBalance + unidentifiedPaymentsTotal) se mantenga exacto y no se duplique al asignarlos después.
+        initialBankBalance: totals.baseBankBalance,
         accumulatedReserveFund: totals.accumulatedReserveFund,
         periodHistory: [archiveEntry, ...(c.periodHistory || [])],
         historicalExpenses: nextHistoricalExpenses,
@@ -2206,6 +2229,217 @@ export const CommunityProvider = ({ children }) => {
         )
       };
     }));
+  };
+
+  // --- Pagos en Cartola No Identificados (Depósitos por Asignar a Unidad antes o después del Cierre de Mes) ---
+  const nextUnidentifiedFolio = (c, year = new Date().getFullYear()) => {
+    let max = 0;
+    for (const item of c.unidentifiedPayments || []) {
+      const m = /^PNI-(\d{4})-(\d+)$/.exec(item?.folio || '');
+      if (Number(m?.[1]) === year) max = Math.max(max, Number(m[2]));
+    }
+    return `PNI-${year}-${String(max + 1).padStart(3, '0')}`;
+  };
+
+  const registerUnidentifiedPayment = (communityId, data = {}) => {
+    const amount = Math.round(parseFloat(data.amount) || 0);
+    if (amount <= 0) return { ok: false, error: 'El monto debe ser mayor a $0.' };
+    const createdId = 'unid-' + crypto.randomUUID();
+    const MONTH_NAMES_UNID = [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ];
+    let createdFolio = '';
+
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      const pMonth = c.activePeriod?.month || (new Date().getMonth() + 1);
+      const pYear = c.activePeriod?.year || new Date().getFullYear();
+      const originPeriod = data.originPeriod || `${pYear}-${String(pMonth).padStart(2, '0')}`;
+      const originPeriodLabel = data.originPeriodLabel || `${MONTH_NAMES_UNID[(pMonth || 1) - 1] || ''} ${pYear}`.trim();
+      const dateStr = data.date || new Date().toISOString().split('T')[0];
+      const folioYear = Number(dateStr.slice(0, 4)) || pYear;
+      const folio = nextUnidentifiedFolio(c, folioYear);
+      createdFolio = folio;
+
+      const record = {
+        id: createdId,
+        folio,
+        date: dateStr,
+        amount,
+        bank: data.bank || c.bankInfo?.bank || 'Transferencia Bancaria',
+        transferNumber: String(data.transferNumber || '').trim() || `CART-${dateStr.replace(/-/g, '')}`,
+        senderName: String(data.senderName || '').trim(),
+        senderRut: String(data.senderRut || '').trim(),
+        rawGlosa: String(data.rawGlosa || '').trim(),
+        notes: String(data.notes || '').trim(),
+        receiptImg: data.receiptImg || '',
+        fileName: data.fileName || '',
+        originPeriod,
+        originPeriodLabel,
+        status: 'POR_IDENTIFICAR',
+        createdAt: new Date().toISOString()
+      };
+
+      return {
+        ...c,
+        unidentifiedPayments: [record, ...(c.unidentifiedPayments || [])]
+      };
+    }));
+
+    return { ok: true, id: createdId, folio: createdFolio };
+  };
+
+  const updateUnidentifiedPayment = (communityId, unidId, patch = {}) => {
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      return {
+        ...c,
+        unidentifiedPayments: (c.unidentifiedPayments || []).map(up => {
+          if (up.id !== unidId || up.status !== 'POR_IDENTIFICAR') return up;
+          const nextAmt = patch.amount !== undefined ? Math.round(parseFloat(patch.amount) || 0) : up.amount;
+          return {
+            ...up,
+            ...patch,
+            amount: nextAmt > 0 ? nextAmt : up.amount,
+            updatedAt: new Date().toISOString()
+          };
+        })
+      };
+    }));
+  };
+
+  const deleteUnidentifiedPayment = (communityId, unidId) => {
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      return {
+        ...c,
+        unidentifiedPayments: (c.unidentifiedPayments || []).filter(up => up.id !== unidId)
+      };
+    }));
+  };
+
+  const assignUnidentifiedPaymentToUnit = (communityId, unidId, options = {}) => {
+    const targetComm = latestStateRef.current?.communities?.find(c => c.id === communityId);
+    const unidItem = (targetComm?.unidentifiedPayments || []).find(up => up.id === unidId);
+    if (!targetComm || !unidItem || unidItem.status !== 'POR_IDENTIFICAR') {
+      return { ok: false, error: 'El pago por identificar no está disponible o ya fue asignado.' };
+    }
+    const targetUnit = (targetComm.units || []).find(u => u.id === options.unitId);
+    if (!targetUnit) {
+      return { ok: false, error: 'Selecciona una vivienda válida para asignar este pago.' };
+    }
+
+    const paymentId = 'pay-manual-' + crypto.randomUUID();
+    let generatedFolio = '';
+    const stampIso = new Date().toISOString();
+    const todayStr = stampIso.split('T')[0];
+
+    setCommunities(prev => prev.map(c => {
+      if (c.id !== communityId) return c;
+      const up = (c.unidentifiedPayments || []).find(item => item.id === unidId);
+      const unit = (c.units || []).find(u => u.id === options.unitId);
+      if (!up || up.status !== 'POR_IDENTIFICAR' || !unit) return c;
+
+      const amount = Math.round(parseFloat(up.amount) || 0);
+      const previousPaid = parseFloat(unit.paidAmount) || 0;
+      const newPaidAmount = previousPaid + amount;
+      const tempUnit = { ...unit, paidAmount: newPaidAmount };
+      const fin = getUnitFinancials(tempUnit);
+      const receiptFolio = nextReceiptFolio(c);
+      generatedFolio = receiptFolio;
+
+      const payerLabel = String(options.payerName || up.senderName || unit.owner || '').trim();
+      const extraUsers = Array.isArray(unit.additionalUsers) ? [...unit.additionalUsers] : [];
+      if (options.saveAsHabitualPayer && payerLabel.length >= 4) {
+        const lower = payerLabel.toLowerCase();
+        const exists =
+          (unit.owner && unit.owner.toLowerCase() === lower) ||
+          (unit.payerName && unit.payerName.toLowerCase() === lower) ||
+          extraUsers.some(au => (au.name || '').toLowerCase() === lower);
+        if (!exists) {
+          extraUsers.push({
+            id: `payer-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            name: payerLabel,
+            role: 'Pagador Habitual (Cartola)',
+            rut: up.senderRut || '',
+            phone: '',
+            email: ''
+          });
+        }
+      }
+
+      const bitacoraNote = {
+        id: `note-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        date: todayStr,
+        author: companySettings?.administratorName || 'Administración ARANPRO',
+        type: 'Pago',
+        text: `Asignado Pago No Identificado ${up.folio} (${up.originPeriodLabel || up.originPeriod}, fecha cartola ${up.date}) por $${amount.toLocaleString('es-CL')} → Recibo Oficial ${receiptFolio}.`
+      };
+
+      const updatedUnits = (c.units || []).map(u => {
+        if (u.id !== unit.id) return u;
+        return {
+          ...u,
+          paidAmount: newPaidAmount,
+          paid: fin.pendingDebt === 0 && (fin.totalBilledThisPeriod > 0 ? newPaidAmount >= fin.totalBilledThisPeriod : true),
+          additionalUsers: extraUsers,
+          notesHistory: [bitacoraNote, ...(Array.isArray(u.notesHistory) ? u.notesHistory : [])]
+        };
+      });
+
+      const activeKey = `${c.activePeriod?.year || new Date().getFullYear()}-${String(c.activePeriod?.month || (new Date().getMonth() + 1)).padStart(2, '0')}`;
+      const noteDetail = [
+        `[Conciliado desde Pago No Identificado ${up.folio} · Ingreso Cartola ${up.originPeriodLabel || up.date}]`,
+        up.rawGlosa ? `Glosa: ${up.rawGlosa}` : '',
+        options.notes ? String(options.notes).trim() : (up.notes || '')
+      ].filter(Boolean).join(' ');
+
+      const newReport = {
+        id: paymentId,
+        unitNumber: unit.number,
+        owner: payerLabel || unit.owner,
+        unitId: unit.id,
+        accountSnapshot: paymentSnapshot(c, unit, newPaidAmount),
+        amount,
+        date: up.date || todayStr,
+        bank: up.bank || 'Transferencia Bancaria',
+        transferNumber: up.transferNumber || up.folio,
+        receiptImg: up.receiptImg || '',
+        notes: noteDetail,
+        unidentifiedOriginFolio: up.folio,
+        unidentifiedOriginPeriod: up.originPeriod,
+        status: 'APROBADO',
+        receiptFolio
+      };
+
+      const updatedUnidentified = (c.unidentifiedPayments || []).map(item =>
+        item.id === unidId
+          ? {
+              ...item,
+              status: 'ASIGNADO',
+              assignedUnitId: unit.id,
+              assignedUnitNumber: unit.number,
+              assignedOwner: unit.owner,
+              assignedPayerName: payerLabel || unit.owner,
+              assignedAt: stampIso,
+              assignedPeriod: activeKey,
+              assignedNotes: options.notes ? String(options.notes).trim() : '',
+              receiptFolio,
+              paymentReportId: paymentId
+            }
+          : item
+      );
+
+      return {
+        ...c,
+        units: updatedUnits,
+        paymentReports: [newReport, ...(c.paymentReports || [])],
+        unidentifiedPayments: updatedUnidentified
+      };
+    }));
+
+    return { ok: true, paymentId, receiptFolio: generatedFolio };
   };
 
   // --- Mural de Avisos y Carpeta de Documentos ---
@@ -3210,6 +3444,10 @@ export const CommunityProvider = ({ children }) => {
       approvePayment,
       resolvePendingPaymentReport,
       reopenResolvedPaymentReport,
+      registerUnidentifiedPayment,
+      updateUnidentifiedPayment,
+      deleteUnidentifiedPayment,
+      assignUnidentifiedPaymentToUnit,
       addAnnouncement,
       deleteAnnouncement,
       togglePinAnnouncement,

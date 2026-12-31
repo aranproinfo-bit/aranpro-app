@@ -144,7 +144,14 @@ export function stripHeavyInlineDataForLocalStorage(communities) {
           attachmentUrl: compactStr(fr.attachmentUrl),
           voucherUrl: compactStr(fr.voucherUrl)
         }))
-      : c.fundRequests
+      : c.fundRequests,
+    unidentifiedPayments: Array.isArray(c.unidentifiedPayments)
+      ? c.unidentifiedPayments.map((up) =>
+          typeof up?.receiptImg === 'string' && up.receiptImg.startsWith('data:') && up.receiptImg.length > 24000
+            ? { ...up, receiptImg: IDB_LIVE_RECEIPT_MARKER, _hasIdbReceipt: true }
+            : up
+        )
+      : c.unidentifiedPayments
   }));
 }
 
@@ -154,7 +161,8 @@ export function hasCompactedIdbMarkers(communities) {
     (c.expenses || []).some((e) => e?.receiptUrl === IDB_LIVE_RECEIPT_MARKER) ||
     (c.scheduledExpenses || []).some((e) => e?.receiptUrl === IDB_LIVE_RECEIPT_MARKER) ||
     (c.documents || []).some((d) => d?.fileUrl === IDB_LIVE_RECEIPT_MARKER) ||
-    (c.fundRequests || []).some((fr) => fr?.attachmentUrl === IDB_LIVE_RECEIPT_MARKER || fr?.voucherUrl === IDB_LIVE_RECEIPT_MARKER)
+    (c.fundRequests || []).some((fr) => fr?.attachmentUrl === IDB_LIVE_RECEIPT_MARKER || fr?.voucherUrl === IDB_LIVE_RECEIPT_MARKER) ||
+    (c.unidentifiedPayments || []).some((up) => up?.receiptImg === IDB_LIVE_RECEIPT_MARKER)
   );
 }
 
