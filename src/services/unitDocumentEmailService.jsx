@@ -601,9 +601,13 @@ function buildAccountStatementSheet({ community, companySettings, unit, fin }) {
   const label = [getMonthName(period.month), period.year].filter(Boolean).join(' de ');
   const key = periodKey(period);
   const cutDate = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago' }).format(new Date());
-  const reports = (community?.paymentReports || []).filter(
-    (p) => key && p.status === 'APROBADO' && (p.unitId === unit.id || String(p.unitNumber) === String(unit.number)) && (!p.accountSnapshot?.period || p.accountSnapshot.period === key)
-  );
+  const reports = (community?.paymentReports || []).filter((p) => {
+    if (!key || p.status !== 'APROBADO') return false;
+    const sameUnit = p.unitId === unit.id || String(p.unitNumber) === String(unit.number);
+    if (!sameUnit) return false;
+    const pPeriod = p.archivedInPeriod || p.accountingPeriod || p.accountSnapshot?.period || '';
+    return !pPeriod || pPeriod === key;
+  });
   const money = (n) => formatCLP(Math.abs(n));
   const fmtSigned = (n) => (n < 0 ? `${money(n)} a favor` : money(n));
   const showDate = (d) => d?.slice(0, 10).split('-').reverse().join('/') || label;

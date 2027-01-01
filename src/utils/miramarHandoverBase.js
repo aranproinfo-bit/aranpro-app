@@ -1,4 +1,4 @@
-import { cleanRut } from './formatters';
+import { cleanRut } from './formatters.js';
 
 export const MIRAMAR_NOV_2026_HISTORY_ID = 'hist-miramar-2026-11';
 
@@ -304,6 +304,117 @@ export function ensureMiramarNovember2026Historical(communities) {
       miramarNov2026Seeded: true,
       historicalExpenses: [...MIRAMAR_NOV_2026_EXPENSES, ...otherHistExpenses],
       periodHistory: mergedPeriods
+    };
+  });
+
+  return reconcileMiramarNovToDecRollover(changed ? next : communities);
+}
+
+/**
+ * Repara de forma idempotente (una sola vez) el cruce de emisión de Diciembre 2026 en Condominio Miramar
+ * donde `issueMonthlyBilling` reemplazó la cuota heredada de Noviembre ($22.783) por la de Diciembre ($25.739)
+ * conservando `paidAmount` del ciclo de Noviembre, lo que descontaba dos veces los pagos anteriores.
+ *
+ * - Consolida cada unidad con su saldo real al cierre de Noviembre (`22783 + previousDebt - creditBalance - paidAmount`)
+ *   en `previousDebt` / `creditBalance`, dejando `paidAmount = 0` para el nuevo cobro de Diciembre ($25.739).
+ * - Archiva los comprobantes `REC-2026-001..025` en el período histórico `2026-11` (`hist-miramar-2026-11`) con sus
+ *   32 `allocationRows` y `totalCollected`, y traslada ese efectivo recaudado a `initialBankBalance` sin duplicarlo.
+ */
+export function reconcileMiramarNovToDecRollover(communities) {
+  if (!Array.isArray(communities)) return communities;
+
+  let changed = false;
+  const next = communities.map((c) => {
+    if (!isMiramarCommunity(c)) return c;
+    if (c.miramarNov2026RolloverFixed) return c;
+
+    const ap = c.activePeriod || {};
+    const units = Array.isArray(c.units) ? c.units : [];
+    const hasResidualNovPayments =
+      ap.year === 2026 &&
+      ap.month === 12 &&
+      ap.status === 'EMITIDO' &&
+      units.length === 32 &&
+      units.some((u) => Number(u.currentCharge) !== 22783 && Number(u.currentCharge) > 0) &&
+      units.some((u) => Number(u.paidAmount) === 22783 || Number(u.paidAmount) === 45483 || Number(u.paidAmount) === 47277);
+
+    if (!hasResidualNovPayments) {
+      return c;
+    }
+
+    changed = true;
+    const NOV_QUOTA = 22783;
+    let novTotalCollected = 0;
+    let novUnitsPaidCount = 0;
+    const novAllocationRows = [];
+
+    const rolledUnits = units.map((u) => {
+      const prevBeforeNov = Number(u.previousDebt) || 0;
+      const credBeforeNov = Number(u.creditBalance) || 0;
+      const paidInNov = Number(u.paidAmount) || 0;
+      const netNovBilled = NOV_QUOTA + prevBeforeNov - credBeforeNov;
+      const diffAfterNov = netNovBilled - paidInNov;
+      const nextPreviousDebt = diffAfterNov > 0 ? Math.round(diffAfterNov) : 0;
+      const nextCreditBalance = diffAfterNov < 0 ? Math.round(Math.abs(diffAfterNov)) : 0;
+
+      novTotalCollected += paidInNov;
+      if (nextPreviousDebt === 0) novUnitsPaidCount += 1;
+
+      novAllocationRows.push({
+        unitId: u.id,
+        number: u.number,
+        tower: u.tower || '',
+        owner: u.owner,
+        sharePercentage: u.sharePercentage,
+        currentCharge: NOV_QUOTA,
+        extraCharge: 0,
+        previousDebt: prevBeforeNov > 0 ? prevBeforeNov : 0,
+        repactedInstallment: 0,
+        creditBalance: prevBeforeNov < 0 ? Math.abs(prevBeforeNov) + credBeforeNov : credBeforeNov,
+        paidAmount: paidInNov,
+        pendingDebt: nextPreviousDebt,
+        favorBalance: nextCreditBalance
+      });
+
+      return {
+        ...u,
+        previousDebt: nextPreviousDebt,
+        creditBalance: nextCreditBalance,
+        paidAmount: 0,
+        paid: false
+      };
+    });
+
+    const archivedReports = (c.paymentReports || []).map((p) => ({
+      ...p,
+      archivedInPeriod: '2026-11',
+      accountingPeriod: '2026-11',
+      ...(p.accountSnapshot
+        ? { accountSnapshot: { ...p.accountSnapshot, period: '2026-11' } }
+        : {})
+    }));
+
+    const updatedPeriodHistory = (c.periodHistory || []).map((ph) => {
+      if (ph?.year === 2026 && ph?.month === 11) {
+        return {
+          ...ph,
+          totalCollected: novTotalCollected,
+          unitsPaidCount: novUnitsPaidCount,
+          allocationRows: novAllocationRows
+        };
+      }
+      return ph;
+    });
+
+    const currentInitBank = parseFloat(c.initialBankBalance) || 0;
+
+    return {
+      ...c,
+      miramarNov2026RolloverFixed: true,
+      initialBankBalance: currentInitBank === 0 ? novTotalCollected : currentInitBank,
+      units: rolledUnits,
+      paymentReports: archivedReports,
+      periodHistory: updatedPeriodHistory
     };
   });
 

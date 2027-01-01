@@ -51,6 +51,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
   const [activePaymentReceipt, setActivePaymentReceipt] = useState(null);
   const [activeResidentCert, setActiveResidentCert] = useState(null);
   const [copiedBank, setCopiedBank] = useState(false);
+  const [showHistoricalPayments, setShowHistoricalPayments] = useState(false);
 
   // Formulario para informar pago
   const [paymentForm, setPaymentForm] = useState({
@@ -297,10 +298,25 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
   const favorBalance = fin.favorBalance;
   const isUpToDate = fin.isFullyPaid;
 
-  // Historial de pagos de esta casa (los descartes silenciosos de administración no se muestran ni notifican al vecino)
-  const unitPayments = (community.paymentReports || []).filter(
-    p => (p.unitId ? p.unitId === unit.id : p.unitNumber === unit.number) && p.resolutionType !== 'RECHAZADO_SILENCIOSO' && p.status !== 'RECHAZADO'
+  // Historial de pagos de esta casa separado entre período activo e histórico de meses anteriores
+  const activeResidentPeriodKey = community?.activePeriod?.year && community?.activePeriod?.month
+    ? `${community.activePeriod.year}-${String(community.activePeriod.month).padStart(2, '0')}`
+    : '';
+  const allVisibleUnitPayments = (community.paymentReports || []).filter(
+    p => (p.unitId ? p.unitId === unit.id : String(p.unitNumber) === String(unit.number)) &&
+         p.resolutionType !== 'RECHAZADO_SILENCIOSO' &&
+         p.status !== 'RECHAZADO'
   );
+  const unitPayments = allVisibleUnitPayments.filter(p => {
+    if (p.status === 'PENDIENTE') return true;
+    const pKey = p.archivedInPeriod || p.accountingPeriod || p.accountSnapshot?.period || '';
+    return !activeResidentPeriodKey || !pKey || pKey === activeResidentPeriodKey;
+  });
+  const historicalUnitPayments = allVisibleUnitPayments.filter(p => {
+    if (p.status === 'PENDIENTE') return false;
+    const pKey = p.archivedInPeriod || p.accountingPeriod || p.accountSnapshot?.period || '';
+    return Boolean(activeResidentPeriodKey && pKey && pKey !== activeResidentPeriodKey);
+  });
 
   // Configuración de datos bancarios con aislamiento total para la Demostración
   const demoBankInfo = {
@@ -1467,19 +1483,42 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
-                  Historial de Mis Pagos y Recibos Oficiales
+                  Mis Pagos del Período en Curso y Recibos Oficiales
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Revisa el estado de tus transferencias informadas y descarga tu Comprobante Oficial de Pago Foliado.
+                  Revisa el estado de tus transferencias del mes actual o consulta tus comprobantes históricos de meses anteriores.
                 </p>
               </div>
-              <button
-                onClick={() => { setPaymentSubmitted(false); setShowPayModal(true); }}
-                className="px-4 py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl shadow-xs shrink-0"
-              >
-                + Informar Nueva Transferencia
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {historicalUnitPayments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowHistoricalPayments((v) => !v)}
+                    className={`px-3.5 py-2.5 font-bold text-xs rounded-xl border transition-colors ${
+                      showHistoricalPayments
+                        ? 'bg-[#D4B895] text-[#0A291F] border-[#D4B895]'
+                        : 'bg-[#F5F4EF] hover:bg-[#eae7dd] text-[#0F3D2E] border-[#D4B895]'
+                    }`}
+                  >
+                    {showHistoricalPayments
+                      ? `← Ver Período Actual (${unitPayments.length})`
+                      : `📜 Ver Histórico Anterior (${historicalUnitPayments.length})`}
+                  </button>
+                )}
+                <button
+                  onClick={() => { setPaymentSubmitted(false); setShowPayModal(true); }}
+                  className="px-4 py-2.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-xs rounded-xl shadow-xs shrink-0"
+                >
+                  + Informar Nueva Transferencia
+                </button>
+              </div>
             </div>
+
+            {showHistoricalPayments && (
+              <div className="px-4 py-2.5 rounded-xl bg-[#F5F4EF] border border-[#D4B895] text-xs text-[#0F3D2E] font-bold">
+                Mostrando comprobantes archivados de períodos anteriores (ya contabilizados en tu saldo anterior).
+              </div>
+            )}
 
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
@@ -1495,7 +1534,7 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {unitPayments.map((pay) => (
+                    {(showHistoricalPayments ? historicalUnitPayments : unitPayments).map((pay) => (
                       <tr key={pay.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="px-5 py-3.5 font-mono font-bold text-[#0F3D2E]">
                           {pay.receiptFolio || (pay.status === 'YA_REGISTRADO' ? (pay.linkedReceiptFolio || 'CONCILIADO') : pay.status === 'NO_CONSIDERADO' ? 'OBSERVADO' : 'EN REVISIÓN')}
@@ -1572,10 +1611,12 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
                         </td>
                       </tr>
                     ))}
-                    {unitPayments.length === 0 && (
+                    {(showHistoricalPayments ? historicalUnitPayments : unitPayments).length === 0 && (
                       <tr>
                         <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
-                          Aún no registras transferencias informadas en este período.
+                          {showHistoricalPayments
+                            ? 'No hay pagos archivados de períodos anteriores.'
+                            : 'Aún no registras transferencias informadas en este período en curso.'}
                         </td>
                       </tr>
                     )}

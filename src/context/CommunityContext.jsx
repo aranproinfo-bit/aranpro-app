@@ -48,7 +48,9 @@ export const CommunityProvider = ({ children }) => {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (localStorage.getItem('aranpro_workspace_verified') === '1' && Array.isArray(parsed)) return parsed;
+        if (localStorage.getItem('aranpro_workspace_verified') === '1' && Array.isArray(parsed)) {
+          return ensureMiramarNovember2026Historical(parsed);
+        }
         const hydrated = parsed.map(c => {
           const initialMatch = initialCommunities.find(ic => ic.id === c.id || ic.slug === c.slug);
           return {
@@ -280,9 +282,10 @@ export const CommunityProvider = ({ children }) => {
         const idbIsNewer=Number(entry.savedAt||0)>0 && Number(entry.savedAt||0)>=lsTs && lsTs>0;
         if(needsFullReceipts || idbIsNewer) {
           const nextCompany=upgradeRnacCompanySettings(entry.snapshot.companySettings);
-          const restored={...entry.snapshot,companySettings:nextCompany};
+          const fixedComms=ensureMiramarNovember2026Historical(entry.snapshot.communities);
+          const restored={...entry.snapshot,communities:fixedComms,companySettings:nextCompany};
           latestStateRef.current=restored;
-          setCommunities(restored.communities);
+          setCommunities(fixedComms);
           setCompanySettings(nextCompany);
           setCertificates(restored.certificates);
         }
@@ -348,9 +351,10 @@ export const CommunityProvider = ({ children }) => {
     }
     function install(snapshot,revision) {
       const upgradedCompany=upgradeRnacCompanySettings(snapshot.companySettings);
-      const nextSnapshot={...snapshot,companySettings:upgradedCompany};
+      const fixedComms=ensureMiramarNovember2026Historical(snapshot.communities);
+      const nextSnapshot={...snapshot,communities:fixedComms,companySettings:upgradedCompany};
       cacheSnapshot(nextSnapshot,revision,false);
-      s.base=snapshot;
+      s.base=nextSnapshot;
       s.rev=revision;
       latestStateRef.current=nextSnapshot;
       setCommunities(nextSnapshot.communities);
@@ -1808,6 +1812,7 @@ export const CommunityProvider = ({ children }) => {
       ? parseFloat(options.reserveFundPercentage)
       : null;
     const preservePayments = typeof options === 'object' && options.preservePayments === true;
+    const rolloverPreviousPayments = typeof options === 'object' && options.rolloverPreviousPayments === true;
 
     setCommunities(prev => prev.map(c => {
       if (c.id !== communityId) return c;
@@ -1817,13 +1822,61 @@ export const CommunityProvider = ({ children }) => {
       const periodMonth = nextMonth || c.activePeriod?.month;
       const periodYear = nextYear || c.activePeriod?.year;
       const periodKey = `${periodYear}-${String(periodMonth).padStart(2, '0')}`;
+
+      // Si había pagos del ciclo anterior aún presentes en paidAmount y se inicia un nuevo cobro limpio,
+      // consolidar primero pendingDebt -> previousDebt y favorBalance -> creditBalance, y archivar los pagos anteriores
+      let workingComm = c;
+      if (rolloverPreviousPayments && !preservePayments) {
+        const prevMonthNum = periodMonth === 1 ? 12 : periodMonth - 1;
+        const prevYearNum = periodMonth === 1 ? periodYear - 1 : periodYear;
+        const prevArchiveKey =
+          c.activePeriod?.year && c.activePeriod?.month &&
+          (c.activePeriod.year !== periodYear || c.activePeriod.month !== periodMonth)
+            ? `${c.activePeriod.year}-${String(c.activePeriod.month).padStart(2, '0')}`
+            : `${prevYearNum}-${String(prevMonthNum).padStart(2, '0')}`;
+
+        let rolledCollected = 0;
+        const settledUnits = (c.units || []).map(u => {
+          const finBefore = getUnitFinancials(u);
+          rolledCollected += finBefore.paidAmount || 0;
+          return {
+            ...u,
+            previousDebt: finBefore.pendingDebt,
+            creditBalance: finBefore.favorBalance,
+            extraCharge: 0,
+            extraChargeDescription: '',
+            paidAmount: 0,
+            paid: false
+          };
+        });
+
+        const settledReports = (c.paymentReports || []).map(p => {
+          if (p.archivedInPeriod || p.status === 'PENDIENTE') return p;
+          return {
+            ...p,
+            archivedInPeriod: prevArchiveKey,
+            accountingPeriod: p.accountingPeriod || prevArchiveKey,
+            ...(p.accountSnapshot
+              ? { accountSnapshot: { ...p.accountSnapshot, period: prevArchiveKey } }
+              : {})
+          };
+        });
+
+        workingComm = {
+          ...c,
+          initialBankBalance: (parseFloat(c.initialBankBalance) || 0) + rolledCollected,
+          units: settledUnits,
+          paymentReports: settledReports
+        };
+      }
+
       // El ajuste rapido rige solo para este mes: se recuerda el % base para restituirlo al cerrar el período
-      const baselinePct = c.reserveFundOverride?.base ?? savedPct;
+      const baselinePct = workingComm.reserveFundOverride?.base ?? savedPct;
       const reserveFundOverride = targetPct !== baselinePct
         ? { period: periodKey, base: baselinePct, pct: targetPct }
         : undefined;
       const updatedComm = {
-        ...c,
+        ...workingComm,
         reserveFundPercentage: targetPct,
         reserveFundOverride
       };
@@ -2000,6 +2053,19 @@ export const CommunityProvider = ({ children }) => {
       // El % de fondo de reserva ajustado para un solo mes vuelve a su valor base al cerrar el período
       const restoredReservePct = c.reserveFundOverride?.base ?? c.reserveFundPercentage;
 
+      // Archivar los pagos procesados de este período cerrado para que queden en Histórico y no aparezcan en el nuevo mes
+      const archivedPaymentReports = (c.paymentReports || []).map((p) => {
+        if (p.archivedInPeriod || p.status === 'PENDIENTE') return p;
+        return {
+          ...p,
+          archivedInPeriod: periodKey,
+          accountingPeriod: p.accountingPeriod || p.accountSnapshot?.period || periodKey,
+          ...(p.accountSnapshot && !p.accountSnapshot.period
+            ? { accountSnapshot: { ...p.accountSnapshot, period: periodKey } }
+            : {})
+        };
+      });
+
       return {
         ...c,
         reserveFundPercentage: restoredReservePct,
@@ -2012,6 +2078,7 @@ export const CommunityProvider = ({ children }) => {
         historicalExpenses: nextHistoricalExpenses,
         scheduledExpenses: remainingScheduledExpenses,
         fundRequests: nextFundRequestsOnClose,
+        paymentReports: archivedPaymentReports,
         expenses: nextExpenses,
         units: rolledUnits,
         activePeriod: {

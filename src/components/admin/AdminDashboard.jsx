@@ -360,7 +360,8 @@ export const AdminDashboard = ({ onSelectCommunityView, onBackToWeb, initialComm
   const [paymentResolutionLinkedFolio, setPaymentResolutionLinkedFolio] = useState('');
   const [paymentResolutionBusy, setPaymentResolutionBusy] = useState(false);
   const [paymentResolutionFeedback, setPaymentResolutionFeedback] = useState(null); // { text, whatsappUrl }
-  const [validarPagosFilter, setValidarPagosFilter] = useState('ALL'); // 'ALL' | 'PENDIENTE' | 'APROBADO' | 'RESUELTO'
+  const [validarPagosFilter, setValidarPagosFilter] = useState('ALL'); // 'ALL' | 'PENDIENTE' | 'APROBADO' | 'RESUELTO' | 'HISTORICO'
+  const [billingPaymentsAction, setBillingPaymentsAction] = useState('auto'); // 'auto' | 'rollover' | 'preserve'
   const receiptCorrectionButtons = pay => currentUser?.role === 'admin' && pay.status === 'APROBADO' && pay.receiptFolio && (
     <>
       <button type="button" title="Editar recibo" aria-label={`Editar recibo ${pay.receiptFolio}`}
@@ -2694,11 +2695,38 @@ _Administración ARANPRO_`;
     [pendingUnidentifiedPayments]
   );
 
-  // Pagos filtrados para la tabla de historial de conciliación
+  // Clave del período contable activo (YYYY-MM) para separar pagos del mes en curso vs pagos archivados en Histórico
+  const currentActivePeriodKey = useMemo(() => {
+    const ap = currentCommunity?.activePeriod;
+    if (!ap?.year || !ap?.month) return '';
+    return `${ap.year}-${String(ap.month).padStart(2, '0')}`;
+  }, [currentCommunity?.activePeriod]);
+
+  const activePeriodPaymentReports = useMemo(() => {
+    if (!currentCommunity?.paymentReports) return [];
+    return currentCommunity.paymentReports.filter((pay) => {
+      if (!pay) return false;
+      if (pay.status === 'PENDIENTE') return true;
+      const pKey = pay.archivedInPeriod || pay.accountingPeriod || pay.accountSnapshot?.period || '';
+      return !currentActivePeriodKey || !pKey || pKey === currentActivePeriodKey;
+    });
+  }, [currentCommunity?.paymentReports, currentActivePeriodKey]);
+
+  const historicalPaymentReports = useMemo(() => {
+    if (!currentCommunity?.paymentReports) return [];
+    return currentCommunity.paymentReports.filter((pay) => {
+      if (!pay || pay.status === 'PENDIENTE') return false;
+      const pKey = pay.archivedInPeriod || pay.accountingPeriod || pay.accountSnapshot?.period || '';
+      return Boolean(currentActivePeriodKey && pKey && pKey !== currentActivePeriodKey);
+    });
+  }, [currentCommunity?.paymentReports, currentActivePeriodKey]);
+
+  // Pagos filtrados para la tabla de historial de conciliación (por defecto solo período activo; pestaña HISTORICO muestra meses cerrados)
   const filteredPaymentReports = useMemo(() => {
     if (!currentCommunity?.paymentReports) return [];
     const q = quickPayHistorySearch.trim().toLowerCase();
-    return currentCommunity.paymentReports.filter(p => {
+    const baseList = quickPayFilterStatus === 'HISTORICO' ? historicalPaymentReports : activePeriodPaymentReports;
+    return baseList.filter(p => {
       const isFromNeighbor = !p.id?.startsWith('pay-manual');
       if (quickPayFilterStatus === 'CARTOLA' && isFromNeighbor) return false;
       if (quickPayFilterStatus === 'VECINO' && !isFromNeighbor) return false;
@@ -2710,7 +2738,7 @@ _Administración ARANPRO_`;
       const transf = (p.transferNumber || '').toLowerCase();
       return unitNum.includes(q) || owner.includes(q) || folio.includes(q) || transf.includes(q);
     });
-  }, [currentCommunity?.paymentReports, quickPayFilterStatus, quickPayHistorySearch]);
+  }, [currentCommunity?.paymentReports, activePeriodPaymentReports, historicalPaymentReports, quickPayFilterStatus, quickPayHistorySearch]);
 
   // Muestra de cartola bancaria chilena típica (BancoEstado / Santander / Banco de Chile)
   const SAMPLE_BANK_STATEMENT = `03/11/2026;TEF CARLOS MORALES ROJAS PAGO GC CASA 1;15.420.312-4;44625;ABONO
@@ -7282,7 +7310,7 @@ _Administración ARANPRO_`;
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pagos Aprobados este Mes</div>
                   <div className="text-xl font-black text-slate-900 font-mono mt-0.5">
-                    {(currentCommunity.paymentReports || []).filter(p => p.status === 'APROBADO').length} validados
+                    {activePeriodPaymentReports.filter(p => p.status === 'APROBADO').length} validados
                   </div>
                   <div className="text-[10px] text-emerald-700 font-bold mt-0.5">
                     Con Recibo Oficial Foliado
@@ -7295,16 +7323,18 @@ _Administración ARANPRO_`;
                   <Landmark className="w-5 h-5 text-[#0F3D2E]" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Monto Total Recaudado</div>
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Recaudado Período Activo</div>
                   <div className="text-xl font-black text-slate-900 font-mono mt-0.5">
                     {formatCLP(
-                      (currentCommunity.paymentReports || [])
+                      activePeriodPaymentReports
                         .filter(p => p.status === 'APROBADO')
                         .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0)
                     )}
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    Transferencias confirmadas por administración
+                    {historicalPaymentReports.length > 0
+                      ? `Meses anteriores archivados en Histórico (${historicalPaymentReports.filter(p => p.status === 'APROBADO').length})`
+                      : 'Transferencias confirmadas en el período actual'}
                   </div>
                 </div>
               </div>
@@ -7330,12 +7360,15 @@ _Administración ARANPRO_`;
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold">
+                  <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold">
                     {[
-                      { key: 'ALL', label: `Todos (${(currentCommunity.paymentReports || []).length})` },
-                      { key: 'PENDIENTE', label: `Pendientes (${(currentCommunity.paymentReports || []).filter(p => p.status === 'PENDIENTE').length})` },
-                      { key: 'APROBADO', label: `Aprobados (${(currentCommunity.paymentReports || []).filter(p => p.status === 'APROBADO').length})` },
-                      { key: 'RESUELTO', label: `Observados / Manual (${(currentCommunity.paymentReports || []).filter(p => p.status !== 'PENDIENTE' && p.status !== 'APROBADO').length})` }
+                      { key: 'ALL', label: `Del Mes (${activePeriodPaymentReports.length})` },
+                      { key: 'PENDIENTE', label: `Pendientes (${activePeriodPaymentReports.filter(p => p.status === 'PENDIENTE').length})` },
+                      { key: 'APROBADO', label: `Aprobados (${activePeriodPaymentReports.filter(p => p.status === 'APROBADO').length})` },
+                      { key: 'RESUELTO', label: `Observados / Manual (${activePeriodPaymentReports.filter(p => p.status !== 'PENDIENTE' && p.status !== 'APROBADO').length})` },
+                      ...(historicalPaymentReports.length > 0
+                        ? [{ key: 'HISTORICO', label: `📜 Histórico Anterior (${historicalPaymentReports.length})` }]
+                        : [])
                     ].map(tab => (
                       <button
                         key={tab.key}
@@ -7404,8 +7437,9 @@ _Administración ARANPRO_`;
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {(currentCommunity.paymentReports || [])
+                    {(validarPagosFilter === 'HISTORICO' ? historicalPaymentReports : activePeriodPaymentReports)
                       .filter(pay => {
+                        if (validarPagosFilter === 'HISTORICO') return true;
                         if (validarPagosFilter === 'PENDIENTE') return pay.status === 'PENDIENTE';
                         if (validarPagosFilter === 'APROBADO') return pay.status === 'APROBADO';
                         if (validarPagosFilter === 'RESUELTO') return pay.status !== 'PENDIENTE' && pay.status !== 'APROBADO';
@@ -7551,10 +7585,12 @@ _Administración ARANPRO_`;
                         </td>
                       </tr>
                     ))}
-                    {(!currentCommunity.paymentReports || currentCommunity.paymentReports.length === 0) && (
+                    {((validarPagosFilter === 'HISTORICO' ? historicalPaymentReports : activePeriodPaymentReports).length === 0) && (
                       <tr>
                         <td colSpan={7} className="px-5 py-8 text-center text-slate-400">
-                          No hay transferencias informadas pendientes.
+                          {validarPagosFilter === 'HISTORICO'
+                            ? 'No hay pagos archivados de meses anteriores.'
+                            : 'No hay transferencias registradas en el período activo.'}
                         </td>
                       </tr>
                     )}
@@ -7773,7 +7809,7 @@ _Administración ARANPRO_`;
                 {/* Buscador & Filtros */}
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Filtro de Origen */}
-                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-xs">
+                  <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-xs">
                     <button
                       type="button"
                       onClick={() => setQuickPayFilterStatus('ALL')}
@@ -7783,7 +7819,7 @@ _Administración ARANPRO_`;
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Todos ({(currentCommunity.paymentReports || []).length})
+                      Del Mes ({activePeriodPaymentReports.length})
                     </button>
                     <button
                       type="button"
@@ -7807,6 +7843,19 @@ _Administración ARANPRO_`;
                     >
                       📱 App Vecinos
                     </button>
+                    {historicalPaymentReports.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setQuickPayFilterStatus('HISTORICO')}
+                        className={`px-2.5 py-1 font-bold rounded-lg transition-all cursor-pointer ${
+                          quickPayFilterStatus === 'HISTORICO'
+                            ? 'bg-[#D4B895] text-[#0A291F] shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        📜 Histórico ({historicalPaymentReports.length})
+                      </button>
+                    )}
                   </div>
 
                   <div className="relative min-w-[200px]">
@@ -13209,32 +13258,97 @@ _Administración ARANPRO_`;
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const input = document.getElementById('dueDateInput');
-                    const anyPaymentsRegistered = (currentCommunity.units || []).some(u => (parseFloat(u.paidAmount) || 0) > 0);
-                    issueMonthlyBilling(currentCommunity.id, {
-                      dueDate: input ? input.value : null,
-                      splitMode,
-                      month: billingMonth,
-                      year: billingYear,
-                      reserveFundPercentage: effectiveReservePct,
-                      preservePayments: anyPaymentsRegistered
-                    });
-                    setReservePctDraft(null);
-                    setBillingIssuedNotice(
-                      anyPaymentsRegistered
-                        ? `Cobro del mes recalculado con Fondo de Reserva ${effectiveReservePct}%. Se conservaron los pagos ya registrados de cada vivienda y no se reenviaron avisos a los vecinos.`
-                        : `¡Cobro del mes emitido con éxito! Fondo de Reserva del mes: ${effectiveReservePct}%. Se calculó la cuota para cada unidad y el portal de vecinos ya está actualizado.`
-                    );
-                    setTimeout(() => setBillingIssuedNotice(''), 8000);
-                  }}
-                  className="w-full py-3.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-sm rounded-xl shadow-md transition-colors flex items-center justify-center cursor-pointer"
-                >
-                  <RefreshCw className="w-4 h-4 mr-2" />
-                  Emitir y Calcular Cobros del Mes ({effectiveReservePct}% Fondo de Reserva)
-                </button>
+                {(() => {
+                  const unitsWithExistingPaid = (currentCommunity.units || []).filter(
+                    (u) => (parseFloat(u.paidAmount) || 0) > 0
+                  );
+                  const hasExistingPaid = unitsWithExistingPaid.length > 0;
+                  const sameAlreadyEmittedMonth =
+                    currentCommunity.activePeriod?.status === 'EMITIDO' &&
+                    Number(currentCommunity.activePeriod?.month) === Number(billingMonth) &&
+                    Number(currentCommunity.activePeriod?.year) === Number(billingYear);
+                  const resolvedAction =
+                    billingPaymentsAction === 'auto'
+                      ? (sameAlreadyEmittedMonth ? 'preserve' : 'rollover')
+                      : billingPaymentsAction;
+
+                  return (
+                    <>
+                      {hasExistingPaid && (
+                        <div className="p-3.5 rounded-2xl bg-[#F5F4EF] border border-[#D4B895] space-y-2 text-xs">
+                          <div className="font-black text-[#0F3D2E]">
+                            Se detectaron pagos registrados en {unitsWithExistingPaid.length} unidad(es). ¿Cómo deseas emitir este cobro?
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setBillingPaymentsAction('rollover')}
+                              className={`p-2.5 rounded-xl text-left border transition-all cursor-pointer ${
+                                resolvedAction === 'rollover'
+                                  ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                              }`}
+                            >
+                              <strong className={`block font-black ${resolvedAction === 'rollover' ? 'text-[#D4B895]' : 'text-[#0F3D2E]'}`}>
+                                1. Nuevo Mes / Cerrar Pagos Anteriores
+                              </strong>
+                              <span className={`text-[11px] block mt-0.5 ${resolvedAction === 'rollover' ? 'text-white/85' : 'text-slate-600'}`}>
+                                Pasa esos pagos a Histórico, consolida el Saldo Anterior e inicia este nuevo cobro en $0 pagado (no los descuenta dos veces).
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setBillingPaymentsAction('preserve')}
+                              className={`p-2.5 rounded-xl text-left border transition-all cursor-pointer ${
+                                resolvedAction === 'preserve'
+                                  ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                              }`}
+                            >
+                              <strong className={`block font-black ${resolvedAction === 'preserve' ? 'text-[#D4B895]' : 'text-[#0F3D2E]'}`}>
+                                2. Solo Recalcular Mismo Mes Activo
+                              </strong>
+                              <span className={`text-[11px] block mt-0.5 ${resolvedAction === 'preserve' ? 'text-white/85' : 'text-slate-600'}`}>
+                                Mantiene los abonos ya registrados porque pertenecen a este mismo cobro mensual en curso.
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const input = document.getElementById('dueDateInput');
+                          const shouldPreserve = hasExistingPaid && resolvedAction === 'preserve';
+                          const shouldRollover = hasExistingPaid && resolvedAction === 'rollover';
+                          issueMonthlyBilling(currentCommunity.id, {
+                            dueDate: input ? input.value : null,
+                            splitMode,
+                            month: billingMonth,
+                            year: billingYear,
+                            reserveFundPercentage: effectiveReservePct,
+                            preservePayments: shouldPreserve,
+                            rolloverPreviousPayments: shouldRollover
+                          });
+                          setReservePctDraft(null);
+                          setBillingIssuedNotice(
+                            shouldRollover
+                              ? `¡Nuevo cobro emitido con éxito! Los pagos del ciclo anterior fueron archivados en Histórico y consolidados en Saldo Anterior, iniciando cada vivienda en $0 pagado para este período.`
+                              : shouldPreserve
+                              ? `Cobro del mes recalculado con Fondo de Reserva ${effectiveReservePct}%. Se conservaron los abonos registrados para este mismo mes.`
+                              : `¡Cobro del mes emitido con éxito! Fondo de Reserva del mes: ${effectiveReservePct}%. Se calculó la cuota para cada unidad y el portal de vecinos ya está actualizado.`
+                          );
+                          setTimeout(() => setBillingIssuedNotice(''), 8000);
+                        }}
+                        className="w-full py-3.5 bg-[#0F3D2E] hover:bg-[#0A291F] text-white font-bold text-sm rounded-xl shadow-md transition-colors flex items-center justify-center cursor-pointer"
+                      >
+                        <RefreshCw className="w-4 h-4 mr-2" />
+                        Emitir y Calcular Cobros del Mes ({effectiveReservePct}% Fondo de Reserva)
+                      </button>
+                    </>
+                  );
+                })()}
 
                 {billingIssuedNotice && (
                   <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3.5 text-xs font-bold text-[#0F3D2E] flex items-start gap-2.5">
