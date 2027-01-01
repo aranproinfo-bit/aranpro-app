@@ -68,7 +68,12 @@ export function UnitDocumentsDispatchModal({
   const [noticeDays, setNoticeDays] = useState(5);
   const [attachPdf, setAttachPdf] = useState(true);
   const [logInBitacora, setLogInBitacora] = useState(true);
-  const [customNote, setCustomNote] = useState('');
+  const [customNote, setCustomNote] = useState(
+    initialConfig?.rectification
+      ? 'FE DE ERRATAS Y COLILLA ACTUALIZADA: Informamos que en el envío automático anterior el sistema descontó nuevamente pagos que ya habían sido aplicados al cierre de Noviembre. Adjuntamos en PDF su Colilla Oficial de Diciembre actualizada con el saldo real exacto, dejando sin efecto la colilla previa. Agradecemos su comprensión.'
+      : ''
+  );
+  const [rectificationMode, setRectificationMode] = useState(Boolean(initialConfig?.rectification));
   const [singleRecipientInput, setSingleRecipientInput] = useState('');
   const [singleSubjectInput, setSingleSubjectInput] = useState('');
   const [autoTwoMonthDoc, setAutoTwoMonthDoc] = useState('primer_aviso_mora');
@@ -416,6 +421,20 @@ export function UnitDocumentsDispatchModal({
       });
 
       try {
+        const customBulkSubject = rectificationMode
+          ? `[RECTIFICACIÓN · COLILLA ACTUALIZADA] ${
+              buildUnitDocumentEmailContent({
+                docType: item.resolvedDoc,
+                community,
+                companySettings,
+                unit: item.unit,
+                fin: item.fin,
+                payment: item.latestPayment,
+                noticeDays
+              }).subject
+            }`
+          : undefined;
+
         const res = await sendUnitDocumentInPlatform({
           docType: item.resolvedDoc,
           community,
@@ -426,6 +445,7 @@ export function UnitDocumentsDispatchModal({
           toEmails: item.emails,
           noticeDays,
           attachPdf,
+          customSubject: customBulkSubject,
           customNote
         });
 
@@ -1290,6 +1310,50 @@ export function UnitDocumentsDispatchModal({
                     );
                   })}
                 </div>
+
+                {/* Botón 1-clic de Fe de Erratas / Rectificación de Colilla Actualizada */}
+                {docType === 'colilla' && (
+                  <div
+                    className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+                      rectificationMode
+                        ? 'bg-amber-50 border-amber-400 text-amber-950'
+                        : 'bg-[#F5F4EF] border-[#D4B895]/80 text-slate-800'
+                    }`}
+                  >
+                    <div>
+                      <strong className="font-black text-[#0F3D2E] block">
+                        {rectificationMode
+                          ? '✓ Modo Rectificación Activado: el asunto llevará [RECTIFICACIÓN · COLILLA ACTUALIZADA]'
+                          : '¿Necesitas reenviar una Colilla Corregida (Fe de Erratas)?'}
+                      </strong>
+                      <span className="text-[11px] text-slate-600">
+                        Activa este modo para incluir automáticamente una nota formal dejando sin efecto el envío previo y adjuntar el PDF corregido de cada vivienda.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => {
+                        const next = !rectificationMode;
+                        setRectificationMode(next);
+                        if (next && !customNote.trim()) {
+                          setCustomNote(
+                            'FE DE ERRATAS Y COLILLA ACTUALIZADA: Informamos que en el envío automático anterior el sistema descontó nuevamente pagos que ya habían sido aplicados al cierre de Noviembre. Adjuntamos en PDF su Colilla Oficial de Diciembre actualizada con el saldo real exacto, dejando sin efecto la colilla previa. Agradecemos su comprensión.'
+                          );
+                        } else if (!next && customNote.startsWith('FE DE ERRATAS Y COLILLA ACTUALIZADA:')) {
+                          setCustomNote('');
+                        }
+                      }}
+                      className={`px-3.5 py-2 rounded-xl font-black text-xs shrink-0 cursor-pointer border transition-all ${
+                        rectificationMode
+                          ? 'bg-[#0F3D2E] text-[#D4B895] border-[#0F3D2E]'
+                          : 'bg-white hover:bg-amber-50 text-[#0F3D2E] border-[#0F3D2E]'
+                      }`}
+                    >
+                      {rectificationMode ? '✓ Fe de Erratas Activa' : '🔄 Activar Fe de Erratas'}
+                    </button>
+                  </div>
+                )}
 
                 {/* Opciones de Plazo, Nota, PDF Adjunto y Bitácora */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">

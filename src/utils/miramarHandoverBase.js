@@ -440,7 +440,7 @@ export function resolveHandoverBillingBase(community, activeTotals) {
 
   const pHistory = Array.isArray(community.periodHistory) ? community.periodHistory : [];
   const latestPrev = [...pHistory]
-    .filter((p) => p?.originType === 'previous_admin')
+    .filter((p) => p?.year && p?.month)
     .sort((a, b) => (b.year !== a.year ? b.year - a.year : b.month - a.month))[0];
 
   if (!latestPrev) {
@@ -453,6 +453,7 @@ export function resolveHandoverBillingBase(community, activeTotals) {
     return { isHandoverBaseActive: false, baseHistory: null, billCommunity: community, billTotals: activeTotals };
   }
 
+  const isPrevAdmin = latestPrev.originType === 'previous_admin';
   const billCommunity = {
     ...community,
     reserveFundPercentage: latestPrev.reserveFundPercentage ?? community.reserveFundPercentage ?? 5,
@@ -462,12 +463,14 @@ export function resolveHandoverBillingBase(community, activeTotals) {
       month: latestPrev.month,
       year: latestPrev.year,
       dueDate: latestPrev.dueDate || community.activePeriod?.dueDate || '2026-12-15',
-      status: 'CERRADO ADMIN. ANTERIOR',
-      originType: 'previous_admin',
-      closedByAdminName: latestPrev.closedByAdminName || 'Administración Anterior',
+      status: isPrevAdmin ? 'CERRADO ADMIN. ANTERIOR' : 'CERRADO (EN COBRO)',
+      originType: isPrevAdmin ? 'previous_admin' : 'current',
+      closedByAdminName: latestPrev.closedByAdminName || (isPrevAdmin ? 'Administración Anterior' : 'ARANPRO'),
       handoverNote:
         latestPrev.handoverNote ||
-        'Gasto común cerrado por la Administración Anterior; recaudación gestionada por ARANPRO.'
+        (isPrevAdmin
+          ? 'Gasto común cerrado por la Administración Anterior; recaudación gestionada por ARANPRO.'
+          : 'Rendición del último período cerrado vigente en proceso de recaudación.')
     }
   };
 

@@ -411,11 +411,16 @@ export const CommunityProvider = ({ children }) => {
               setCertificates(nextSnap.certificates);
             } else {review(remote,local);return false;}
           } else if(s.base && !sameWorkspace(s.base,local)) {
-            const merged=reconcileWorkspaces(s.base,local,remote);
-            if(!merged){review(remote,local);return false;}
-            s.base=remote;s.rev=response.revision;
-            const nextCompany=upgradeRnacCompanySettings(merged.companySettings);
-            latestStateRef.current={...merged,companySettings:nextCompany};setCommunities(merged.communities);setCompanySettings(nextCompany);setCertificates(merged.certificates);
+            const merged = reconcileWorkspaces(s.base, local, remote) || mergeServerResidentUpdates(local, remote);
+            s.base = remote;
+            s.rev = response.revision;
+            const nextCompany = upgradeRnacCompanySettings(merged.companySettings);
+            const fixedComms = ensureMiramarNovember2026Historical(merged.communities);
+            const nextMerged = { ...merged, communities: fixedComms, companySettings: nextCompany };
+            latestStateRef.current = nextMerged;
+            setCommunities(fixedComms);
+            setCompanySettings(nextCompany);
+            setCertificates(nextMerged.certificates);
           } else {
             s.acceptCloud=false;install(remote,response.revision);return true;
           }
@@ -427,13 +432,21 @@ export const CommunityProvider = ({ children }) => {
       if(!active())return false;
       if(res?.conflict && hasWorkspace(res.snapshot)) {
         const local=latestStateRef.current;
-        const merged=reconcileWorkspaces(s.base,local,res.snapshot);
-        if(!merged){review(res.snapshot,local);return false;}
+        const merged = reconcileWorkspaces(s.base, local, res.snapshot) || mergeServerResidentUpdates(local, res.snapshot);
         s.base=res.snapshot;s.rev=res.revision;
         const nextCompany=upgradeRnacCompanySettings(merged.companySettings);
-        const nextMerged={...merged,companySettings:nextCompany};
+        const fixedComms=ensureMiramarNovember2026Historical(merged.communities);
+        const nextMerged={...merged,communities:fixedComms,companySettings:nextCompany};
         cacheSnapshot(nextMerged,s.rev,true);
-        latestStateRef.current=nextMerged;setCommunities(nextMerged.communities);setCompanySettings(nextCompany);setCertificates(nextMerged.certificates);
+        latestStateRef.current=nextMerged;setCommunities(fixedComms);setCompanySettings(nextCompany);setCertificates(nextMerged.certificates);
+        const retry=await onlineSyncService.pushWorkspace(s.rev,nextMerged,false);
+        if(retry?.ok && retry.revision) {
+          s.base=nextMerged;s.rev=retry.revision;
+          cacheSnapshot(nextMerged,s.rev,false);
+          setCloudRevision(s.rev);
+          setCloudSyncStatus('online');
+          return true;
+        }
         setCloudSyncStatus('pending');return false;
       }
       if(!res?.ok || !res.revision)throw new Error('Pendiente de guardar');
@@ -2001,6 +2014,9 @@ export const CommunityProvider = ({ children }) => {
 
         return {
           ...u,
+          // Al cerrar el mes, el saldo impago del mes cerrado ya queda incorporado en previousDebt;
+          // currentCharge pasa a 0 para no duplicar la cuota mientras el nuevo mes está en proceso.
+          currentCharge: 0,
           previousDebt: fin.pendingDebt,
           creditBalance: fin.favorBalance,
           repactacion: nextRepactacion || u.repactacion,

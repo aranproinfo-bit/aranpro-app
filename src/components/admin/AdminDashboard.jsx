@@ -5778,6 +5778,23 @@ _Administración ARANPRO_`;
                       onClick={() =>
                         setUnitMailDispatchConfig({
                           mode: 'bulk',
+                          docType: 'colilla',
+                          audience: 'ALL',
+                          rectification: true
+                        })
+                      }
+                      className="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-[#0F3D2E] border border-amber-400 font-black text-xs rounded-xl flex items-center shadow-2xs transition-colors cursor-pointer"
+                      title="Reenviar masivamente las Colillas actualizadas con nota formal de Fe de Erratas dejando sin efecto el envío previo"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 mr-1.5 text-[#0F3D2E]" />
+                      Reenviar Colillas Rectificadas
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUnitMailDispatchConfig({
+                          mode: 'bulk',
                           docType: 'auto_cobranza',
                           audience: 'CON_DEUDA'
                         })
@@ -8112,16 +8129,27 @@ _Administración ARANPRO_`;
                     : (m >= 10 ? 'current' : 'previous');
             const adminName = matchingHistory?.closedByAdminName || matchingExpenses[0]?.administrationName || (adminType === 'current' ? 'Aranpro SpA (Administración Actual)' : 'Administración Anterior (Traspaso)');
 
-            const totalExpenses = matchingExpenses.length > 0
-              ? matchingExpenses.reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0)
-              : (matchingHistory?.totalExpenses || 0);
+            const ordinarySum = matchingExpenses
+              .filter(e => e.fundSource !== 'fondo_reserva' && e.fundSource !== 'fondo_operaciones')
+              .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+            const totalReserve = matchingExpenses
+              .filter(e => e.fundSource === 'fondo_reserva' || e.fundSource === 'fondo_operaciones')
+              .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+            const totalOrdinary = ordinarySum > 0 ? ordinarySum : (matchingHistory?.totalExpenses || 0);
+            const totalExpenses = totalOrdinary;
 
-            const totalOrdinary = matchingExpenses.filter(e => e.fundSource !== 'fondo_reserva' && e.fundSource !== 'fondo_operaciones').reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0) || totalExpenses;
-            const totalReserve = matchingExpenses.filter(e => e.fundSource === 'fondo_reserva' || e.fundSource === 'fondo_operaciones').reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
-
-            const totalBilled = matchingHistory?.grandTotal || (totalExpenses > 0 ? Math.round(totalExpenses * 1.05) : 0);
-            const totalCollected = matchingHistory?.totalCollected || (adminType === 'current' ? Math.round(totalBilled * 0.94) : Math.round(totalBilled * 0.84));
-            const unitsPaid = matchingHistory?.unitsPaidCount || (adminType === 'current' ? 15 : 13);
+            const totalBilled =
+              matchingHistory?.grandTotal != null
+                ? matchingHistory.grandTotal
+                : (totalOrdinary > 0 ? Math.round(totalOrdinary * 1.05) : 0);
+            const totalCollected =
+              matchingHistory?.totalCollected != null
+                ? matchingHistory.totalCollected
+                : 0;
+            const unitsPaid =
+              matchingHistory?.unitsPaidCount != null
+                ? matchingHistory.unitsPaidCount
+                : 0;
             const totalUnits = matchingHistory?.unitsCount || (currentCommunity.units?.length || 16);
 
             const approvedCount = matchingExpenses.filter(e => e.approvedByCommittee).length;
@@ -21882,6 +21910,9 @@ _Administración ARANPRO_`;
                         ? ` Los ${pendingUnidentifiedCount} pago(s) no identificado(s) siguen activos en Unidades > Cartola para cuando identifiques al vecino.`
                         : '';
                       setShowClosingConfirmModal(false);
+                      setSelectedHistoricalPeriod(null);
+                      setHistoricalAdminFilter('ALL');
+                      setHistoricalSearchQuery('');
                       closeAndArchivePeriod(currentCommunity.id);
                       setClosingDoneBanner(
                         `Gastos archivados en Histórico, saldos traspasados al nuevo período y nómina lista para el nuevo ciclo.${unidNote}`
