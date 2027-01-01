@@ -22312,6 +22312,7 @@ _Administración ARANPRO_`;
           initialUnit={unitMailDispatchConfig?.unit || null}
           initialDocType={unitMailDispatchConfig?.docType || 'colilla'}
           initialAudience={unitMailDispatchConfig?.audience || ''}
+          initialRectification={Boolean(unitMailDispatchConfig?.rectification)}
           community={currentCommunity}
           companySettings={companySettings}
           communityTotals={calculateCommunityTotals(currentCommunity)}

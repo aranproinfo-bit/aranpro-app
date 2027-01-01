@@ -53,6 +53,7 @@ export function UnitDocumentsDispatchModal({
   initialUnit = null,
   initialDocType = 'colilla',
   initialAudience = '',
+  initialRectification = false,
   community,
   companySettings,
   communityTotals,
@@ -61,6 +62,9 @@ export function UnitDocumentsDispatchModal({
   onRecordReceiptMail,
   onOpenPreviewDocument
 }) {
+  const RECTIFICATION_DEFAULT_NOTE =
+    'FE DE ERRATAS Y COLILLA ACTUALIZADA: Informamos que en el envío automático anterior el sistema descontó nuevamente pagos que ya habían sido aplicados al cierre de Noviembre. Adjuntamos en PDF su Colilla Oficial de Diciembre actualizada con el saldo real exacto, dejando sin efecto la colilla previa. Agradecemos su comprensión.';
+
   const [mode, setMode] = useState(initialMode);
   const [selectedUnitId, setSelectedUnitId] = useState(initialUnit?.id || '');
   const [docType, setDocType] = useState(initialDocType || 'colilla');
@@ -69,11 +73,9 @@ export function UnitDocumentsDispatchModal({
   const [attachPdf, setAttachPdf] = useState(true);
   const [logInBitacora, setLogInBitacora] = useState(true);
   const [customNote, setCustomNote] = useState(
-    initialConfig?.rectification
-      ? 'FE DE ERRATAS Y COLILLA ACTUALIZADA: Informamos que en el envío automático anterior el sistema descontó nuevamente pagos que ya habían sido aplicados al cierre de Noviembre. Adjuntamos en PDF su Colilla Oficial de Diciembre actualizada con el saldo real exacto, dejando sin efecto la colilla previa. Agradecemos su comprensión.'
-      : ''
+    initialRectification ? RECTIFICATION_DEFAULT_NOTE : ''
   );
-  const [rectificationMode, setRectificationMode] = useState(Boolean(initialConfig?.rectification));
+  const [rectificationMode, setRectificationMode] = useState(Boolean(initialRectification));
   const [singleRecipientInput, setSingleRecipientInput] = useState('');
   const [singleSubjectInput, setSingleSubjectInput] = useState('');
   const [autoTwoMonthDoc, setAutoTwoMonthDoc] = useState('primer_aviso_mora');
@@ -125,7 +127,9 @@ export function UnitDocumentsDispatchModal({
     setNoticeDays(letterMeta?.defaultNoticeDays || 5);
     setAttachPdf(true);
     setLogInBitacora(Boolean(COLLECTION_LETTER_TYPES[startDoc]) || startDoc === 'auto_cobranza');
-    setCustomNote('');
+    const useRectif = Boolean(initialRectification && startDoc === 'colilla');
+    setRectificationMode(useRectif);
+    setCustomNote(useRectif ? RECTIFICATION_DEFAULT_NOTE : '');
     setExcludedUnitIds({});
     setSingleResult(null);
     setBulkReport(null);
@@ -149,7 +153,7 @@ export function UnitDocumentsDispatchModal({
       paidAmount: 10000
     });
     cancelRef.current = false;
-  }, [isOpen, initialMode, initialUnit, initialDocType, initialAudience, community, companySettings]);
+  }, [isOpen, initialMode, initialUnit, initialDocType, initialAudience, initialRectification, community, companySettings]);
 
   // Actualizar destinatario y asunto sugerido en modo individual cuando cambia la unidad o el tipo de documento
   useEffect(() => {
