@@ -279,17 +279,22 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
 
   if (!community || !unit) return null;
 
-  // Cálculos de la comunidad
+  // Cálculos de la comunidad (si el nuevo período está EN PROCESO, mostrar la liquidación cerrada vigente en cobro)
   const commTotals = calculateCommunityTotals(community);
   const handoverBase = resolveHandoverBillingBase(community, commTotals);
-  const totalExpenses = commTotals.totalExpenses;
-  const reserveFundAmount = commTotals.reserveFundAmount;
-  const grandTotal = commTotals.grandTotal;
+  const activeBillComm = isDemoActive ? community : (handoverBase.billCommunity || community);
+  const activeBillTotals = isDemoActive ? commTotals : (handoverBase.billTotals || commTotals);
+  const totalExpenses = activeBillTotals.totalExpenses;
+  const reserveFundAmount = activeBillTotals.reserveFundAmount;
+  const grandTotal = activeBillTotals.grandTotal;
   const totalCollected = commTotals.totalCollected;
   const communityCashBalance = commTotals.financialBalance;
 
-  // Cálculos integrales de la unidad (incluyendo saldo a favor, saldo en contra y convenio de deuda histórica repactada)
-  const fin = getUnitFinancials(unit);
+  // Cálculos integrales de la unidad (desglosando cuota del último período cerrado vs deuda previa real mientras el nuevo mes está en proceso)
+  const rawFin = getUnitFinancials(unit);
+  const fin = isDemoActive
+    ? rawFin
+    : (handoverBase.resolveUnitFin ? handoverBase.resolveUnitFin(unit, rawFin) : rawFin);
   const previousDebt = fin.previousDebt;
   const currentCharge = fin.currentCharge;
   const extraCharge = fin.extraCharge;
@@ -338,8 +343,8 @@ export const ResidentPortal = ({ onBack, onOpenCertificates, isDemo = false }) =
 
   // Compartir Colilla Oficial por WhatsApp o Web Share API
   const handleShareBill = () => {
-    const dueDateStr = community?.activePeriod?.dueDate ? formatDate(community.activePeriod.dueDate) : 'Próximos días';
-    const periodLabel = `${community?.activePeriod?.month || 'Período Activo'} ${community?.activePeriod?.year || '2026'}`;
+    const dueDateStr = activeBillComm?.activePeriod?.dueDate ? formatDate(activeBillComm.activePeriod.dueDate) : 'Próximos días';
+    const periodLabel = `${getMonthName(activeBillComm?.activePeriod?.month) || activeBillComm?.activePeriod?.month || 'Período Activo'} ${activeBillComm?.activePeriod?.year || '2026'}`;
     const shareText = `*COLILLA OFICIAL DE GASTO COMÚN - ARANPRO*\n` +
       `🏢 *Comunidad:* ${displayCommunityName}\n` +
       `🏠 *Unidad:* Casa N° ${unit.number} (${unit.owner})\n` +

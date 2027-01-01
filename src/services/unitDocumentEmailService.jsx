@@ -843,19 +843,21 @@ export async function generateUnitDocumentPdfBase64({
   const periodKeyStr = periodKey(community?.activePeriod);
 
   if (docType === 'colilla') {
-    const { billCommunity, billTotals } = resolveHandoverBillingBase(community, communityTotals);
+    const { billCommunity, billTotals, resolveUnitFin } = resolveHandoverBillingBase(community, communityTotals);
+    const billFin = resolveUnitFin ? resolveUnitFin(unit, fin) : fin;
+    const billPeriodKeyStr = periodKey(billCommunity?.activePeriod) || periodKeyStr;
     reactElement = (
       <IndividualExpenseBillSheet
         community={billCommunity}
         unit={unit}
-        fin={fin}
+        fin={billFin}
         totals={billTotals}
         company={companySettings}
       />
     );
     extraCss = accountingCss;
     rootSelector = '.sheet';
-    filename = `${unitDocumentName('Colilla_Gasto_Comun', community, unit, periodKeyStr)}.pdf`;
+    filename = `${unitDocumentName('Colilla_Gasto_Comun', billCommunity || community, unit, billPeriodKeyStr)}.pdf`;
   } else if (docType === 'estado_cuenta') {
     reactElement = buildAccountStatementSheet({ community, companySettings, unit, fin });
     extraCss = accountingCss;
@@ -1056,27 +1058,39 @@ export function buildUnitDocumentEmailContent({
     : 'Puede descargar el documento oficial en formato PDF ingresando directamente a su Portal de Comunidad.';
 
   if (docType === 'colilla') {
+    const { billCommunity, resolveUnitFin } = resolveHandoverBillingBase(community, null);
+    const billFin = resolveUnitFin ? resolveUnitFin(unit, fin) : fin;
+    const billPeriodLabel = [
+      getMonthName(billCommunity?.activePeriod?.month),
+      billCommunity?.activePeriod?.year
+    ]
+      .filter(Boolean)
+      .join(' ') || periodLabel;
+    const billDueStr = billCommunity?.activePeriod?.dueDate
+      ? formatDate(billCommunity.activePeriod.dueDate)
+      : dueStr;
+
     badge = `Liquidación de Gastos Comunes · Ley N° 21.442`;
-    title = `Colilla de Cobro · ${periodLabel || 'Período Activo'}`;
-    subject = `[Gasto Común ${periodLabel}] ${community?.name} · ${unitFullName} (${
-      fin.favorBalance > 0 ? `Saldo a favor +${formatCLP(fin.favorBalance)}` : formatCLP(fin.pendingDebt)
+    title = `Colilla de Cobro · ${billPeriodLabel || 'Período Vigente'}`;
+    subject = `[Gasto Común ${billPeriodLabel}] ${community?.name} · ${unitFullName} (${
+      billFin.favorBalance > 0 ? `Saldo a favor +${formatCLP(billFin.favorBalance)}` : formatCLP(billFin.pendingDebt)
     })`;
-    intro = `Estimado(a) ${unit.owner || 'Copropietario(a)'}, enviamos la liquidación individual de gastos comunes correspondiente a ${unitFullName}.`;
+    intro = `Estimado(a) ${unit.owner || 'Copropietario(a)'}, enviamos la liquidación individual de gastos comunes correspondiente a ${unitFullName} (${billPeriodLabel}).`;
     details = [
       ['Comunidad', community?.name],
       ['Unidad', `${unitFullName} (${unit.owner})`],
-      ['Gasto Común del Mes', formatCLP(fin.currentCharge)],
-      fin.extraCharge > 0
-        ? [`Cargo Individual / Multa${unit.extraChargeDescription ? ` (${unit.extraChargeDescription})` : ''}`, formatCLP(fin.extraCharge)]
+      [`Gasto Común (${billPeriodLabel})`, formatCLP(billFin.currentCharge)],
+      billFin.extraCharge > 0
+        ? [`Cargo Individual / Multa${unit.extraChargeDescription ? ` (${unit.extraChargeDescription})` : ''}`, formatCLP(billFin.extraCharge)]
         : null,
-      fin.previousDebt > 0 ? ['Saldo Arrastrado Anterior', formatCLP(fin.previousDebt)] : null,
-      fin.repactedInstallment > 0 ? ['Cuota Convenio Vigente', formatCLP(fin.repactedInstallment)] : null,
-      fin.paidAmount > 0 ? ['Abonado en el Período', `- ${formatCLP(fin.paidAmount)}`] : null,
+      billFin.previousDebt > 0 ? ['Saldo Arrastrado Anterior', formatCLP(billFin.previousDebt)] : null,
+      billFin.repactedInstallment > 0 ? ['Cuota Convenio Vigente', formatCLP(billFin.repactedInstallment)] : null,
+      billFin.paidAmount > 0 ? ['Abonado en el Período', `- ${formatCLP(billFin.paidAmount)}`] : null,
       [
-        fin.favorBalance > 0 ? 'Saldo a Favor Disponible' : 'Total Líquido a Pagar',
-        fin.favorBalance > 0 ? `+ ${formatCLP(fin.favorBalance)}` : formatCLP(fin.pendingDebt)
+        billFin.favorBalance > 0 ? 'Saldo a Favor Disponible' : 'Total Líquido a Pagar',
+        billFin.favorBalance > 0 ? `+ ${formatCLP(billFin.favorBalance)}` : formatCLP(billFin.pendingDebt)
       ],
-      ['Fecha de Vencimiento', dueStr]
+      ['Fecha de Vencimiento', billDueStr]
     ].filter(Boolean);
     ctaLabel = 'Ver Respaldos e Informar Pago en Línea';
   } else if (docType === 'estado_cuenta') {

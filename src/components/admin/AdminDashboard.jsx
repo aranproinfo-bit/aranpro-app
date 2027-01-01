@@ -19283,16 +19283,21 @@ _Administración ARANPRO_`;
       {activeUnitBill && currentCommunity && (() => {
         const fin = getUnitFinancials(activeUnitBill);
         const commTotals = calculateCommunityTotals(currentCommunity);
-        const { billCommunity, billTotals } = resolveHandoverBillingBase(currentCommunity, commTotals);
+        const { billCommunity, billTotals, resolveUnitFin } = resolveHandoverBillingBase(currentCommunity, commTotals);
+        const billFin = resolveUnitFin ? resolveUnitFin(activeUnitBill, fin) : fin;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/80">
-            <IndividualExpenseBill community={billCommunity} unit={activeUnitBill} fin={fin} totals={billTotals} company={companySettings}>
+            <IndividualExpenseBill community={billCommunity} unit={activeUnitBill} fin={billFin} totals={billTotals} company={companySettings}>
                   <button
-                    onClick={() => sendEmailBill(activeUnitBill)}
-                    className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs rounded-xl flex items-center"
+                    onClick={() => {
+                      const u = activeUnitBill;
+                      setActiveUnitBill(null);
+                      setUnitMailDispatchConfig({ mode: 'single', unit: u, docType: 'colilla' });
+                    }}
+                    className="px-3 py-2 bg-[#0F3D2E] hover:bg-[#0A291F] text-white border border-[#D4B895] font-bold text-xs rounded-xl flex items-center cursor-pointer"
                   >
-                    <Mail className="w-3.5 h-3.5 mr-1" />
-                    Enviar por Correo
+                    <Mail className="w-3.5 h-3.5 mr-1.5 text-[#D4B895]" />
+                    Enviar por Correo (PDF)
                   </button>
                   <button
                     onClick={() => sendWhatsAppReminder(activeUnitBill)}

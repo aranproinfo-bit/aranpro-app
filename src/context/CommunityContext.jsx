@@ -1965,6 +1965,7 @@ export const CommunityProvider = ({ children }) => {
         month: currentMonth,
         year: currentYear,
         closedAt: new Date().toISOString().split('T')[0],
+        dueDate: c.activePeriod?.dueDate || '',
         originType: isPrevAdminActive ? 'previous_admin' : 'current',
         closedByAdminName: isPrevAdminActive ? prevAdminLabel : (companySettings?.brandName || 'ARANPRO'),
         handoverNote: c.activePeriod?.handoverNote || '',

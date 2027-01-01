@@ -1,4 +1,5 @@
 import { cleanRut } from './formatters.js';
+import { getUnitFinancials } from './unitFinancials.js';
 
 export const MIRAMAR_NOV_2026_HISTORY_ID = 'hist-miramar-2026-11';
 
@@ -428,14 +429,28 @@ export function reconcileMiramarNovToDecRollover(communities) {
  * En cuanto ARANPRO emita/cierre Diciembre, esta base cede automáticamente el paso al cobro ARANPRO.
  */
 export function resolveHandoverBillingBase(community, activeTotals) {
+  const passthroughFin = (_u, f) => f;
   if (!community) {
-    return { isHandoverBaseActive: false, baseHistory: null, billCommunity: community, billTotals: activeTotals };
+    return {
+      isHandoverBaseActive: false,
+      baseHistory: null,
+      billCommunity: community,
+      billTotals: activeTotals,
+      resolveUnitFin: passthroughFin
+    };
   }
 
-  const activeExpenses = community.expenses || [];
-  const isCurrentIssued = community.activePeriod?.status === 'EMITIDO' && activeExpenses.length > 0;
-  if (isCurrentIssued || activeExpenses.length > 0) {
-    return { isHandoverBaseActive: false, baseHistory: null, billCommunity: community, billTotals: activeTotals };
+  // Mientras el nuevo período (ej. Enero 2027) está EN PROCESO / BORRADOR y aún no ha sido EMITIDO,
+  // la colilla vigente en cobro es la del último período cerrado (ej. Diciembre 2026), aunque Enero ya tenga ítems precargados.
+  const isCurrentIssued = community.activePeriod?.status === 'EMITIDO';
+  if (isCurrentIssued) {
+    return {
+      isHandoverBaseActive: false,
+      baseHistory: null,
+      billCommunity: community,
+      billTotals: activeTotals,
+      resolveUnitFin: passthroughFin
+    };
   }
 
   const pHistory = Array.isArray(community.periodHistory) ? community.periodHistory : [];
@@ -444,16 +459,33 @@ export function resolveHandoverBillingBase(community, activeTotals) {
     .sort((a, b) => (b.year !== a.year ? b.year - a.year : b.month - a.month))[0];
 
   if (!latestPrev) {
-    return { isHandoverBaseActive: false, baseHistory: null, billCommunity: community, billTotals: activeTotals };
+    return {
+      isHandoverBaseActive: false,
+      baseHistory: null,
+      billCommunity: community,
+      billTotals: activeTotals,
+      resolveUnitFin: passthroughFin
+    };
   }
 
   const pKey = `${latestPrev.year}-${String(latestPrev.month).padStart(2, '0')}`;
   const prevExpenses = (community.historicalExpenses || []).filter((e) => e.period === pKey);
   if (prevExpenses.length === 0) {
-    return { isHandoverBaseActive: false, baseHistory: null, billCommunity: community, billTotals: activeTotals };
+    return {
+      isHandoverBaseActive: false,
+      baseHistory: null,
+      billCommunity: community,
+      billTotals: activeTotals,
+      resolveUnitFin: passthroughFin
+    };
   }
 
   const isPrevAdmin = latestPrev.originType === 'previous_admin';
+  const fallbackDueDate =
+    isMiramarCommunity(community) && latestPrev.year === 2026 && latestPrev.month === 12
+      ? '2027-01-31'
+      : community.activePeriod?.dueDate || '2026-12-15';
+
   const billCommunity = {
     ...community,
     reserveFundPercentage: latestPrev.reserveFundPercentage ?? community.reserveFundPercentage ?? 5,
@@ -462,24 +494,55 @@ export function resolveHandoverBillingBase(community, activeTotals) {
     activePeriod: {
       month: latestPrev.month,
       year: latestPrev.year,
-      dueDate: latestPrev.dueDate || community.activePeriod?.dueDate || '2026-12-15',
-      status: isPrevAdmin ? 'CERRADO ADMIN. ANTERIOR' : 'CERRADO (EN COBRO)',
+      dueDate: latestPrev.dueDate || fallbackDueDate,
+      status: isPrevAdmin ? 'CERRADO ADMIN. ANTERIOR' : 'EMITIDO',
       originType: isPrevAdmin ? 'previous_admin' : 'current',
       closedByAdminName: latestPrev.closedByAdminName || (isPrevAdmin ? 'Administración Anterior' : 'ARANPRO'),
       handoverNote:
         latestPrev.handoverNote ||
         (isPrevAdmin
           ? 'Gasto común cerrado por la Administración Anterior; recaudación gestionada por ARANPRO.'
-          : 'Rendición del último período cerrado vigente en proceso de recaudación.')
+          : 'Liquidación oficial del último período cerrado vigente en proceso de recaudación.')
     }
   };
 
   const billTotals = {
     ...(activeTotals || {}),
     totalExpenses: latestPrev.totalExpenses,
-    reserveFundPercentage: latestPrev.reserveFundPercentage ?? 10,
+    reserveFundPercentage: latestPrev.reserveFundPercentage ?? 5,
     reserveFundAmount: latestPrev.reserveFundAmount,
     grandTotal: latestPrev.grandTotal
+  };
+
+  const allocRows = Array.isArray(latestPrev.allocationRows) ? latestPrev.allocationRows : [];
+  const resolveUnitFin = (unit, liveFin) => {
+    if (!unit) return liveFin;
+    const archRow = allocRows.find((r) =>
+      r.unitId ? r.unitId === unit.id : String(r.number) === String(unit.number)
+    );
+    if (!archRow) return liveFin || getUnitFinancials(unit);
+
+    const billCurrentCharge = Number(archRow.currentCharge) || 0;
+    const archExtra = Number(archRow.extraCharge) || 0;
+    const liveExtra = Number(unit.extraCharge) || 0;
+    const billExtraCharge = archExtra + liveExtra;
+    const repactedAtClose = Number(archRow.repactedInstallment) || 0;
+
+    // Al cerrar el mes, unit.previousDebt recibió el total pendiente al cierre (cuota del mes cerrado + deuda previa).
+    // Desglosamos aquí la cuota del mes cerrado vs la deuda anterior real para que la colilla muestre ambos conceptos por separado.
+    const liveNetOpening = (Number(unit.previousDebt) || 0) - (Number(unit.creditBalance) || 0);
+    const prePeriodNet = liveNetOpening - (billCurrentCharge + archExtra + repactedAtClose);
+    const billPreviousDebt = prePeriodNet > 0 ? Math.round(prePeriodNet) : 0;
+    const billCreditBalance = prePeriodNet < 0 ? Math.round(Math.abs(prePeriodNet)) : 0;
+
+    return getUnitFinancials({
+      ...unit,
+      currentCharge: billCurrentCharge,
+      extraCharge: billExtraCharge,
+      previousDebt: billPreviousDebt,
+      creditBalance: billCreditBalance,
+      paidAmount: Number(unit.paidAmount) || 0
+    });
   };
 
   return {
@@ -487,6 +550,7 @@ export function resolveHandoverBillingBase(community, activeTotals) {
     baseHistory: latestPrev,
     basePeriodKey: pKey,
     billCommunity,
-    billTotals
+    billTotals,
+    resolveUnitFin
   };
 }
